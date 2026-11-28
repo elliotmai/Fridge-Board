@@ -338,7 +338,7 @@ export function Hive() {
 
       {view === 'brain' && (
         <div className="hive-view brain-view" data-app-view="brain">
-          <Suspense fallback={null}><Brain onHome={goHome} signedIn={!!user} me={user?.id} /></Suspense>
+          <Suspense fallback={null}><Brain onHome={goHome} signedIn={!!user} me={user?.id} myName={user?.name} /></Suspense>
         </div>
       )}
 

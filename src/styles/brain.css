@@ -4,169 +4,183 @@
 .brain-view { position: fixed; inset: 0; z-index: 30; background: var(--bg); color: var(--ink); overflow: hidden; }
 .brain { height: 100%; display: flex; flex-direction: column; font-family: var(--font); }
 
-.brain-top {
+.brain .brain-top {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4);
   padding: calc(var(--s2) + env(safe-area-inset-top, 0px)) max(var(--s4), env(safe-area-inset-right, 0px)) var(--s2) max(var(--s4), env(safe-area-inset-left, 0px));
   background: var(--surface); border-bottom: 1px solid var(--line);
 }
-.brain-top h1 { font-size: var(--t-lg); margin: 0; }
-.brain-home { background: none; border: 0; color: var(--ink); font: inherit; font-size: var(--t-md); padding: var(--s2); min-height: 44px; cursor: pointer; }
-.brain-tabs { display: flex; gap: var(--s1); margin-left: auto; overflow-x: auto; max-width: 100%; }
-.brain-tabs button {
+.brain .brain-top h1 { font-size: var(--t-lg); margin: 0; }
+.brain .brain-home { background: none; border: 0; color: var(--ink); font: inherit; font-size: var(--t-md); padding: var(--s2); min-height: 44px; cursor: pointer; }
+.brain .brain-tabs { display: flex; gap: var(--s1); margin-left: auto; overflow-x: auto; max-width: 100%; }
+.brain .brain-tabs button {
   font: inherit; font-size: var(--t-sm); white-space: nowrap; min-height: 40px; padding: 0 var(--s3);
   border-radius: var(--r-sm); border: 1px solid transparent; background: none; color: var(--muted); cursor: pointer;
 }
-.brain-tabs button[aria-selected="true"] { background: var(--sunken); color: var(--ink); font-weight: 650; }
-.brain-count { margin-left: 6px; display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--late); color: var(--on); font-family: var(--font-num); font-size: var(--t-xs); line-height: 20px; text-align: center; }
+.brain .brain-tabs button[aria-selected="true"] { background: var(--sunken); color: var(--ink); font-weight: 650; }
+.brain .brain-count { margin-left: 6px; display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--late); color: var(--on); font-family: var(--font-num); font-size: var(--t-xs); line-height: 20px; text-align: center; }
 
-.brain-body { flex: 1; overflow: auto; padding: var(--s4) max(var(--s4), env(safe-area-inset-right, 0px)) calc(var(--s5) + env(safe-area-inset-bottom, 0px)) max(var(--s4), env(safe-area-inset-left, 0px)); }
-.brain-body h2 { font-size: var(--t-md); margin: var(--s5) 0 var(--s2); }
+.brain .brain-body { flex: 1; overflow: auto; padding: var(--s4) max(var(--s4), env(safe-area-inset-right, 0px)) calc(var(--s5) + env(safe-area-inset-bottom, 0px)) max(var(--s4), env(safe-area-inset-left, 0px)); }
+.brain .brain-body h2 { font-size: var(--t-md); margin: var(--s5) 0 var(--s2); }
 .brain .muted { color: var(--muted); }
 .brain code { font-size: .9em; background: var(--sunken); padding: 1px 5px; border-radius: var(--r-xs); }
-.brain-empty { max-width: 34rem; margin: 12vh auto; text-align: center; }
-.brain-empty h2 { font-size: var(--t-lg); }
-.brain-empty p { color: var(--muted); line-height: 1.5; }
-.brain-error { color: var(--late); }
+.brain .brain-empty { max-width: 34rem; margin: 12vh auto; text-align: center; }
+.brain .brain-empty h2 { font-size: var(--t-lg); }
+.brain .brain-empty p { color: var(--muted); line-height: 1.5; }
+.brain .brain-error { color: var(--late); }
 
 /* ---------- solar ---------- */
-.solar { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: var(--s4); height: 100%; min-height: 0; }
-.solar-sky {
-  --sky: #10142b; --orbit: rgba(180, 190, 255, .14); --planet: #8fa1ff; --planet-on: #ffd27a; --label: #c9d0ff; --fire: #ffd27a;
-  background: radial-gradient(circle at 50% 50%, #1d2350 0%, var(--sky) 70%);
+.brain .solar { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: var(--s4); height: 100%; min-height: 0; }
+.brain .solar-sky {
+  --orbit: rgba(190, 200, 255, .1); --label: #d9defa; --fire: #ffd27a;
+  /* Deep space: never flat black; a little blue at the top left, as if lit from far off. */
+  background:
+    radial-gradient(ellipse 70% 60% at 22% 18%, rgba(56, 72, 150, .35), transparent 70%),
+    radial-gradient(ellipse 60% 50% at 85% 90%, rgba(110, 50, 120, .18), transparent 70%),
+    linear-gradient(160deg, #0b1230 0%, #060a1d 55%, #03050f 100%);
   border-radius: var(--r-md); display: grid; place-items: center; min-height: 300px; overflow: hidden; height: 100%;
 }
-.solar-sky svg { display: block; max-width: 100%; height: auto; }
-.orbit { fill: none; stroke: var(--orbit); stroke-width: 1; }
-.sun { fill: #ffcf5c; filter: drop-shadow(0 0 12px rgba(255, 207, 92, .7)); }
-.sun-label { fill: #3a2a00; font-size: 11px; font-weight: 700; text-anchor: middle; }
-.planet { cursor: pointer; outline: none; }
-.planet > circle { fill: var(--planet); opacity: .75; transition: opacity var(--d-fast, .15s); }
-.planet.is-active > circle { fill: var(--planet-on); opacity: 1; filter: drop-shadow(0 0 6px rgba(255, 210, 122, .6)); }
-.planet.is-focus > circle, .planet:focus-visible > circle { stroke: #fff; stroke-width: 2; opacity: 1; vector-effect: non-scaling-stroke; }
-.planet-label { fill: var(--label); font-size: 11px; text-anchor: middle; pointer-events: none; }
-.moon, .sub { stroke: rgba(0, 0, 0, .3); stroke-width: .5; }
-.st-working { fill: #6fe3a1; background: #2c9a5b; }
-.st-waiting { fill: #ff8f6b; background: #d4552f; }
-.st-idle { fill: #8a90b8; background: #8a90b8; }
-.st-done { fill: #4a4f73; background: #a0a4b8; }
-.st-failed { fill: #ff5c7a; background: var(--late); }
-.firing { stroke: var(--fire); stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 4 6; animation: fire 1.2s linear infinite; opacity: .85; }
-.fire-prompt { stroke: #9ad3ff; }
-.fire-learned { stroke: #c79bff; stroke-width: 2.2; }
+.brain .solar-sky svg { display: block; max-width: 100%; height: auto; }
+.brain .orbit { fill: none; stroke: var(--orbit); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.brain .star-white { fill: #f4f6ff; }
+.brain .star-warm { fill: #ffe2b8; }
+.brain .star-blue { fill: #bcd4ff; }
+.brain .sun-name { vector-effect: non-scaling-stroke; text-anchor: middle; font-weight: 600; letter-spacing: .02em; pointer-events: none; paint-order: stroke; stroke: rgba(3, 5, 15, .7); stroke-width: 2px; }
+.brain .planet { cursor: pointer; outline: none; transition: opacity var(--d-fast, .15s); }
+.brain .planet.is-dim { opacity: .4; }
+.brain .planet-hit { fill: transparent; cursor: pointer; outline: none; }
+.brain .planet.is-focus .planet-hit, .brain .planet-hit:focus-visible { stroke: rgba(255, 255, 255, .85); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.brain .ring path { fill: none; stroke: rgba(230, 214, 180, .55); }
+.brain .look-ice .ring path { stroke: rgba(200, 236, 245, .5); }
+.brain .look-violet .ring path { stroke: rgba(214, 196, 245, .5); }
+.brain .ring .ring-inner { opacity: .7; }
+.brain .planet-label { vector-effect: non-scaling-stroke; fill: var(--label); font-size: 11px; text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: rgba(3, 5, 15, .75); stroke-width: 2px; }
+.brain .moon-rim { fill: none; stroke-width: .9; vector-effect: non-scaling-stroke; }
+.brain .moonbody.st-working .moon-rim { stroke: #6fe3a1; }
+.brain .moonbody.st-waiting .moon-rim { stroke: #ffb35c; }
+.brain .moonbody.st-failed .moon-rim { stroke: #ff5c7a; }
+.brain .moonbody.st-done { opacity: .7; }
+.brain .moon-pick { fill: none; stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.brain .satellite .hull { fill: #dfe3ea; }
+.brain .satellite .panel { fill: #2f5aa8; stroke: #9db8e8; stroke-width: .15; }
+.brain .satellite .strut { fill: #9aa3b5; }
+.brain .satellite.st-working .hull { fill: #b9f3d2; }
+.brain .st-working { fill: #6fe3a1; background: #2c9a5b; }
+.brain .st-waiting { fill: #ff8f6b; background: #d4552f; }
+.brain .st-idle { fill: #8a90b8; background: #8a90b8; }
+.brain .st-done { fill: #4a4f73; background: #a0a4b8; }
+.brain .st-failed { fill: #ff5c7a; background: var(--late); }
+.brain .firing { pointer-events: none; stroke: var(--fire); stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 4 6; animation: fire 1.2s linear infinite; opacity: .85; }
+.brain .fire-prompt { stroke: #9ad3ff; }
+.brain .fire-learned { stroke: #c79bff; stroke-width: 2.2; }
 @keyframes fire { to { stroke-dashoffset: -20; } }
-@media (prefers-reduced-motion: reduce) { .firing { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .brain .firing { animation: none; } }
 
-.solar-side { min-width: 0; overflow: auto; }
-.solar-side h2 { margin-top: 0; }
-.solar-legend { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); font-size: var(--t-xs); color: var(--muted); margin-top: var(--s4); }
-.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; vertical-align: middle; }
-.firing-key { display: inline-block; width: 18px; border-top: 2px dashed #c98a00; vertical-align: middle; }
+.brain .solar-side { min-width: 0; overflow: auto; }
+.brain .solar-side h2 { margin-top: 0; }
+.brain .solar-legend { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); font-size: var(--t-xs); color: var(--muted); margin-top: var(--s4); }
+.brain .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; vertical-align: middle; }
+.brain .firing-key { display: inline-block; width: 18px; border-top: 2px dashed #c98a00; vertical-align: middle; }
 
-.brain-list { list-style: none; margin: 0; padding: 0; }
-.brain-list li { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) 0; border-bottom: 1px solid var(--line); font-size: var(--t-sm); }
-.brain-list .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.brain-list small { display: block; color: var(--muted); font-size: var(--t-xs); }
+.brain .brain-list { list-style: none; margin: 0; padding: 0; }
+.brain .brain-list li { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) 0; border-bottom: 1px solid var(--line); font-size: var(--t-sm); }
+.brain .brain-list .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.brain .brain-list small { display: block; color: var(--muted); font-size: var(--t-xs); }
 
 /* ---------- cards (needs you, knowledge) ---------- */
-.brain-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); }
-.brain-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3) var(--s4); }
-.brain-card h3 { font-size: var(--t-md); margin: var(--s1) 0; line-height: 1.35; }
-.brain-card p { margin: var(--s1) 0; font-size: var(--t-sm); }
-.card-where { color: var(--muted); font-size: var(--t-xs) !important; display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
-.card-where button { font: inherit; background: none; border: 1px solid var(--line); border-radius: var(--r-xs); padding: 4px 8px; color: var(--muted); cursor: pointer; }
-.fact-body { white-space: pre-wrap; }
-.fact.is-disputed { border-color: var(--warn); }
-.tag { margin-left: var(--s2); font-size: var(--t-xs); font-weight: 400; color: var(--warn); border: 1px solid currentColor; border-radius: var(--r-xs); padding: 0 5px; }
-.brain-card details { font-size: var(--t-xs); color: var(--muted); margin-top: var(--s2); }
-.brain-search { width: 100%; max-width: 32rem; box-sizing: border-box; font: inherit; padding: var(--s2) var(--s3); min-height: 44px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.brain .brain-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); }
+.brain .brain-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3) var(--s4); }
+.brain .brain-card h3 { font-size: var(--t-md); margin: var(--s1) 0; line-height: 1.35; }
+.brain .brain-card p { margin: var(--s1) 0; font-size: var(--t-sm); }
+.brain .card-where { color: var(--muted); font-size: var(--t-xs) !important; display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.brain .card-where button { font: inherit; background: none; border: 1px solid var(--line); border-radius: var(--r-xs); padding: 4px 8px; color: var(--muted); cursor: pointer; }
+.brain .fact-body { white-space: pre-wrap; }
+.brain .fact.is-disputed { border-color: var(--warn); }
+.brain .tag { margin-left: var(--s2); font-size: var(--t-xs); font-weight: 400; color: var(--warn); border: 1px solid currentColor; border-radius: var(--r-xs); padding: 0 5px; }
+.brain .brain-card details { font-size: var(--t-xs); color: var(--muted); margin-top: var(--s2); }
+.brain .brain-search { width: 100%; max-width: 32rem; box-sizing: border-box; font: inherit; padding: var(--s2) var(--s3); min-height: 44px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 
 /* ---------- usage ---------- */
-.usage { max-width: 52rem; }
-.usage-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); }
-.tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3) var(--s4); }
-.tile b { display: block; font-family: var(--font-num); font-size: var(--t-xl); }
-.tile span { color: var(--muted); font-size: var(--t-xs); }
-.usage-days { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 4px; align-items: end; height: 140px; }
-.usage-days .day { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
-.usage-days .bar { width: 100%; min-height: 2px; background: var(--ahead); border-radius: 3px 3px 0 0; }
-.usage-days span { font-size: var(--t-xs); color: var(--muted); }
-.usage-planets { list-style: none; margin: 0; padding: 0; }
-.usage-planets li { display: grid; grid-template-columns: 9rem minmax(0, 1fr) auto; gap: var(--s3); align-items: center; padding: 6px 0; font-size: var(--t-sm); }
-.usage-planets .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.usage-planets .track { height: 8px; background: var(--sunken); border-radius: 4px; overflow: hidden; }
-.usage-planets .fill { display: block; height: 100%; background: var(--ahead); }
+.brain .usage { max-width: 52rem; }
+.brain .usage-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); }
+.brain .tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3) var(--s4); }
+.brain .tile b { display: block; font-family: var(--font-num); font-size: var(--t-xl); }
+.brain .tile span { color: var(--muted); font-size: var(--t-xs); }
+.brain .usage-days { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 4px; align-items: end; height: 140px; }
+.brain .usage-days .day { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
+.brain .usage-days .bar { width: 100%; min-height: 2px; background: var(--ahead); border-radius: 3px 3px 0 0; }
+.brain .usage-days span { font-size: var(--t-xs); color: var(--muted); }
+.brain .usage-planets { list-style: none; margin: 0; padding: 0; }
+.brain .usage-planets li { display: grid; grid-template-columns: 9rem minmax(0, 1fr) auto; gap: var(--s3); align-items: center; padding: 6px 0; font-size: var(--t-sm); }
+.brain .usage-planets .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brain .usage-planets .track { height: 8px; background: var(--sunken); border-radius: 4px; overflow: hidden; }
+.brain .usage-planets .fill { display: block; height: 100%; background: var(--ahead); }
 
 @media (max-width: 760px) {
-  .solar { grid-template-columns: 1fr; height: auto; }
-  .solar-sky { aspect-ratio: 1 / 1; height: auto; min-height: 0; }
-  .brain-tabs { margin-left: 0; width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .brain-tabs button { padding: 0 var(--s1); font-size: var(--t-xs); }
-  .usage-planets li { grid-template-columns: 6.5rem minmax(0, 1fr); }
-  .usage-planets li .muted { grid-column: 1 / -1; }
+  .brain .solar { grid-template-columns: 1fr; height: auto; }
+  .brain .solar-sky { aspect-ratio: 3 / 5; height: auto; min-height: 0; max-height: 82vh; }
+  .brain .brain-tabs { margin-left: 0; width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .brain .brain-tabs button { padding: 0 var(--s1); font-size: var(--t-xs); }
+  .brain .usage-planets li { grid-template-columns: 6.5rem minmax(0, 1fr); }
+  .brain .usage-planets li .muted { grid-column: 1 / -1; }
 }
 @media (max-width: 420px) {
-  .brain-count { margin-left: 3px; min-width: 16px; padding: 0 4px; line-height: 16px; }
+  .brain .brain-count { margin-left: 3px; min-width: 16px; padding: 0 4px; line-height: 16px; }
 }
-.fact-more { font: inherit; font-size: var(--t-xs); background: none; border: 0; padding: 4px 0; color: var(--ahead); cursor: pointer; }
+.brain .fact-more { font: inherit; font-size: var(--t-xs); background: none; border: 0; padding: 4px 0; color: var(--ahead); cursor: pointer; }
 
 /* ---------- interactive solar ---------- */
-.solar-sky { position: relative; touch-action: none; user-select: none; -webkit-user-select: none; }
-.solar-sky svg { cursor: grab; }
-.solar-sky svg.is-dragging { cursor: grabbing; }
-.solar-tools { position: absolute; top: var(--s2); left: var(--s2); right: var(--s2); display: flex; flex-wrap: wrap; gap: 6px; z-index: 1; pointer-events: none; }
-.solar-tools > * { pointer-events: auto; }
-.solar-tools button {
+.brain .solar-sky { position: relative; touch-action: none; user-select: none; -webkit-user-select: none; }
+.brain .solar-sky svg { cursor: grab; }
+.brain .solar-sky svg.is-dragging { cursor: grabbing; }
+.brain .solar-tools { position: absolute; top: var(--s2); left: var(--s2); right: var(--s2); display: flex; flex-wrap: wrap; gap: 6px; z-index: 1; pointer-events: none; }
+.brain .solar-tools > * { pointer-events: auto; }
+.brain .solar-tools button {
   font: inherit; font-size: var(--t-sm); min-width: 40px; min-height: 40px; padding: 0 10px; border-radius: var(--r-sm);
   border: 1px solid rgba(200, 210, 255, .25); background: rgba(16, 20, 43, .72); color: #e6e9ff; cursor: pointer; backdrop-filter: blur(6px);
 }
-.solar-tools button[aria-pressed="true"] { background: #ffd27a; color: #2a1d00; border-color: #ffd27a; }
-.solar-sep { flex: 1; }
-.solar-hover { position: absolute; left: 50%; bottom: var(--s6); transform: translateX(-50%); max-width: 90%; padding: 6px 10px; border-radius: var(--r-sm); background: rgba(16, 20, 43, .85); color: #e6e9ff; font-size: var(--t-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
-.solar-hint { position: absolute; bottom: var(--s2); left: 0; right: 0; margin: 0; text-align: center; font-size: var(--t-xs); color: rgba(201, 208, 255, .6); pointer-events: none; }
-.solar-none { color: #c9d0ff; padding: var(--s6) var(--s4); text-align: center; }
-.planet.is-dim > circle { opacity: .35; }
-.planet > circle[data-hit] { cursor: pointer; outline: none; }
-.planet > circle[data-hit]:focus-visible { outline: none; stroke: #fff; stroke-width: 2; }
-.hit { fill: transparent; cursor: pointer; }
-.moon.is-picked { stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; }
-.moon, .sub { vector-effect: non-scaling-stroke; }
-.moon-label { fill: #e6e9ff; pointer-events: none; paint-order: stroke; stroke: rgba(16, 20, 43, .8); stroke-width: .6px; }
-.sun { cursor: pointer; }
-.side-back { font: inherit; font-size: var(--t-sm); background: none; border: 0; color: var(--ahead); padding: var(--s1) 0; min-height: 36px; cursor: pointer; }
-.brain-list .row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--s2); width: 100%; cursor: pointer; }
-.brain-list .row:focus-visible { outline: 2px solid var(--ahead); outline-offset: 2px; border-radius: var(--r-xs); }
-.session-card h2 { margin: var(--s1) 0; font-size: var(--t-md); line-height: 1.35; }
-.session-card p { font-size: var(--t-sm); margin: var(--s1) 0; }
-.next { background: var(--sunken); border-radius: var(--r-sm); padding: var(--s2) var(--s3); }
-.next-you { background: color-mix(in srgb, var(--late) 12%, var(--surface)); }
-.timeline { list-style: none; padding: 0; margin: var(--s3) 0 0; border-left: 2px solid var(--line); }
-.timeline li { display: grid; grid-template-columns: 2.6rem 1fr; gap: var(--s2); padding: 6px 0 6px var(--s3); font-size: var(--t-sm); position: relative; }
-.timeline li::before { content: ""; position: absolute; left: -5px; top: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
-.timeline .when { color: var(--muted); font-size: var(--t-xs); padding-top: 2px; }
+.brain .solar-tools button[aria-pressed="true"] { background: #ffd27a; color: #2a1d00; border-color: #ffd27a; }
+.brain .solar-sep { flex: 1; }
+.brain .solar-hover { position: absolute; left: 50%; bottom: var(--s6); transform: translateX(-50%); max-width: 90%; padding: 6px 10px; border-radius: var(--r-sm); background: rgba(16, 20, 43, .85); color: #e6e9ff; font-size: var(--t-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.brain .solar-hint { position: absolute; bottom: var(--s2); left: 0; right: 0; margin: 0; text-align: center; font-size: var(--t-xs); color: rgba(201, 208, 255, .6); pointer-events: none; }
+.brain .solar-none { color: #c9d0ff; padding: var(--s6) var(--s4); text-align: center; }
+.brain .hit { fill: transparent; cursor: pointer; outline: none; }
+.brain .hit:focus-visible { stroke: rgba(255, 255, 255, .85); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.brain .moon-label { fill: #e6e9ff; pointer-events: none; paint-order: stroke; stroke: rgba(3, 5, 15, .8); stroke-width: .6px; }
+.brain .side-back { font: inherit; font-size: var(--t-sm); background: none; border: 0; color: var(--ahead); padding: var(--s1) 0; min-height: 36px; cursor: pointer; }
+.brain .brain-list .row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--s2); width: 100%; cursor: pointer; }
+.brain .brain-list .row:focus-visible { outline: 2px solid var(--ahead); outline-offset: 2px; border-radius: var(--r-xs); }
+.brain .session-card h2 { margin: var(--s1) 0; font-size: var(--t-md); line-height: 1.35; }
+.brain .session-card p { font-size: var(--t-sm); margin: var(--s1) 0; }
+.brain .next { background: var(--sunken); border-radius: var(--r-sm); padding: var(--s2) var(--s3); }
+.brain .next-you { background: color-mix(in srgb, var(--late) 12%, var(--surface)); }
+.brain .timeline { list-style: none; padding: 0; margin: var(--s3) 0 0; border-left: 2px solid var(--line); }
+.brain .timeline li { display: grid; grid-template-columns: 2.6rem 1fr; gap: var(--s2); padding: 6px 0 6px var(--s3); font-size: var(--t-sm); position: relative; }
+.brain .timeline li::before { content: ""; position: absolute; left: -5px; top: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.brain .timeline .when { color: var(--muted); font-size: var(--t-xs); padding-top: 2px; }
 @media (max-width: 520px) {
-  .solar-tools { gap: 4px; }
-  .solar-tools button { min-width: 36px; min-height: 36px; padding: 0 8px; font-size: var(--t-xs); }
-  .solar-sep { display: none; }
+  .brain .solar-tools { gap: 4px; }
+  .brain .solar-tools button { min-width: 36px; min-height: 36px; padding: 0 8px; font-size: var(--t-xs); }
+  .brain .solar-sep { display: none; }
 }
 
 /* ---------- messages (needs you) ---------- */
-.needs { display: grid; gap: var(--s5, 24px); max-width: 60rem; }
-.needs-none { margin: 0; }
-.messages h2 { font-size: var(--t-lg); margin: 0 0 var(--s1); }
-.messages > .muted { margin: 0 0 var(--s3); font-size: var(--t-sm); }
-.compose { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: flex-start; margin: 0 0 var(--s3); }
-.compose select, .compose-to { min-height: 44px; font: inherit; font-size: var(--t-sm); padding: 0 var(--s2); border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); display: inline-flex; align-items: center; box-sizing: border-box; }
-.compose-to { border-color: transparent; background: none; padding-left: 0; color: var(--muted); }
-.compose textarea { flex: 1 1 16rem; min-width: 0; min-height: 44px; box-sizing: border-box; font: inherit; font-size: var(--t-sm); padding: var(--s2) var(--s3); border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); resize: vertical; }
-.compose button, .msg-actions button { min-height: 44px; padding: 0 var(--s4); font: inherit; font-size: var(--t-sm); border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
-.compose button[type="submit"] { background: var(--ahead); border-color: var(--ahead); color: var(--on); font-weight: 600; }
-.compose button:disabled { opacity: .5; cursor: default; }
-.msg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
-.msg { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3) var(--s4); }
-.msg.mine { background: var(--sunken); }
-.msg.unread { border-color: var(--ahead); box-shadow: inset 3px 0 0 var(--ahead); }
-.msg p { margin: 0; }
-.msg-body { white-space: pre-wrap; margin-top: var(--s1) !important; line-height: 1.45; overflow-wrap: anywhere; }
-.msg-actions { display: flex; gap: var(--s2); margin-top: var(--s2); }
-.msg .compose { margin: var(--s2) 0 0; }
-.msg-err { color: var(--late); font-size: var(--t-sm); margin: 0 0 var(--s2); }
+.brain .needs { display: grid; gap: var(--s5, 24px); max-width: 60rem; }
+.brain .needs-none { margin: 0; }
+.brain .messages h2 { font-size: var(--t-lg); margin: 0 0 var(--s1); }
+.brain .messages > .muted { margin: 0 0 var(--s3); font-size: var(--t-sm); }
+.brain .compose { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: flex-start; margin: 0 0 var(--s3); }
+.brain .compose select, .brain .compose-to { min-height: 44px; font: inherit; font-size: var(--t-sm); padding: 0 var(--s2); border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); display: inline-flex; align-items: center; box-sizing: border-box; }
+.brain .compose-to { border-color: transparent; background: none; padding-left: 0; color: var(--muted); }
+.brain .compose textarea { flex: 1 1 16rem; min-width: 0; min-height: 44px; box-sizing: border-box; font: inherit; font-size: var(--t-sm); padding: var(--s2) var(--s3); border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); resize: vertical; }
+.brain .compose button, .brain .msg-actions button { min-height: 44px; padding: 0 var(--s4); font: inherit; font-size: var(--t-sm); border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.brain .compose button[type="submit"] { background: var(--ahead); border-color: var(--ahead); color: var(--on); font-weight: 600; }
+.brain .compose button:disabled { opacity: .5; cursor: default; }
+.brain .msg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.brain .msg { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3) var(--s4); }
+.brain .msg.mine { background: var(--sunken); }
+.brain .msg.unread { border-color: var(--ahead); box-shadow: inset 3px 0 0 var(--ahead); }
+.brain .msg p { margin: 0; }
+.brain .msg-body { white-space: pre-wrap; margin-top: var(--s1) !important; line-height: 1.45; overflow-wrap: anywhere; }
+.brain .msg-actions { display: flex; gap: var(--s2); margin-top: var(--s2); }
+.brain .msg .compose { margin: var(--s2) 0 0; }
+.brain .msg-err { color: var(--late); font-size: var(--t-sm); margin: 0 0 var(--s2); }
