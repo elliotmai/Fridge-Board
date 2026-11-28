@@ -8,7 +8,7 @@ import { supabase } from './account';
  */
 
 const must = ({ data, error }) => { if (error) throw error; return data; };
-const NODE_COLS = 'id,key,kind,title,parent_id,status,visibility,attrs,first_seen_at,last_seen_at';
+const NODE_COLS = 'id,key,kind,title,parent_id,owner_id,status,visibility,attrs,first_seen_at,last_seen_at';
 const EVENT_COLS = 'id,node_id,to_node_id,at,type,summary,next_owner,next_line,tokens,cost_usd,private';
 const KNOW_COLS = 'id,node_id,subject,title,body,source_url,status,superseded_by,verified_at,created_at,visibility';
 const DAYS = 14;
