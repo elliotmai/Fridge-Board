@@ -61,7 +61,7 @@ export function loadModel() {
 export async function facesIn(video) {
   const faceapi = await loadModel();
   const found = await faceapi
-    .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }))
+    .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 }))
     .withFaceLandmarks(true)
     .withFaceDescriptors();
   return found.map((f) => ({ descriptor: f.descriptor, box: f.detection.box }));
@@ -74,12 +74,27 @@ export const hasCamera = () => typeof navigator !== 'undefined' && !!navigator.m
  * The front camera, small: { video, stop }. `video` can be shown (teaching,
  * so you can see you're in frame) or not (switching).
  */
-export async function openCamera(video = document.createElement('video')) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 } } });
+export async function openCamera(shown) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } });
+  // Android's WebView (Fully Kiosk) doesn't decode frames for a video that
+  // isn't on the page, so the one used for switching sits on it, unseen.
+  let video = shown;
+  if (!video) {
+    video = document.createElement('video');
+    video.setAttribute('aria-hidden', 'true');
+    video.style.cssText = 'position:fixed;left:0;bottom:0;width:160px;height:120px;opacity:0.01;pointer-events:none;z-index:-1';
+    document.body.appendChild(video);
+  }
   Object.assign(video, { muted: true, playsInline: true, srcObject: stream });
   video.setAttribute('playsinline', '');
+  video.setAttribute('muted', '');
   await video.play();
-  return { video, stop: () => { stream.getTracks().forEach((t) => t.stop()); video.srcObject = null; } };
+  // Wait for a real frame: detecting on a video with no size finds nobody.
+  for (let i = 0; i < 40 && !video.videoWidth; i++) await new Promise((r) => setTimeout(r, 50));
+  return {
+    video,
+    stop: () => { stream.getTracks().forEach((t) => t.stop()); video.srcObject = null; if (!shown) video.remove(); },
+  };
 }
 
 /**

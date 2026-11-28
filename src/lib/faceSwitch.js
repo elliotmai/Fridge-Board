@@ -19,8 +19,8 @@ export function distance(a, b) {
   return Math.sqrt(s);
 }
 
-/** Below this, two signatures are the same person (face-api's usual 0.6, tightened). */
-export const MATCH_UNDER = 0.5;
+/** Below this, two signatures are the same person (face-api's usual 0.6, a little tighter). */
+export const MATCH_UNDER = 0.55;
 /** And the next-closest person must be at least this much further away. */
 export const MARGIN = 0.06;
 
