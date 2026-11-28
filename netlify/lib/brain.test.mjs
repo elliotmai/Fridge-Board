@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { brainKey, handleReport, hashKey, MAX_BODY_BYTES } from './brain.mjs';
+import { brainKey, handleInbox, handleMessage, handleReport, hashKey, MAX_BODY_BYTES } from './brain.mjs';
 
 const KEY = 'hb_' + 'a1'.repeat(24);
 const req = (body, { key = KEY, method = 'POST' } = {}) => new Request('http://x/api/brain/report', {
@@ -47,4 +47,20 @@ test("the database's answers map to HTTP", async () => {
   assert.equal(bad.body.error, 'node.key is required');
   assert.equal((await handleReport(req({}), answer(500, { code: 'XX000', message: 'boom' }))).status, 502);
   assert.equal((await handleReport(req({}), async () => { throw new Error('down'); })).status, 502);
+});
+
+test('messages and the inbox go to the database by key hash, with a body required', async () => {
+  const seen = [];
+  const call = async (path, init) => { seen.push({ path, body: JSON.parse(init.body) }); return new Response('{"id":"m1","to":"Nate"}', { status: 200 }); };
+  const r = await handleMessage(req({ to: ' Nate ', body: 'Fence quote is in', from: 'session:s1' }), call);
+  assert.equal(r.status, 200);
+  assert.equal(seen[0].path, '/rest/v1/rpc/key_send');
+  assert.deepEqual(seen[0].body, { key_hash: hashKey(KEY), p: { to: 'Nate', body: 'Fence quote is in', from: 'session:s1' } });
+  assert.equal((await handleMessage(req({ to: 'Nate', body: '  ' }), call)).status, 400);
+  assert.equal((await handleMessage(req({ body: 'x' }, { key: null }), call)).status, 401);
+  assert.equal(seen.length, 1);
+
+  await handleInbox(req(''), call);
+  assert.equal(seen[1].path, '/rest/v1/rpc/key_inbox');
+  assert.deepEqual(seen[1].body, { key_hash: hashKey(KEY), all_too: false, max_rows: 20 });
 });

@@ -129,3 +129,16 @@ test('a focused planet opens up to 36 moons; active-only keeps what is running',
   assert.deepEqual(act.map((p) => [p.node.id, p.moons.length]), [['p', 20]]);
   assert.deepEqual(eventsFor(events, 's1', 1).map((e) => e.id), [2]);
 });
+
+test('messages read as from and to people, with what waits on me', async () => {
+  const { messageList } = await import('./brainModel.js');
+  const mates = [{ user_id: 'n', name: 'Nate Mertz' }];
+  const list = messageList([
+    { id: 1, from_user: 'e', to_user: 'n', body: 'Fence quote is in', created_at: '2026-11-28T10:00:00Z', read_at: null },
+    { id: 2, from_user: 'n', to_user: 'e', body: 'Thanks', created_at: '2026-11-28T11:00:00Z', read_at: null },
+    { id: 3, from_user: 'n', to_user: 'e', body: 'Old', created_at: '2026-11-27T11:00:00Z', read_at: '2026-11-27T12:00:00Z' },
+  ], 'e', mates);
+  assert.deepEqual(list.map((m) => [m.id, m.fromName, m.toName, m.unread, m.other]), [
+    [2, 'Nate Mertz', 'You', true, 'n'], [1, 'You', 'Nate Mertz', false, 'n'], [3, 'Nate Mertz', 'You', false, 'n'],
+  ]);
+});

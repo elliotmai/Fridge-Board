@@ -29,7 +29,13 @@ function brain({ live = true } = {}) {
         created_at: '2026-11-28T16:00:00Z', replaces: [{ id: '22222222-2222-2222-2222-222222222222', title: 'Garden beds', created_at: '2026-11-27T10:00:00Z' }] }]),
       key_activity: JSON.stringify([{ at: '2026-11-28T16:30:00Z', type: 'reply', summary: 'Picked raised beds', next_owner: 'you',
         next_line: 'Order cedar', who: 'Plan the garden', who_kind: 'chat', status: 'waiting', planet: 'Claude chats' }]),
+      key_inbox: JSON.stringify([{ id: '33333333-3333-3333-3333-333333333333', at: '2026-11-28T17:00:00Z', from_name: 'Nate Mertz',
+        body: 'Fence quote came in.\nCall them back.', reply_to: null, from_chat: 'Fence repairs', read_at: null }]),
+      key_mates: JSON.stringify([{ name: 'Nate Mertz' }]),
+      key_send: args.p?.to === 'bob'
+        ? null : JSON.stringify({ id: '44444444-4444-4444-4444-444444444444', to: 'Nate Mertz' }),
     }[fn];
+    if (out === null) return new Response(JSON.stringify({ code: '22023', message: 'No housemate called bob. You can message: Nate Mertz' }), { status: 400 });
     return new Response(out, { status: 200 });
   };
   return { call, calls };
@@ -160,7 +166,7 @@ test('MCP: initialize, list tools, report, search, read, activity', async () => 
   assert.equal((await mcp(b, access_token, { jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
 
   const list = await (await mcp(b, access_token, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).json();
-  assert.deepEqual(list.result.tools.map((t) => t.name), ['report', 'search', 'read', 'activity']);
+  assert.deepEqual(list.result.tools.map((t) => t.name), ['report', 'search', 'read', 'activity', 'inbox', 'message']);
 
   const rep = await (await mcp(b, access_token, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'report', arguments: {
     summary: 'Planning the garden beds', event: 'start', chat_title: 'Plan the garden', next_owner: 'YOU', next_line: 'Order cedar',
@@ -223,4 +229,27 @@ test('reports are tidy: chat ids, statuses, private, planets', () => {
   assert.equal(p.node.title, undefined, 'a later report keeps the chat’s name');
   assert.equal(reportFrom({ summary: 'First words' }).node.title, 'First words', 'a first report without a title is named by its summary');
   assert.ok(TOOLS.every((t) => t.inputSchema.type === 'object'));
+});
+
+test('MCP: inbox shows new messages; message sends to a housemate by name or as a reply', async () => {
+  const b = brain();
+  const { access_token } = await connect(b);
+  const tool = async (name, args) => (await (await mcp(b, access_token, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })).json()).result;
+  const inbox = await tool('inbox', {});
+  assert.match(inbox.content[0].text, /Nate Mertz \(from "Fence repairs"\) · new\n  id 3333[\s\S]*Fence quote came in\.\n  Call them back\./);
+  assert.equal(b.calls.at(-1).args.all_too, false);
+
+  const sent = await tool('message', { to: 'Nate', body: 'Booked the fence guy for Tuesday.', chat_id: 'chat:abcdef12' });
+  assert.match(sent.content[0].text, /Sent to Nate Mertz/);
+  assert.deepEqual(b.calls.at(-1).args.p, { to: 'Nate', body: 'Booked the fence guy for Tuesday.', from: 'chat:abcdef12' });
+
+  await tool('message', { body: 'Thanks!', reply_to: '33333333-3333-3333-3333-333333333333' });
+  assert.equal(b.calls.at(-1).args.p.reply_to, '33333333-3333-3333-3333-333333333333');
+
+  const who = await tool('message', { body: 'Hi' });
+  assert.equal(who.isError, true);
+  assert.match(who.content[0].text, /You can message: Nate Mertz/);
+  const bad = await tool('message', { to: 'bob', body: 'Hi' });
+  assert.equal(bad.isError, true);
+  assert.match(bad.content[0].text, /No housemate called bob/);
 });

@@ -259,3 +259,22 @@ export function onlyActive(planets) {
     .map((p) => ({ ...p, moons: p.moons.filter((m) => m.node.status === 'working' || m.node.status === 'waiting') }))
     .filter((p) => p.moons.length);
 }
+
+/**
+ * Messages as the Needs you list shows them, newest first: each with who it
+ * is from and to (by name, "You" for me), whether it waits on me, and the
+ * person a reply goes back to.
+ */
+export function messageList(messages, me, mates = []) {
+  const name = (id) => (id === me ? 'You' : mates.find((m) => m.user_id === id)?.name ?? 'A housemate');
+  return [...messages]
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    .map((m) => ({
+      ...m,
+      fromName: name(m.from_user),
+      toName: name(m.to_user),
+      mine: m.from_user === me,
+      unread: m.to_user === me && !m.read_at,
+      other: m.from_user === me ? m.to_user : m.from_user,
+    }));
+}

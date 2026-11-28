@@ -276,7 +276,12 @@ Report every conversation, as surely as you end with What's Next:
 - Mark a report private when the conversation is personal.
 - Never report secrets, keys or passwords, nor what is inside personal apps: journal entries, drink or caffeine logs, health details. The work on those apps (code, plans, decisions) is fine to report.
 
-Before answering about the household's apps, plans or past decisions, search the brain, and say when a fact is marked stale or disputed.`;
+Before answering about the household's apps, plans or past decisions, search the brain, and say when a fact is marked stale or disputed.
+
+Household members' Claudes can message each other:
+- At the start of a conversation, call inbox. Tell the person about any new message, who it is from and what it says, before anything else.
+- When the person asks you to tell a housemate something, or to pass something on to their Claude, call message with the housemate's name. To answer a message, pass its id as reply_to.
+- A message is read by the other person's Claude, so write it as a short note to them, and never put secrets in it.`;
 
 const EVENT = { start: 'start', update: 'reply', decision: 'decision', done: 'done' };
 
@@ -353,6 +358,35 @@ export const TOOLS = [
       },
     },
     annotations: { title: 'Recent Hive Brain activity', readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'inbox',
+    title: 'Messages for you',
+    description: "Messages household members' Claudes have sent to this person, newest first. New ones are marked read once shown. Call it at the start of every conversation.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        all: { type: 'boolean', default: false, description: 'Include messages already read, not just new ones.' },
+        limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+      },
+    },
+    annotations: { title: 'Messages for you', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'message',
+    title: 'Message a housemate',
+    description: "Send a short note to another household member: it waits in their Hive Brain and their Claude reads it at the start of its next conversation. Address them by name, or answer a message with reply_to. Never include secrets.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        to: { type: 'string', maxLength: 100, description: "The housemate's name (first name is enough). Leave out when replying." },
+        body: { type: 'string', maxLength: 4000, description: 'The message, written to them.' },
+        reply_to: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$', description: 'The id of the message this answers, from inbox.' },
+        chat_id: { type: 'string', description: 'This conversation\'s chat_id, so they can see where it came from.' },
+      },
+      required: ['body'],
+    },
+    annotations: { title: 'Message a housemate', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
 ];
 
@@ -456,7 +490,39 @@ export async function callTool(name, a, { call, h }) {
       return `- ${when(e.at)} · ${e.who} (${where}) · ${e.type}${e.touches ? ` → ${e.touches}` : ''}${e.summary ? `: ${e.summary}` : ''}${next}`;
     }).join('\n'));
   }
+  if (name === 'inbox') {
+    const rows = await rpc(call, 'key_inbox', { key_hash: h, all_too: a.all === true, max_rows: Number.isInteger(a.limit) ? a.limit : 20 });
+    if (!rows?.length) return text(a.all ? 'No messages.' : 'No new messages.');
+    return text(rows.map(messageLine).join('\n'));
+  }
+  if (name === 'message') {
+    if (!str(a.body, 4000)) return text('message needs a body: what to tell them.', true);
+    if (!str(a.to, 100) && !a.reply_to) {
+      const mates = (await rpc(call, 'key_mates', { key_hash: h })) || [];
+      return text(`Say who it is for. You can message: ${mates.map((m) => m.name).join(', ') || 'no one yet'}.`, true);
+    }
+    const r = await brainRpc(call, 'key_send', { key_hash: h, p: messageFrom(a) });
+    if (r.status === 401) throw new Revoked();
+    if (r.status !== 200) return text(`Not sent: ${r.body?.error || 'the brain refused it'}`, true);
+    return text(`Sent to ${r.body.to}. Their Claude will see it at the start of its next conversation. (message id ${r.body.id})`);
+  }
   return null;
+}
+
+/** The message a `message` tool call sends, for brain.key_send. */
+export function messageFrom(a) {
+  return {
+    to: str(a.to, 100),
+    body: str(a.body, 4000),
+    reply_to: /^[0-9a-fA-F-]{36}$/.test(String(a.reply_to || '')) ? a.reply_to : undefined,
+    from: a.chat_id ? chatKey(a.chat_id) : undefined,
+  };
+}
+
+/** One inbox row as a line Claude can pass on. */
+export function messageLine(m) {
+  const from = `${m.from_name}${m.from_chat ? ` (from "${m.from_chat}")` : ''}`;
+  return `- ${when(m.at)} · ${from}${m.read_at ? '' : ' · new'}${m.reply_to ? ' · a reply' : ''}\n  id ${m.id}\n  ${String(m.body).replace(/\n+/g, '\n  ')}`;
 }
 
 const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });

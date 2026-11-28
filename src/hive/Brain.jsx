@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '@/styles/brain.css';
-import { useBrain, searchBrain, disputeFact } from './brainData';
-import { system, firings, needsYou, usage, knowledgeBy, layout, label, ago, compact, zoomAt, centreOn, eventsFor, onlyActive, MOONS_OPEN, MOONS_SHUT } from './brainModel';
+import { useBrain, useMessages, searchBrain, disputeFact } from './brainData';
+import { system, firings, needsYou, usage, knowledgeBy, layout, label, ago, compact, zoomAt, centreOn, eventsFor, onlyActive, messageList, MOONS_OPEN, MOONS_SHUT } from './brainModel';
 
 /**
  * Hive Brain: every Claude session, agent and fact your household's work
@@ -22,6 +22,9 @@ export function Brain({ onHome, signedIn, me }) {
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
   const pick = (id) => { setView(id); try { localStorage.setItem('hive.brain.view', id); } catch { /* private mode */ } };
   const waiting = useMemo(() => (data ? needsYou(data.nodes, data.events) : []), [data]);
+  const msgs = useMessages(signedIn);
+  const letters = useMemo(() => messageList(msgs.messages, me, msgs.mates), [msgs.messages, me, msgs.mates]);
+  const unread = letters.filter((m) => m.unread).length;
 
   return (
     <div className="brain">
@@ -31,7 +34,7 @@ export function Brain({ onHome, signedIn, me }) {
         <nav className="brain-tabs" role="tablist">
           {VIEWS.map((v) => (
             <button key={v.id} type="button" role="tab" aria-selected={view === v.id} onClick={() => pick(v.id)}>
-              {v.name}{v.id === 'needs' && waiting.length ? <span className="brain-count">{waiting.length}</span> : null}
+              {v.name}{v.id === 'needs' && waiting.length + unread ? <span className="brain-count">{waiting.length + unread}</span> : null}
             </button>
           ))}
         </nav>
@@ -41,7 +44,7 @@ export function Brain({ onHome, signedIn, me }) {
         {signedIn && loading && <Empty title="Loading the brain…" />}
         {signedIn && error && <Empty title="The brain could not load">{String(error.message || error)} <button type="button" onClick={reload}>Try again</button></Empty>}
         {data && view === 'solar' && <Solar data={data} fresh={fresh} now={now} me={me} />}
-        {data && view === 'needs' && <NeedsYou items={waiting} now={now} />}
+        {data && view === 'needs' && <NeedsYou items={waiting} now={now} msgs={msgs} letters={letters} />}
         {data && view === 'usage' && <Usage data={data} now={now} />}
         {data && view === 'brain' && <Knowledge rows={data.knowledge} onChanged={reload} />}
       </main>
@@ -383,18 +386,87 @@ function Legend() {
 
 /* ---------- Needs you ---------- */
 
-function NeedsYou({ items, now }) {
-  if (!items.length) return <Empty title="Nothing is waiting on you">When a session ends on a YOU: line, it shows up here.</Empty>;
+function NeedsYou({ items, now, msgs, letters }) {
+  const showMessages = msgs.ready && (msgs.mates.length > 0 || letters.length > 0);
+  if (!items.length && !showMessages) return <Empty title="Nothing is waiting on you">When a session ends on a YOU: line, it shows up here.</Empty>;
   return (
-    <ul className="brain-cards">
-      {items.map(({ node, line, at, planet }) => (
-        <li key={node.id} className="brain-card">
-          <p className="card-where">{planet ? label(planet) : 'Other work'} · {ago(at, now)} ago</p>
-          <h3>{line || 'Waiting on you'}</h3>
-          <p className="muted">{node.title}</p>
-        </li>
-      ))}
-    </ul>
+    <div className="needs">
+      {showMessages && <Messages msgs={msgs} letters={letters} now={now} />}
+      {items.length ? (
+        <ul className="brain-cards">
+          {items.map(({ node, line, at, planet }) => (
+            <li key={node.id} className="brain-card">
+              <p className="card-where">{planet ? label(planet) : 'Other work'} · {ago(at, now)} ago</p>
+              <h3>{line || 'Waiting on you'}</h3>
+              <p className="muted">{node.title}</p>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="muted needs-none">No session is waiting on you.</p>}
+    </div>
+  );
+}
+
+/* Messages between household members' Claudes: new ones first, a reply box on each. */
+function Messages({ msgs, letters, now }) {
+  const [to, setTo] = useState('');
+  const [draft, setDraft] = useState('');
+  const [replying, setReplying] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const recipient = to || msgs.mates[0]?.user_id || '';
+
+  const send = async (who, body, replyTo, done) => {
+    if (!body.trim()) return;
+    setBusy(true); setErr(null);
+    try {
+      await msgs.send(replyTo ? null : who, body.trim(), replyTo);
+      if (replyTo) await msgs.markRead([replyTo]).catch(() => {});
+      done();
+    } catch (e) { setErr(e.message || String(e)); } finally { setBusy(false); }
+  };
+
+  return (
+    <section className="messages" aria-label="Messages">
+      <h2>Messages</h2>
+      <p className="muted">Notes between your household&apos;s Claudes. Theirs reads yours at the start of its next conversation.</p>
+      {msgs.mates.length > 0 && (
+        <form className="compose" onSubmit={(e) => { e.preventDefault(); send(recipient, draft, null, () => setDraft('')); }}>
+          {msgs.mates.length > 1 ? (
+            <select value={recipient} onChange={(e) => setTo(e.target.value)} aria-label="To">
+              {msgs.mates.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
+            </select>
+          ) : <span className="compose-to">To {msgs.mates[0].name}</span>}
+          <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={2} maxLength={4000} placeholder="Tell their Claude something" />
+          <button type="submit" disabled={busy || !draft.trim()}>Send</button>
+        </form>
+      )}
+      {err && <p className="msg-err" role="alert">{err}</p>}
+      <ul className="msg-list">
+        {letters.slice(0, 30).map((m) => (
+          <li key={m.id} className={`msg${m.unread ? ' unread' : ''}${m.mine ? ' mine' : ''}`}>
+            <p className="card-where">
+              {m.mine ? `To ${m.toName}` : `From ${m.fromName}`} · {ago(m.created_at, now) === 'now' ? 'just now' : `${ago(m.created_at, now)} ago`}
+              {m.reply_to ? ' · reply' : ''}
+              {m.mine && (m.read_at ? ' · read' : ' · not read yet')}
+            </p>
+            <p className="msg-body">{m.body}</p>
+            {!m.mine && (
+              <div className="msg-actions">
+                {m.unread && <button type="button" onClick={() => msgs.markRead([m.id]).catch((e) => setErr(e.message))}>Got it</button>}
+                <button type="button" onClick={() => setReplying(replying?.id === m.id ? null : { id: m.id, text: '' })}>Reply</button>
+              </div>
+            )}
+            {replying?.id === m.id && (
+              <form className="compose" onSubmit={(e) => { e.preventDefault(); send(null, replying.text, m.id, () => setReplying(null)); }}>
+                <textarea autoFocus value={replying.text} onChange={(e) => setReplying({ id: m.id, text: e.target.value })} rows={2} maxLength={4000} placeholder={`Reply to ${m.fromName}`} />
+                <button type="submit" disabled={busy || !replying.text.trim()}>Send</button>
+              </form>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

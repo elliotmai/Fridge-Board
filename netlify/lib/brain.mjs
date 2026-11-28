@@ -41,10 +41,46 @@ export async function handleReport(req, call) {
   return brainRpc(call, 'report', { key_hash: hashKey(key), p });
 }
 
+/** Read the body of a keyed POST: { key, p } or { error: { status, body } }. */
+async function keyed(req) {
+  if (req.method !== 'POST') return { error: { status: 405, body: { error: 'POST here' } } };
+  const key = brainKey(req);
+  if (!key) return { error: { status: 401, body: { error: 'Send your brain key as Authorization: Bearer hb_…' } } };
+  const text = await req.text();
+  if (Buffer.byteLength(text) > MAX_BODY_BYTES) return { error: { status: 413, body: { error: 'At most 64 KB' } } };
+  let p = {};
+  if (text.trim()) {
+    try { p = JSON.parse(text); } catch { return { error: { status: 400, body: { error: 'Body is not JSON' } } }; }
+  }
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return { error: { status: 400, body: { error: 'Body must be a JSON object' } } };
+  return { key, p };
+}
+
+/**
+ * POST /api/brain/message { to?, body, reply_to?, from? }: send a housemate a
+ * message (brain.key_send, supabase/migrations/20261128040000_brain_messages.sql).
+ */
+export async function handleMessage(req, call) {
+  const { key, p, error } = await keyed(req);
+  if (error) return error;
+  const str = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : undefined);
+  if (!str(p.body, 4000)) return { status: 400, body: { error: 'A message needs a body' } };
+  return brainRpc(call, 'key_send', { key_hash: hashKey(key), p: { to: str(p.to, 100), body: str(p.body, 4000), reply_to: str(p.reply_to, 36), from: str(p.from, 300) } });
+}
+
+/** POST /api/brain/inbox { all?, limit? }: messages for the key's person, marked read. */
+export async function handleInbox(req, call) {
+  const { key, p, error } = await keyed(req);
+  if (error) return error;
+  const limit = Number.isInteger(p.limit) ? p.limit : 20;
+  return brainRpc(call, 'key_inbox', { key_hash: hashKey(key), all_too: p.all === true, max_rows: limit });
+}
+
 /**
  * Call one of the brain's functions for a key, given only the key's SHA-256:
- * report, or the connector's key_search, key_read and key_activity
- * (supabase/migrations/20261128030000_brain_connector.sql). Returns
+ * report, the connector's key_search, key_read and key_activity
+ * (supabase/migrations/20261128030000_brain_connector.sql), or the messages'
+ * key_send, key_inbox and key_mates. Returns
  * { status, body } with the database's answer mapped to HTTP.
  */
 export async function brainRpc(call, fn, args) {
