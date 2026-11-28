@@ -280,11 +280,16 @@ function Knowledge({ rows, onChanged }) {
   );
 }
 
+const LONG = 600;
+
 function Fact({ k, history = [], onDispute, busy }) {
+  const [open, setOpen] = useState(false);
+  const long = k.body.length > LONG;
   return (
     <li className={`brain-card fact is-${k.status}`}>
       <h3>{k.title}{k.status === 'disputed' && <span className="tag">disputed</span>}{k.stale && <span className="tag">not checked in 30 days</span>}</h3>
-      <p className="fact-body">{k.body}</p>
+      <p className="fact-body">{long && !open ? `${k.body.slice(0, LONG).trimEnd()}…` : k.body}</p>
+      {long && <button type="button" className="fact-more" onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show all'}</button>}
       <p className="card-where">
         {k.subject && <code>{k.subject}</code>}
         {k.source_url && <a href={k.source_url} target="_blank" rel="noopener noreferrer">source</a>}
