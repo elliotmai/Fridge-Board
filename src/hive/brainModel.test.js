@@ -142,3 +142,33 @@ test('messages read as from and to people, with what waits on me', async () => {
     [2, 'Nate Mertz', 'You', true, 'n'], [1, 'You', 'Nate Mertz', false, 'n'], [3, 'Nate Mertz', 'You', false, 'n'],
   ]);
 });
+
+test('each household member gets their own system; a shared repo appears in both with only their sessions', async () => {
+  const { galaxy, placeSystems, homes, firingEnds, sk, lookOf } = await import('./brainModel.js');
+  const ns = [
+    { id: 'r', key: 'repo:a/hive', kind: 'repo', title: 'a/hive', owner_id: 'e', last_seen_at: at(1) },
+    { id: 'r2', key: 'repo:a/farm', kind: 'repo', title: 'a/farm', owner_id: 'e', last_seen_at: at(1) },
+    { id: 'se', key: 'session:e', kind: 'session', title: 'Eli works', parent_id: 'r', owner_id: 'e', status: 'working', last_seen_at: at(1) },
+    { id: 'sn', key: 'session:n', kind: 'session', title: 'Nate works', parent_id: 'r', owner_id: 'n', status: 'working', last_seen_at: at(1) },
+    { id: 'an', key: 'subagent:n', kind: 'subagent', title: 'Explore', parent_id: 'sn', owner_id: 'n', status: 'done', last_seen_at: at(1) },
+  ];
+  const g = galaxy(ns, [], [{ id: 'e', name: 'Eli' }, { id: 'n', name: 'Nate' }]);
+  assert.deepEqual(g.map((x) => [x.name, x.planets.map((p) => [p.node.id, p.moons.map((m) => m.node.id)])]), [
+    ['Eli', [['r', ['se']], ['r2', []]]],
+    ['Nate', [['r', ['sn']]]],
+  ], 'an empty repo stays with whoever owns it');
+  assert.equal(galaxy(ns.filter((n) => n.owner_id === 'e'), [], [{ id: 'e', name: 'Eli' }]).length, 1);
+
+  const { pos, cells } = placeSystems(g, 800, 400, 0);
+  assert.equal(cells.length, 2);
+  assert.ok(cells[0].x + cells[0].s <= cells[1].x + 0.001, 'side by side when wide');
+  assert.ok(pos.has(sk('e', 'r')) && pos.has(sk('n', 'r')) && pos.has(sk('n', 'sun')) && pos.has(sk('n', 'an')));
+  for (const [k, p] of pos) assert.ok(p.x - p.r >= 0 && p.x + p.r <= 800 && p.y - p.r >= 0 && p.y + p.r <= 400, k);
+  assert.equal(placeSystems(g, 400, 800).cells[1].y >= 400, true, 'stacked when tall');
+
+  const home = homes(g);
+  assert.deepEqual(firingEnds({ from: 'sn', to: 'r' }, home, pos), { from: 'n|sn', to: 'n|r' });
+  assert.deepEqual(firingEnds({ from: 'sn', to: 'se' }, home, pos), { from: 'n|sn', to: 'e|se' }, 'a message across systems');
+  assert.deepEqual(firingEnds({ from: 'sn', to: 'nowhere' }, home, pos), { from: 'n|sn', to: 'n|sun' });
+  assert.equal(lookOf('repo:a/hive'), lookOf('repo:a/hive'));
+});

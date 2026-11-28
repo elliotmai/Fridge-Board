@@ -4,6 +4,7 @@
  * kept apart from React so they can be tested (brainModel.test.js).
  *
  *   system      planets (repos, projects, apps) with their sessions as moons
+ *   galaxy      one system per household member, around their own sun
  *   firings     which lines to light up for recent events
  *   needsYou    sessions whose last word was a YOU: line
  *   usage       tokens, cost and sessions per day and per planet
@@ -224,7 +225,7 @@ export function layout(planets, size, t = 0, { focus = null } = {}) {
       const mr = open ? pr + 8 + ringN * 7 : pr + 9 + (j % 2) * 7;
       const ma = (2 * Math.PI * (open ? j % 12 : j)) / onThis + ringN * 0.26 + t * (open ? 0.05 : 0.25);
       pos.set(m.node.id, { x: x + mr * Math.cos(ma), y: y + mr * Math.sin(ma), r: open ? 2.2 : 3.5, a: ma });
-      m.subs.forEach((s, k) => pos.set(s.id, { x: x + (mr + 3) * Math.cos(ma + 0.12 * (k + 1)), y: y + (mr + 3) * Math.sin(ma + 0.12 * (k + 1)), r: open ? 1 : 1.8 }));
+      m.subs.forEach((s, k) => pos.set(s.id, { x: x + (mr + 3) * Math.cos(ma + 0.12 * (k + 1)), y: y + (mr + 3) * Math.sin(ma + 0.12 * (k + 1)), r: open ? 1 : 1.8, a: ma + 0.12 * (k + 1) }));
     });
   });
   return pos;
@@ -244,8 +245,8 @@ export function zoomAt(view, factor, px, py, min = 0.6, max = 12) {
 }
 
 /** The view that centres content point (u, v) at zoom k in a square of `size`. */
-export function centreOn(u, v, k, size) {
-  return { k, x: size / 2 - u * k, y: size / 2 - v * k };
+export function centreOn(u, v, k, w, h = w) {
+  return { k, x: w / 2 - u * k, y: h / 2 - v * k };
 }
 
 /** A session's latest events, newest first. */
@@ -278,3 +279,111 @@ export function messageList(messages, me, mates = []) {
       other: m.from_user === me ? m.to_user : m.from_user,
     }));
 }
+
+/* ---------------------------------------------------------------- galaxy -- */
+
+/** A position key inside one person's system: a shared repo appears in each. */
+export const sk = (sys, id) => `${sys}|${id}`;
+
+/**
+ * One solar system per household member: their sun, the planets they have
+ * worked on (or own), and only their own sessions as moons. `people` is
+ * [{ id, name }] in the order to show them (me first); anyone else who
+ * reported follows as "A housemate". Returns [{ id, name, planets }].
+ */
+export function galaxy(nodes, edges = [], people = []) {
+  const owners = [];
+  const seen = new Set();
+  const add = (id) => { if (id && !seen.has(id)) { seen.add(id); owners.push(id); } };
+  for (const p of people) if (nodes.some((n) => n.owner_id === p.id)) add(p.id);
+  for (const n of nodes) if (MOON.has(n.kind)) add(n.owner_id);
+  for (const n of nodes) if (PLANET.has(n.kind)) add(n.owner_id);
+  if (owners.length <= 1) {
+    const id = owners[0] ?? 'all';
+    return [{ id, name: people.find((p) => p.id === id)?.name ?? 'Hive', planets: system(nodes, edges) }];
+  }
+  const mine = (n, o) => (MOON.has(n.kind) || n.kind === 'subagent' ? n.owner_id === o : true);
+  return owners.map((o) => ({
+    id: o,
+    name: people.find((p) => p.id === o)?.name ?? 'A housemate',
+    planets: system(nodes.filter((n) => mine(n, o)), edges).filter((p) => p.moons.length || p.node.owner_id === o),
+  })).filter((g) => g.planets.length);
+}
+
+/**
+ * Lay the systems out side by side in a w × h sky, as large as they fit:
+ * each gets a square cell, and `layout` places its planets inside. Keys are
+ * sk(system, node id), with sk(system, 'sun') for its sun. `focus` is a
+ * planet key. Returns { pos, cells: [{ id, x, y, s }] }.
+ */
+export function placeSystems(systems, w, h, t = 0, { focus = null } = {}) {
+  const n = Math.max(1, systems.length);
+  let best = { cols: 1, s: 0 };
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols);
+    const s = Math.min(w / cols, h / rows);
+    if (s > best.s) best = { cols, s };
+  }
+  const { cols, s } = best;
+  const rows = Math.ceil(n / cols);
+  const ox = (w - cols * s) / 2; const oy = (h - rows * s) / 2;
+  const pos = new Map();
+  const cells = systems.map((g, i) => {
+    const x = ox + (i % cols) * s; const y = oy + Math.floor(i / cols) * s;
+    const f = focus && focus.startsWith(`${g.id}|`) ? focus.slice(g.id.length + 1) : null;
+    for (const [id, p] of layout(g.planets, s, t, { focus: f })) pos.set(sk(g.id, id), { ...p, x: p.x + x, y: p.y + y });
+    return { id: g.id, x, y, s };
+  });
+  return { pos, cells };
+}
+
+/** Which system each session or subagent lives in: id → system id. */
+export function homes(systems) {
+  const out = new Map();
+  for (const g of systems) for (const p of g.planets) for (const m of p.moons) {
+    out.set(m.node.id, g.id);
+    for (const s of m.subs) out.set(s.id, g.id);
+  }
+  return out;
+}
+
+/** A firing's two ends as position keys: from the session, to its target or its planet in the same system. */
+export function firingEnds(f, home, pos) {
+  const sys = home.get(f.from);
+  if (!sys) return null;
+  const from = sk(sys, f.from);
+  if (!pos.has(from)) return null;
+  let to = sk(sys, f.to);
+  if (!pos.has(to)) {
+    const there = home.get(f.to);
+    to = there && pos.has(sk(there, f.to)) ? sk(there, f.to) : sk(sys, 'sun');
+  }
+  return { from, to };
+}
+
+/** What a planet looks like, chosen by its name so it never changes. */
+export const LOOKS = ['terra', 'gas', 'ice', 'desert', 'rock', 'violet', 'gas', 'ocean'];
+export function lookOf(key) {
+  let h = 2166136261;
+  for (const c of String(key)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return LOOKS[(h >>> 0) % LOOKS.length];
+}
+
+/** A steady field of stars for a w × h sky: [{ x, y, r, o, tint }]. */
+export function stars(w, h, n = 180, seed = 7) {
+  let a = seed >>> 0;
+  const rnd = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  return Array.from({ length: n }, () => {
+    const r = rnd();
+    return { x: rnd() * w, y: rnd() * h, r: r < 0.85 ? 0.35 + rnd() * 0.5 : 0.9 + rnd() * 0.7, o: 0.25 + rnd() * 0.65, tint: rnd() < 0.12 ? 'warm' : rnd() < 0.2 ? 'blue' : 'white' };
+  });
+}
+
+/* Each household member's star, in order: a yellow sun, a blue-white one, an orange one… */
+export const SUNS = [
+  { core: '#fffdf2', mid: '#ffe08a', edge: '#ff9f2e', glow: '255, 196, 92' },
+  { core: '#ffffff', mid: '#cfe2ff', edge: '#6f9dff', glow: '140, 180, 255' },
+  { core: '#fff6ee', mid: '#ffc59a', edge: '#ff6a3d', glow: '255, 130, 80' },
+  { core: '#fbfff6', mid: '#d9ffc9', edge: '#5fcf8a', glow: '120, 220, 160' },
+];
+

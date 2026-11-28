@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.11.28.4',
+    date: 'November 2026',
+    items: [
+      'The Brain now shows each of you your own solar system, side by side: your sun, the projects you work on as planets, and your sessions as moons. They look like the real thing too: each planet is lit by its sun, giants have bands and rings, and subagents are satellites. Tap a sun to fly to that person’s system.',
+    ],
+  },
+  {
     version: '2026.11.28.3',
     date: 'November 2026',
     items: [

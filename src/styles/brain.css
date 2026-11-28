@@ -31,26 +31,45 @@
 /* ---------- solar ---------- */
 .solar { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: var(--s4); height: 100%; min-height: 0; }
 .solar-sky {
-  --sky: #10142b; --orbit: rgba(180, 190, 255, .14); --planet: #8fa1ff; --planet-on: #ffd27a; --label: #c9d0ff; --fire: #ffd27a;
-  background: radial-gradient(circle at 50% 50%, #1d2350 0%, var(--sky) 70%);
+  --orbit: rgba(190, 200, 255, .1); --label: #d9defa; --fire: #ffd27a;
+  /* Deep space: never flat black; a little blue at the top left, as if lit from far off. */
+  background:
+    radial-gradient(ellipse 70% 60% at 22% 18%, rgba(56, 72, 150, .35), transparent 70%),
+    radial-gradient(ellipse 60% 50% at 85% 90%, rgba(110, 50, 120, .18), transparent 70%),
+    linear-gradient(160deg, #0b1230 0%, #060a1d 55%, #03050f 100%);
   border-radius: var(--r-md); display: grid; place-items: center; min-height: 300px; overflow: hidden; height: 100%;
 }
 .solar-sky svg { display: block; max-width: 100%; height: auto; }
-.orbit { fill: none; stroke: var(--orbit); stroke-width: 1; }
-.sun { fill: #ffcf5c; filter: drop-shadow(0 0 12px rgba(255, 207, 92, .7)); }
-.sun-label { fill: #3a2a00; font-size: 11px; font-weight: 700; text-anchor: middle; }
-.planet { cursor: pointer; outline: none; }
-.planet > circle { fill: var(--planet); opacity: .75; transition: opacity var(--d-fast, .15s); }
-.planet.is-active > circle { fill: var(--planet-on); opacity: 1; filter: drop-shadow(0 0 6px rgba(255, 210, 122, .6)); }
-.planet.is-focus > circle, .planet:focus-visible > circle { stroke: #fff; stroke-width: 2; opacity: 1; vector-effect: non-scaling-stroke; }
-.planet-label { fill: var(--label); font-size: 11px; text-anchor: middle; pointer-events: none; }
-.moon, .sub { stroke: rgba(0, 0, 0, .3); stroke-width: .5; }
+.orbit { fill: none; stroke: var(--orbit); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.star-white { fill: #f4f6ff; }
+.star-warm { fill: #ffe2b8; }
+.star-blue { fill: #bcd4ff; }
+.sun-name { vector-effect: non-scaling-stroke; text-anchor: middle; font-weight: 600; letter-spacing: .02em; pointer-events: none; paint-order: stroke; stroke: rgba(3, 5, 15, .7); stroke-width: 2px; }
+.planet { cursor: pointer; outline: none; transition: opacity var(--d-fast, .15s); }
+.planet.is-dim { opacity: .4; }
+.planet-hit { fill: transparent; cursor: pointer; outline: none; }
+.planet.is-focus .planet-hit, .planet-hit:focus-visible { stroke: rgba(255, 255, 255, .85); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.ring path { fill: none; stroke: rgba(230, 214, 180, .55); }
+.look-ice .ring path { stroke: rgba(200, 236, 245, .5); }
+.look-violet .ring path { stroke: rgba(214, 196, 245, .5); }
+.ring .ring-inner { opacity: .7; }
+.planet-label { vector-effect: non-scaling-stroke; fill: var(--label); font-size: 11px; text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: rgba(3, 5, 15, .75); stroke-width: 2px; }
+.moon-rim { fill: none; stroke-width: .9; vector-effect: non-scaling-stroke; }
+.moonbody.st-working .moon-rim { stroke: #6fe3a1; }
+.moonbody.st-waiting .moon-rim { stroke: #ffb35c; }
+.moonbody.st-failed .moon-rim { stroke: #ff5c7a; }
+.moonbody.st-done { opacity: .7; }
+.moon-pick { fill: none; stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.satellite .hull { fill: #dfe3ea; }
+.satellite .panel { fill: #2f5aa8; stroke: #9db8e8; stroke-width: .15; }
+.satellite .strut { fill: #9aa3b5; }
+.satellite.st-working .hull { fill: #b9f3d2; }
 .st-working { fill: #6fe3a1; background: #2c9a5b; }
 .st-waiting { fill: #ff8f6b; background: #d4552f; }
 .st-idle { fill: #8a90b8; background: #8a90b8; }
 .st-done { fill: #4a4f73; background: #a0a4b8; }
 .st-failed { fill: #ff5c7a; background: var(--late); }
-.firing { stroke: var(--fire); stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 4 6; animation: fire 1.2s linear infinite; opacity: .85; }
+.firing { pointer-events: none; stroke: var(--fire); stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 4 6; animation: fire 1.2s linear infinite; opacity: .85; }
 .fire-prompt { stroke: #9ad3ff; }
 .fire-learned { stroke: #c79bff; stroke-width: 2.2; }
 @keyframes fire { to { stroke-dashoffset: -20; } }
@@ -98,7 +117,7 @@
 
 @media (max-width: 760px) {
   .solar { grid-template-columns: 1fr; height: auto; }
-  .solar-sky { aspect-ratio: 1 / 1; height: auto; min-height: 0; }
+  .solar-sky { aspect-ratio: 3 / 5; height: auto; min-height: 0; max-height: 82vh; }
   .brain-tabs { margin-left: 0; width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .brain-tabs button { padding: 0 var(--s1); font-size: var(--t-xs); }
   .usage-planets li { grid-template-columns: 6.5rem minmax(0, 1fr); }
@@ -124,14 +143,9 @@
 .solar-hover { position: absolute; left: 50%; bottom: var(--s6); transform: translateX(-50%); max-width: 90%; padding: 6px 10px; border-radius: var(--r-sm); background: rgba(16, 20, 43, .85); color: #e6e9ff; font-size: var(--t-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .solar-hint { position: absolute; bottom: var(--s2); left: 0; right: 0; margin: 0; text-align: center; font-size: var(--t-xs); color: rgba(201, 208, 255, .6); pointer-events: none; }
 .solar-none { color: #c9d0ff; padding: var(--s6) var(--s4); text-align: center; }
-.planet.is-dim > circle { opacity: .35; }
-.planet > circle[data-hit] { cursor: pointer; outline: none; }
-.planet > circle[data-hit]:focus-visible { outline: none; stroke: #fff; stroke-width: 2; }
-.hit { fill: transparent; cursor: pointer; }
-.moon.is-picked { stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; }
-.moon, .sub { vector-effect: non-scaling-stroke; }
-.moon-label { fill: #e6e9ff; pointer-events: none; paint-order: stroke; stroke: rgba(16, 20, 43, .8); stroke-width: .6px; }
-.sun { cursor: pointer; }
+.hit { fill: transparent; cursor: pointer; outline: none; }
+.hit:focus-visible { stroke: rgba(255, 255, 255, .85); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.moon-label { fill: #e6e9ff; pointer-events: none; paint-order: stroke; stroke: rgba(3, 5, 15, .8); stroke-width: .6px; }
 .side-back { font: inherit; font-size: var(--t-sm); background: none; border: 0; color: var(--ahead); padding: var(--s1) 0; min-height: 36px; cursor: pointer; }
 .brain-list .row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--s2); width: 100%; cursor: pointer; }
 .brain-list .row:focus-visible { outline: 2px solid var(--ahead); outline-offset: 2px; border-radius: var(--r-xs); }
