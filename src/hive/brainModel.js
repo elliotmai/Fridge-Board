@@ -26,7 +26,7 @@ export function label(n) {
  * with none (a thread holding many repos) goes on "Other work". Subagents
  * ride along with their session. Busiest planets first.
  */
-export function system(nodes) {
+export function system(nodes, edges = []) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const planetOf = (n) => {
     for (let p = byId.get(n.parent_id), i = 0; p && i < 8; p = byId.get(p.parent_id), i++) {
@@ -53,6 +53,20 @@ export function system(nodes) {
     if (!pl.last || n.last_seen_at > pl.last) pl.last = n.last_seen_at;
   }
   for (const n of nodes) if (n.kind === 'subagent') moons.get(n.parent_id)?.subs.push(n);
+
+  // An app with no sessions of its own rides on the repo that ships it
+  // (the repo → app link), listed as one of its apps, not a planet.
+  const ships = new Map();
+  for (const e of edges) {
+    const a = byId.get(e.src); const b = byId.get(e.dst);
+    if (a?.kind === 'repo' && b?.kind === 'app') ships.set(b.id, a.id);
+  }
+  for (const [appId, repoId] of ships) {
+    const app = planets.get(appId); const repo = planets.get(repoId);
+    if (!app || !repo || app.moons.length) continue;
+    (repo.apps ??= []).push(app.node);
+    planets.delete(appId);
+  }
 
   const rank = (a, b) => b.active - a.active || String(b.last ?? '').localeCompare(String(a.last ?? ''));
   for (const pl of planets.values()) pl.moons.sort((a, b) => String(b.node.last_seen_at).localeCompare(String(a.node.last_seen_at)));

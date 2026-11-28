@@ -60,7 +60,7 @@ const STATUS = { working: 'Working', waiting: 'Waiting on you', idle: 'Idle', do
 /* ---------- Solar system ---------- */
 
 function Solar({ data, fresh, now }) {
-  const planets = useMemo(() => system(data.nodes), [data.nodes]);
+  const planets = useMemo(() => system(data.nodes, data.edges), [data.nodes, data.edges]);
   const wrap = useRef(null);
   const [size, setSize] = useState(360);
   const [t, setT] = useState(0);
@@ -141,6 +141,7 @@ function Solar({ data, fresh, now }) {
           <>
             <h2>{label(chosen.node)}</h2>
             <p className="muted">{chosen.moons.length} sessions · {chosen.active} active</p>
+            {chosen.apps?.length > 0 && <p className="muted">Ships {chosen.apps.map((a) => a.title).join(', ')}</p>}
             <ul className="brain-list">
               {chosen.moons.map((m) => (
                 <li key={m.node.id}>
