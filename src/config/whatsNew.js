@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.11.28.5',
+    date: 'November 2026',
+    items: [
+      'The Brain’s solar systems now sit far apart in open space that goes on in every direction. It opens zoomed out on everyone; tap a sun to fly to that person’s system.',
+    ],
+  },
+  {
     version: '2026.11.28.4',
     date: 'November 2026',
     items: [

@@ -159,16 +159,27 @@ test('each household member gets their own system; a shared repo appears in both
   ], 'an empty repo stays with whoever owns it');
   assert.equal(galaxy(ns.filter((n) => n.owner_id === 'e'), [], [{ id: 'e', name: 'Eli' }]).length, 1);
 
-  const { pos, cells } = placeSystems(g, 800, 400, 0);
+  const { pos, cells, world, fit } = placeSystems(g, 800, 400, 0);
   assert.equal(cells.length, 2);
-  assert.ok(cells[0].x + cells[0].s <= cells[1].x + 0.001, 'side by side when wide');
+  assert.ok(cells[1].x - (cells[0].x + cells[0].s) >= cells[0].s * 0.5, 'real distance between systems');
+  assert.equal(cells[0].s, 400, 'each system is a whole screen when you fly to it');
   assert.ok(pos.has(sk('e', 'r')) && pos.has(sk('n', 'r')) && pos.has(sk('n', 'sun')) && pos.has(sk('n', 'an')));
-  for (const [k, p] of pos) assert.ok(p.x - p.r >= 0 && p.x + p.r <= 800 && p.y - p.r >= 0 && p.y + p.r <= 400, k);
-  assert.equal(placeSystems(g, 400, 800).cells[1].y >= 400, true, 'stacked when tall');
+  for (const [k, p] of pos) assert.ok(p.x - p.r >= 0 && p.x + p.r <= world.w && p.y - p.r >= 0 && p.y + p.r <= world.h, k);
+  assert.ok(world.w * fit.k <= 800.001 && world.h * fit.k <= 400.001, 'the zoomed-out view shows everyone');
+  assert.ok(placeSystems(g, 400, 800).cells[1].y > 400, 'stacked when tall');
+  assert.deepEqual(placeSystems(g.slice(0, 1), 800, 400).fit, { k: 1, x: 200, y: 0 }, 'one system fills the screen');
 
   const home = homes(g);
   assert.deepEqual(firingEnds({ from: 'sn', to: 'r' }, home, pos), { from: 'n|sn', to: 'n|r' });
   assert.deepEqual(firingEnds({ from: 'sn', to: 'se' }, home, pos), { from: 'n|sn', to: 'e|se' }, 'a message across systems');
   assert.deepEqual(firingEnds({ from: 'sn', to: 'nowhere' }, home, pos), { from: 'n|sn', to: 'n|sun' });
   assert.equal(lookOf('repo:a/hive'), lookOf('repo:a/hive'));
+});
+
+test('the starfield never runs out: it wraps however far you go', async () => {
+  const { stars, starsAt } = await import('./brainModel.js');
+  const list = stars(300, 200, 50);
+  for (const [dx, dy] of [[0, 0], [12345, -9876], [-1e6, 3e5]]) {
+    for (const s of starsAt(list, 300, 200, dx, dy)) assert.ok(s.x >= 0 && s.x < 300 && s.y >= 0 && s.y < 200);
+  }
 });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '@/styles/brain.css';
 import { useBrain, useMessages, searchBrain, disputeFact } from './brainData';
-import { firings, needsYou, usage, knowledgeBy, label, ago, compact, zoomAt, centreOn, eventsFor, onlyActive, messageList, galaxy, placeSystems, homes, firingEnds, sk, stars, SUNS, MOONS_OPEN, MOONS_SHUT } from './brainModel';
+import { firings, needsYou, usage, knowledgeBy, label, ago, compact, zoomAt, centreOn, eventsFor, onlyActive, messageList, galaxy, placeSystems, homes, firingEnds, sk, stars, starsAt, SUNS, MOONS_OPEN, MOONS_SHUT } from './brainModel';
 import { SpaceDefs, Stars, Sun, Shade, Planet, Moon, Satellite } from './Space';
 
 /**
@@ -121,8 +121,14 @@ function Solar({ data, fresh, now, me, people }) {
     return () => cancelAnimationFrame(raf);
   }, [still, paused]);
 
-  const { pos, cells } = useMemo(() => placeSystems(systems, W, H, t, { focus }), [systems, W, H, t, focus]);
-  const sky = useMemo(() => stars(W * 2, H * 2, Math.round((W * H) / 2600)), [W, H]);
+  const { pos, cells, fit } = useMemo(() => placeSystems(systems, W, H, t, { focus }), [systems, W, H, t, focus]);
+  // Two layers of stars, far and near, each repeating so the sky never ends.
+  const farStars = useMemo(() => stars(W, H, Math.round((W * H) / 2200), 11).map((x) => ({ ...x, r: x.r * 0.7, o: x.o * 0.7 })), [W, H]);
+  const nearStars = useMemo(() => stars(W, H, Math.round((W * H) / 9000), 23), [W, H]);
+  const minK = Math.min(0.6, fit.k * 0.5);
+  // Start, and start again after a resize or a filter, with everyone in view.
+  const fitKey = `${systems.length}:${W}x${H}:${fit.k.toFixed(4)}`;
+  useEffect(() => { setView(fit); setFocus(null); }, [fitKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A focused planet keeps moving, so the camera follows it.
   const flying = useRef(null);
@@ -146,7 +152,7 @@ function Solar({ data, fresh, now, me, people }) {
 
   const openPlanet = (key) => {
     setPicked(null);
-    if (focus === key) { setFocus(null); flyTo({ x: 0, y: 0, k: 1 }); return; }
+    if (focus === key) { setFocus(null); flyTo(fit); return; }
     setFocus(key);
     const at = placeSystems(systems, W, H, t, { focus: key }).pos.get(key);
     if (at) flyTo(centreOn(at.x, at.y, Math.max(view.k, ZOOM_FOCUS), W, H));
@@ -155,11 +161,11 @@ function Solar({ data, fresh, now, me, people }) {
     const c = cells.find((x) => x.id === id);
     if (!c) return;
     setFocus(null); setPicked(null);
-    if (cells.length === 1) { flyTo({ x: 0, y: 0, k: 1 }); return; }
-    flyTo(centreOn(c.x + c.s / 2, c.y + c.s / 2, Math.min(W, H) / c.s * 0.98, W, H));
+    if (cells.length === 1) { flyTo(fit); return; }
+    flyTo(centreOn(c.x + c.s / 2, c.y + c.s / 2, (Math.min(W, H) / c.s) * 0.98, W, H));
   };
-  const reset = () => { setFocus(null); setPicked(null); flyTo({ x: 0, y: 0, k: 1 }); };
-  const zoomBy = (f) => { setFocus(null); setView((v) => zoomAt(v, f, W / 2, H / 2)); };
+  const reset = () => { setFocus(null); setPicked(null); flyTo(fit); };
+  const zoomBy = (f) => { setFocus(null); setView((v) => zoomAt(v, f, W / 2, H / 2, minK)); };
 
   // Drag to pan, wheel or pinch to zoom. A press that barely moves is a tap.
   const pointers = useRef(new Map());
@@ -189,7 +195,7 @@ function Solar({ data, fresh, now, me, people }) {
       const d1 = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       const mx = (pts[0].x + pts[1].x) / 2; const my = (pts[0].y + pts[1].y) / 2;
       const m0x = (g.start[0].x + g.start[1].x) / 2; const m0y = (g.start[0].y + g.start[1].y) / 2;
-      const z = zoomAt(g.view, d1 / d0, m0x, m0y);
+      const z = zoomAt(g.view, d1 / d0, m0x, m0y, minK);
       setView({ ...z, x: z.x + (mx - m0x), y: z.y + (my - m0y) });
     }
   };
@@ -221,11 +227,11 @@ function Solar({ data, fresh, now, me, people }) {
       const r = el.getBoundingClientRect();
       const px = ((e.clientX - r.left) / r.width) * W; const py = ((e.clientY - r.top) / r.height) * H;
       setFocus(null);
-      setView((v) => zoomAt(v, Math.exp(-e.deltaY * 0.0015), px, py));
+      setView((v) => zoomAt(v, Math.exp(-e.deltaY * 0.0015), px, py, minK));
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [W, H]);
+  }, [W, H, minK]);
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') { if (picked) setPicked(null); else if (focus) reset(); } };
     window.addEventListener('keydown', onKey);
@@ -244,6 +250,7 @@ function Solar({ data, fresh, now, me, people }) {
   const pickedNode = picked && nodes.find((n) => n.id === picked);
   const k = view.k;
   const fs = (px) => px / Math.max(1, k * 0.85); // labels stay readable as you zoom
+  const nameSize = 14 / (k < 1 ? k : Math.max(1, k * 0.85)); // names stay readable zoomed right out, too
   const many = systems.length > 1;
 
   const toolbar = (
@@ -278,8 +285,9 @@ function Solar({ data, fresh, now, me, people }) {
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
           className={gesture.current?.moved ? 'is-dragging' : ''}>
           <SpaceDefs suns={SUNS} />
-          {/* The stars sit far off: they drift a quarter as fast as the systems. */}
-          <g transform={`translate(${view.x * 0.25 - W / 2} ${view.y * 0.25 - H / 2})`}><Stars list={sky} /></g>
+          {/* The stars sit far off and drift slower than the systems; they repeat, so space goes on in every direction. */}
+          <Stars list={starsAt(farStars, W, H, view.x * 0.08, view.y * 0.08)} />
+          <Stars list={starsAt(nearStars, W, H, view.x * 0.25, view.y * 0.25)} />
           <g transform={`translate(${view.x} ${view.y}) scale(${k})`}>
             {systems.map((g) => {
               const sun = pos.get(sk(g.id, 'sun'));
@@ -290,11 +298,11 @@ function Solar({ data, fresh, now, me, people }) {
                   {[...new Set(g.planets.map((p) => { const a = pos.get(sk(g.id, p.node.id)); return Math.round(Math.hypot(a.x - sun.x, a.y - sun.y)); }))].map((r) => (
                     <circle key={r} cx={sun.x} cy={sun.y} r={r} className="orbit" />
                   ))}
-                  <Sun x={sun.x} y={sun.y} r={sun.r} i={si} reach={cell.s * 0.5} />
-                  <circle cx={sun.x} cy={sun.y} r={sun.r * 1.2} className="hit" data-hit={`s:${g.id}`} tabIndex={0} role="button"
+                  <Sun x={sun.x} y={sun.y} r={sun.r} i={si} reach={cell.s * 0.75} />
+                  <circle cx={sun.x} cy={sun.y} r={Math.max(sun.r * 1.2, 16 / k)} className="hit" data-hit={`s:${g.id}`} tabIndex={0} role="button"
                     aria-label={`${g.name}'s system: ${g.planets.length} projects`}
                     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSystem(g.id); } }} />
-                  {many && <text x={sun.x} y={sun.y + sun.r + fs(15)} className="sun-name" style={{ fontSize: fs(13), fill: SUNS[si].mid }}>{g.name}</text>}
+                  {many && <text x={sun.x} y={sun.y + sun.r + nameSize * 1.25} className="sun-name" style={{ fontSize: nameSize, fill: SUNS[si].mid }}>{g.name}</text>}
                   {g.planets.map((p) => {
                     const key = sk(g.id, p.node.id);
                     const at = pos.get(key);
@@ -325,7 +333,7 @@ function Solar({ data, fresh, now, me, people }) {
                             </g>
                           );
                         })}
-                        {(open || cell.s * k >= 320) && <text x={at.x} y={at.y + at.r * (p.moons.length >= 6 ? 1.5 : 1) + (open ? 24 : 0) + fs(13)} className="planet-label" style={{ fontSize: fs(11) }}>{short(label(p.node), cell.s * k < 480 ? 11 : 22)}</text>}
+                        {(open || fs(11) * k >= 9) && <text x={at.x} y={at.y + at.r * (p.moons.length >= 6 ? 1.5 : 1) + (open ? 24 : 0) + fs(13)} className="planet-label" style={{ fontSize: fs(11) }}>{short(label(p.node), cell.s * k < 480 ? 11 : 22)}</text>}
                       </g>
                     );
                   })}

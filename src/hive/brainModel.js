@@ -311,30 +311,34 @@ export function galaxy(nodes, edges = [], people = []) {
 }
 
 /**
- * Lay the systems out side by side in a w × h sky, as large as they fit:
- * each gets a square cell, and `layout` places its planets inside. Keys are
- * sk(system, node id), with sk(system, 'sun') for its sun. `focus` is a
- * planet key. Returns { pos, cells: [{ id, x, y, s }] }.
+ * Lay the systems out in open space: each gets a square region the size of
+ * the screen's short side, with half a region of empty space between
+ * neighbours, so every person's system stands apart. The grid is the one that
+ * fits the screen best once zoomed out. Keys are sk(system, node id), with
+ * sk(system, 'sun') for its sun; `focus` is a planet key.
+ * Returns { pos, cells: [{ id, x, y, s }], world: { w, h }, fit: { x, y, k } },
+ * where `fit` is the view that shows every system at once.
  */
 export function placeSystems(systems, w, h, t = 0, { focus = null } = {}) {
   const n = Math.max(1, systems.length);
-  let best = { cols: 1, s: 0 };
+  const S = Math.min(w, h);
+  const G = n > 1 ? S * 0.6 : 0;
+  let best = null;
   for (let cols = 1; cols <= n; cols++) {
     const rows = Math.ceil(n / cols);
-    const s = Math.min(w / cols, h / rows);
-    if (s > best.s) best = { cols, s };
+    const ww = cols * S + (cols - 1) * G; const wh = rows * S + (rows - 1) * G;
+    const k = Math.min(w / ww, h / wh);
+    if (!best || k > best.k + 1e-9) best = { cols, rows, ww, wh, k };
   }
-  const { cols, s } = best;
-  const rows = Math.ceil(n / cols);
-  const ox = (w - cols * s) / 2; const oy = (h - rows * s) / 2;
+  const { cols, ww, wh, k } = best;
   const pos = new Map();
   const cells = systems.map((g, i) => {
-    const x = ox + (i % cols) * s; const y = oy + Math.floor(i / cols) * s;
+    const x = (i % cols) * (S + G); const y = Math.floor(i / cols) * (S + G);
     const f = focus && focus.startsWith(`${g.id}|`) ? focus.slice(g.id.length + 1) : null;
-    for (const [id, p] of layout(g.planets, s, t, { focus: f })) pos.set(sk(g.id, id), { ...p, x: p.x + x, y: p.y + y });
-    return { id: g.id, x, y, s };
+    for (const [id, p] of layout(g.planets, S, t, { focus: f })) pos.set(sk(g.id, id), { ...p, x: p.x + x, y: p.y + y });
+    return { id: g.id, x, y, s: S };
   });
-  return { pos, cells };
+  return { pos, cells, world: { w: ww, h: wh }, fit: { k, x: (w - ww * k) / 2, y: (h - wh * k) / 2 } };
 }
 
 /** Which system each session or subagent lives in: id → system id. */
@@ -367,6 +371,16 @@ export function lookOf(key) {
   let h = 2166136261;
   for (const c of String(key)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
   return LOOKS[(h >>> 0) % LOOKS.length];
+}
+
+/**
+ * Stars for an endless sky: the field repeats every w × h, so wherever the
+ * view goes there are stars. `dx, dy` is how far it has drifted. Returns the
+ * stars at their places on screen.
+ */
+export function starsAt(list, w, h, dx, dy) {
+  const wrap = (v, m) => ((v % m) + m) % m;
+  return list.map((s) => ({ ...s, x: wrap(s.x + dx, w), y: wrap(s.y + dy, h) }));
 }
 
 /** A steady field of stars for a w × h sky: [{ x, y, r, o, tint }]. */
