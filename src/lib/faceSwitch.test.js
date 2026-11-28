@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bestMatch, createSwitcher, distance, isTheirs, plain, viewFor } from './faceSwitch.js';
+import { bestMatch, hello, createSwitcher, distance, isTheirs, plain, viewFor } from './faceSwitch.js';
 
 const sig = (x) => Array.from({ length: 128 }, (_, i) => (i === 0 ? x : 0));
 const KNOWN = [{ id: 'eli', descriptors: [sig(0), sig(0.05)] }, { id: 'kat', descriptors: [sig(1)] }];
@@ -63,4 +63,10 @@ test('one person’s view keeps their rows and everyone’s, not the other’s',
 
 test('signatures are stored as plain numbers', () => {
   assert.deepEqual(plain(new Float32Array([0.1234567, -2])), [0.123457, -2]);
+});
+
+test('greets by the time of day', () => {
+  assert.equal(hello(new Date(2026, 10, 28, 7)), 'Good morning');
+  assert.equal(hello(new Date(2026, 10, 28, 14)), 'Good afternoon');
+  assert.equal(hello(new Date(2026, 10, 28, 20)), 'Good evening');
 });

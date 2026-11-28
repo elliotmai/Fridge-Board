@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { TEACH_LOOKS } from '@/lib/faceSwitch';
+import { hello, TEACH_LOOKS } from '@/lib/faceSwitch';
 import { cameraTrouble, facesIn, forgetAllFaces, forgetFace, hasCamera, knownFaces, loadModel, openCamera, saveFace } from '@/hive/faces';
 import { FACES_CHANGED, setFacesOn } from '@/hive/useFaceSwitch';
 
@@ -27,8 +27,20 @@ export function FacePill({ faces }) {
   return (
     <div className="face-pill fb-layer" role="status" aria-live="polite">
       <span className="cam-dot" aria-hidden="true" />Camera on
-      <b>{faces.person ? `Showing ${faces.person.name}` : 'Showing Both'}</b>
+      <b>{faces.person ? `Showing ${faces.person.name}` : faces.looking === 'checking' ? 'Is that you? Hold on…' : faces.looking === 'two' ? 'Both of you: showing Both' : 'Showing Both'}</b>
       <button className="pill" onClick={() => faces.pause(HOUR)}>Off for an hour</button>
+    </div>
+  );
+}
+
+/** Greeting at the top of the board when the screen knows who's looking. */
+export function Greeting({ person, now }) {
+  if (!person) return null;
+  const hi = hello(now);
+  return (
+    <div className="greeting" role="status" aria-live="polite">
+      <b className="who" aria-hidden="true">{person.initial}</b>
+      <span>{hi}, {person.name}<small>Your calendar, tasks and trips</small></span>
     </div>
   );
 }

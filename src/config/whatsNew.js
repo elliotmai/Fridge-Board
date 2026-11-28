@@ -6,6 +6,11 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.11.28.1',
+    date: 'November 2026',
+    items: ['When the household screen recognises you, it says so at the top: “Good morning, Eli”, with your initial, while it shows your things. If the camera can’t start, it now says why and which setting to check.'],
+  },
+  {
     version: '2026.11.28',
     date: 'November 2026',
     items: [

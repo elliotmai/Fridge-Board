@@ -654,3 +654,11 @@ a.entry h3::after { content: ""; }
 .face-teach { display: grid; gap: 8px; margin-top: 8px; }
 .face-teach video { width: 100%; max-width: 320px; border-radius: 12px; transform: scaleX(-1); background: #000; }
 .face-teach progress { width: 100%; max-width: 320px; }
+
+/* Who the household screen sees (Faces.jsx Greeting): big enough to read from across the kitchen. */
+.greeting { display: flex; align-items: center; gap: 12px; margin: 0 clamp(12px, 2vw, 24px) 8px; padding: 10px 16px; border-radius: 16px;
+  background: color-mix(in srgb, var(--ahead) 14%, var(--surface)); font-size: clamp(20px, 2vw, 30px); font-weight: 700; color: var(--ink); animation: greet-in 0.3s ease-out; }
+.greeting .who { min-width: 1.6em; height: 1.6em; font-size: 0.8em; margin: 0; border-radius: 50%; vertical-align: 0; }
+.greeting small { display: block; font-size: 0.5em; font-weight: 500; color: var(--muted); }
+@keyframes greet-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .greeting { animation: none; } }

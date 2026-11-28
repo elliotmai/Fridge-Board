@@ -9,6 +9,7 @@ import { glance, smartPick } from './smart';
 import { StackView } from './Stack';
 import { Widget, WIDGETS } from './widgets';
 import { useIsPhone } from '@/hooks/useMedia';
+import { hello } from '@/lib/faceSwitch';
 
 const HOLD_MS = 420; // press and hold: menu (or edit mode on empty space)
 const MERGE_MS = 420; // rest on an icon's middle this long to make a folder (or a stack)
@@ -45,7 +46,7 @@ export function clockParts(now) {
  * a wall display, tap it for the clock screen. Beside it, the line that says
  * what's next (`line`); on a phone it sits under the date.
  */
-function DayClock({ now, onClock, wide, line, lineColor, onLine }) {
+function DayClock({ now, onClock, wide, line, lineColor, onLine, greet }) {
   const { t, ap } = clockParts(now);
   const date = now.toLocaleDateString(undefined, wide ? { weekday: 'long', month: 'long', day: 'numeric' } : { weekday: 'short', month: 'short', day: 'numeric' });
   const digits = <b className="clock-digits">{t}{ap && <small>{ap}</small>}</b>;
@@ -56,6 +57,7 @@ function DayClock({ now, onClock, wide, line, lineColor, onLine }) {
         : <div className="day-clock">{digits}</div>}
       <div className="day-sub">
         <span className="day-date">{date}</span>
+        {greet && <span className="day-greet" role="status"><b className="who" aria-hidden="true">{greet.initial}</b>{hello(now)}, {greet.name}</span>}
         {line && (
           <button className="glance" onClick={onLine} aria-label={`${line.text}. Open ${WIDGETS[line.w].label}`}>
             <i aria-hidden="true" style={{ background: lineColor }} />{line.text}
@@ -121,7 +123,7 @@ function sameHome(a, b) {
 
 function HomeScreen({
   layout, setLayout, data, now, sig, editing, setEditing, look, badges = {}, dark,
-  onOpen, onOpenFolder, onAdd, onCustomize, onSearch, onEditIcon, onEditStack, onStackWith, onAddToHome, onSetExternal, onClock, account,
+  onOpen, onOpenFolder, onAdd, onCustomize, onSearch, onEditIcon, onEditStack, onStackWith, onAddToHome, onSetExternal, onClock, account, greet,
 }) {
   const custom = layout.custom || {};
   const [drag, setDrag] = useState(null); // { key, w, h, mergeKey }
@@ -620,7 +622,7 @@ function HomeScreen({
           </>
         ) : (
           <>
-            <DayClock now={now} wide={wide} onClock={phone ? null : onClock}
+            <DayClock now={now} wide={wide} onClock={phone ? null : onClock} greet={greet}
               line={line} lineColor={line && appLook(WIDGETS[line.w].app, custom).color} onLine={() => openWidget(line.w, null)} />
             <span className="grow" />
             {wantsSignIn && (

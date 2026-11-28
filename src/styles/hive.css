@@ -640,3 +640,7 @@ div.add-row:hover { background: none; }
   .tile-btn:focus-visible .icon, .widget-wrap:focus-visible .widget { transform: none; }
 }
 .row-actions, .set-row > .row-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* Household screen: who it sees, under the date (Home.jsx DayClock). */
+.day-greet { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--ink); animation: greet-in 0.3s ease-out; }
+.day-greet .who { margin: 0; min-width: 1.5em; height: 1.5em; border-radius: 50%; font-size: 0.75em; vertical-align: 0; }

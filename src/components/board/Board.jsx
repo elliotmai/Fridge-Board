@@ -17,7 +17,7 @@ import { openEggCount, opensEggCount } from '@/lib/eggs';
 import { ComingUp, SitterGuide, SitterPanel } from './Ahead';
 import { CookMode } from './CookMode';
 import { DrinksSheet } from './DrinksSheet';
-import { FacePill } from './Faces';
+import { FacePill, Greeting } from './Faces';
 import { Farm } from './Farm';
 import { AwayBanner, Header } from './Header';
 import { Meals, Shopping } from './Kitchen';
@@ -31,7 +31,7 @@ const IDLE_MS = 120000;
 const toggleIn = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
 /** `onHome` (from Hive) adds a button back to the home screen. */
-export function Board({ onHome }) {
+export function Board({ onHome, faces: shared, onTeaching }) {
   const { toast, clear: clearToasts } = useToast();
   const phone = useIsPhone();
   const [data, setData] = useState(null);
@@ -51,8 +51,11 @@ export function Board({ onHome }) {
   const [drinks, setDrinks] = useState(false);
   const [cook, setCook] = useState(null);
   // On a household screen: who's looking (src/hive/useFaceSwitch.js), or null for Both.
+  // Hive runs it (so the home screen knows too) and passes it in; on its own, the board runs it.
   const [teaching, setTeaching] = useState(false);
-  const faces = useFaceSwitch(data?.screen?.people || null, { hold: teaching });
+  const own = useFaceSwitch(shared ? null : data?.screen?.people || null, { hold: teaching });
+  const faces = shared || own;
+  const teach = onTeaching || setTeaching;
   // KitchenHub's timers, shared with every screen in the household
   // (src/context/KitchenTimers.jsx). Here they are keyed the board's way:
   // '<recipe>:<page>' for a step's timer, 'timer:<id>' for any other.
@@ -242,6 +245,7 @@ export function Board({ onHome }) {
     <div className="fb">
       <Header now={now} weather={data.weather} weatherStatus={data.status.weather} sitter={sitter} onToggleSitter={toggleSitter} onOpenSettings={() => setDrawer(true)} onHome={onHome} phone={phone}
         onDrinks={data.signedIn && !sitter ? () => setDrinks(true) : null} />
+      <Greeting person={faces.person} now={now} />
       {data.locked && <LockBanner reason={data.locked} onSave={saveKey} signedIn={data.signedIn} />}
       <AwayBanner trip={ts.away} sitter={sitter} onTurnOff={toggleSitter} />
       <main className={`board ${sitter ? 'sitter' : ''}`}>
@@ -266,9 +270,9 @@ export function Board({ onHome }) {
           onToggleTimer={toggleTimer} onJump={jumpToTimer} onGather={(n) => setCook((c) => ({ ...c, gathered: toggleIn(c.gathered, n) }))} />
       )}
       {drinks && <DrinksSheet onClose={() => setDrinks(false)} start={faces.person?.id} />}
-      <FacePill faces={faces} />
+      {!shared && <FacePill faces={faces} />}
       {drawer && <SettingsDrawer opts={opts} setOpts={setOpts} now={now} onClose={() => setDrawer(false)} onReset={reset} onSaveKey={saveKey} home={data.home}
-        screenPeople={data.screen?.people} facesOn={faces.on} onTeaching={setTeaching} />}
+        screenPeople={data.screen?.people} facesOn={faces.on} onTeaching={teach} />}
     </div>
   );
 }

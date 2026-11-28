@@ -88,3 +88,6 @@ export const plain = (d) => Array.from(d, (x) => Math.round(x * 1e6) / 1e6);
 
 /** How many good looks to keep when someone teaches the screen their face. */
 export const TEACH_LOOKS = 6;
+
+/** The greeting for whoever the screen recognises, by the time of day. */
+export const hello = (now) => { const h = now.getHours(); return h < 5 ? 'Hi' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };

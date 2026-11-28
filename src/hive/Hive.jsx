@@ -30,6 +30,8 @@ import { WidgetActions } from './live';
 import { WIDGETS, signals, useLiveBoard, widgetIds } from './widgets';
 import { homeView, showView, viewIn } from './nav';
 import { TABLET_QUERY } from './device';
+import { useFaceSwitch } from './useFaceSwitch';
+import { FacePill } from '@/components/board/Faces';
 
 const KEEP_FRAMES = 3; // recently used apps stay loaded, so switching back is instant
 const IDLE_HOME_MS = 2 * 60 * 1000;
@@ -143,6 +145,9 @@ export function Hive() {
   }, []);
 
   const { data, act } = useLiveBoard();
+  // Household screen: who's looking, for the board and the home screen's header (src/hive/useFaceSwitch.js).
+  const [teaching, setTeaching] = useState(false);
+  const faces = useFaceSwitch(data?.screen?.people || null, { hold: teaching });
   const now = new Date(useTick(30000));
   const minute = Math.floor(now.getTime() / 60000);
   const sig = useMemo(() => signals(data, now), [data, minute]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -308,11 +313,12 @@ export function Hive() {
 
   return (
     <div className="hive" data-icons={look.iconStyle || 'colour'} data-badges={look.badgeStyle || 'count'} style={accent ? { '--accent': accent } : undefined}>
+      <FacePill faces={faces} />
       {boardOpened && (
         <div className="hive-view board-view" data-app-view="board" hidden={!onBoard}>
           {phone
-            ? <><PullToRefresh><Board onHome={goHome} /></PullToRefresh><Footer /></>
-            : <Board onHome={goHome} />}
+            ? <><PullToRefresh><Board onHome={goHome} faces={faces} onTeaching={setTeaching} /></PullToRefresh><Footer /></>
+            : <Board onHome={goHome} faces={faces} onTeaching={setTeaching} />}
         </div>
       )}
 
@@ -322,7 +328,7 @@ export function Hive() {
       <div className={`hive-view home-view ${view ? 'behind' : ''}`} aria-hidden={view ? 'true' : undefined} inert={view ? '' : undefined} style={{ '--wall': wall.css }}>
         <div className={`wallpaper ${look.dim ? 'dim' : ''}`} aria-hidden="true" />
         <WidgetActions.Provider value={act}>
-        <Home layout={layout} setLayout={setLayout} data={data} now={now} sig={sig} look={look} badges={badges} dark={wallDark}
+        <Home layout={layout} setLayout={setLayout} data={data} now={now} greet={faces.person} sig={sig} look={look} badges={badges} dark={wallDark}
           onEditStack={setStackEdit} onStackWith={setStackOn} onClock={() => setResting(true)}
           editing={editing} setEditing={setEditing} onOpen={open}
           onOpenFolder={(key, el) => setFolder({ key, rect: el?.getBoundingClientRect?.() || null })}

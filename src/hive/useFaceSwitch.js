@@ -26,6 +26,8 @@ export function useFaceSwitch(people, { hold = false } = {}) {
   const [until, setUntil] = useState(pausedUntil);
   const [known, setKnown] = useState([]);
   const [viewId, setViewId] = useState(null);
+  // The last look: how many faces, and who the one face seemed to be (not yet sure).
+  const [seen, setSeen] = useState({ faces: 0, id: null });
   const [camera, setCamera] = useState(false);
   const [error, setError] = useState('');
   const [visible, setVisible] = useState(() => !document.hidden);
@@ -55,7 +57,7 @@ export function useFaceSwitch(people, { hold = false } = {}) {
   taughtRef.current = taught;
 
   useEffect(() => {
-    if (!run) { setViewId(null); return undefined; }
+    if (!run) { setViewId(null); setSeen({ faces: 0, id: null }); return undefined; }
     let live = true, cam = null, timer = null;
     const switcher = createSwitcher();
     (async () => {
@@ -68,7 +70,7 @@ export function useFaceSwitch(people, { hold = false } = {}) {
           try {
             const faces = await facesIn(cam.video);
             const id = faces.length === 1 ? bestMatch(faces[0].descriptor, taughtRef.current) : null;
-            if (live) setViewId(switcher.step({ faces: faces.length, id }, Date.now()));
+            if (live) { setViewId(switcher.step({ faces: faces.length, id }, Date.now())); setSeen((was) => (was.faces === faces.length && was.id === id ? was : { faces: faces.length, id })); }
           } catch (e) { console.warn('[faces] a look failed:', e.message); }
           if (live) timer = setTimeout(look, LOOK_MS);
         };
@@ -83,5 +85,7 @@ export function useFaceSwitch(people, { hold = false } = {}) {
   const pause = useCallback((ms) => { const t = Date.now() + ms; write(PAUSED, String(t)); setUntil(t); setNow(t); }, []);
   const resume = useCallback(() => { write(PAUSED, null); setUntil(0); }, []);
   const person = (people || []).find((p) => p.id === viewId) || null;
-  return { person, camera, paused, until, pause, resume, error, on, taught: taught.length };
+  // A face in front of the screen that isn't (yet) someone: "Looking…", a stranger, or two people.
+  const looking = camera && !person && seen.faces > 0 ? (seen.faces > 1 ? 'two' : seen.id ? 'checking' : 'unknown') : null;
+  return { person, looking, camera, paused, until, pause, resume, error, on, taught: taught.length };
 }
