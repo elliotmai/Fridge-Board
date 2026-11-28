@@ -1,0 +1,110 @@
+/* Hive Brain (src/hive/Brain.jsx). Colours come from tokens.css; the sky is
+   the one place with its own palette, so the solar view reads as night in
+   both themes. */
+.brain-view { position: fixed; inset: 0; z-index: 30; background: var(--bg); color: var(--ink); overflow: hidden; }
+.brain { height: 100%; display: flex; flex-direction: column; font-family: var(--font); }
+
+.brain-top {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4);
+  padding: calc(var(--s2) + env(safe-area-inset-top, 0px)) max(var(--s4), env(safe-area-inset-right, 0px)) var(--s2) max(var(--s4), env(safe-area-inset-left, 0px));
+  background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.brain-top h1 { font-size: var(--t-lg); margin: 0; }
+.brain-home { background: none; border: 0; color: var(--ink); font: inherit; font-size: var(--t-md); padding: var(--s2); min-height: 44px; cursor: pointer; }
+.brain-tabs { display: flex; gap: var(--s1); margin-left: auto; overflow-x: auto; max-width: 100%; }
+.brain-tabs button {
+  font: inherit; font-size: var(--t-sm); white-space: nowrap; min-height: 40px; padding: 0 var(--s3);
+  border-radius: var(--r-sm); border: 1px solid transparent; background: none; color: var(--muted); cursor: pointer;
+}
+.brain-tabs button[aria-selected="true"] { background: var(--sunken); color: var(--ink); font-weight: 650; }
+.brain-count { margin-left: 6px; display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--late); color: var(--on); font-family: var(--font-num); font-size: var(--t-xs); line-height: 20px; text-align: center; }
+
+.brain-body { flex: 1; overflow: auto; padding: var(--s4) max(var(--s4), env(safe-area-inset-right, 0px)) calc(var(--s5) + env(safe-area-inset-bottom, 0px)) max(var(--s4), env(safe-area-inset-left, 0px)); }
+.brain-body h2 { font-size: var(--t-md); margin: var(--s5) 0 var(--s2); }
+.brain .muted { color: var(--muted); }
+.brain code { font-size: .9em; background: var(--sunken); padding: 1px 5px; border-radius: var(--r-xs); }
+.brain-empty { max-width: 34rem; margin: 12vh auto; text-align: center; }
+.brain-empty h2 { font-size: var(--t-lg); }
+.brain-empty p { color: var(--muted); line-height: 1.5; }
+.brain-error { color: var(--late); }
+
+/* ---------- solar ---------- */
+.solar { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: var(--s4); height: 100%; min-height: 0; }
+.solar-sky {
+  --sky: #10142b; --orbit: rgba(180, 190, 255, .14); --planet: #8fa1ff; --planet-on: #ffd27a; --label: #c9d0ff; --fire: #ffd27a;
+  background: radial-gradient(circle at 50% 50%, #1d2350 0%, var(--sky) 70%);
+  border-radius: var(--r-md); display: grid; place-items: center; min-height: 300px; overflow: hidden; height: 100%;
+}
+.solar-sky svg { display: block; max-width: 100%; height: auto; }
+.orbit { fill: none; stroke: var(--orbit); stroke-width: 1; }
+.sun { fill: #ffcf5c; filter: drop-shadow(0 0 12px rgba(255, 207, 92, .7)); }
+.sun-label { fill: #3a2a00; font-size: 11px; font-weight: 700; text-anchor: middle; }
+.planet { cursor: pointer; outline: none; }
+.planet > circle { fill: var(--planet); opacity: .75; transition: opacity var(--d-fast, .15s); }
+.planet.is-active > circle { fill: var(--planet-on); opacity: 1; filter: drop-shadow(0 0 6px rgba(255, 210, 122, .6)); }
+.planet.is-focus > circle, .planet:focus-visible > circle { stroke: #fff; stroke-width: 2; opacity: 1; }
+.planet-label { fill: var(--label); font-size: 11px; text-anchor: middle; pointer-events: none; }
+.moon, .sub { stroke: rgba(0, 0, 0, .3); stroke-width: .5; }
+.st-working { fill: #6fe3a1; background: #2c9a5b; }
+.st-waiting { fill: #ff8f6b; background: #d4552f; }
+.st-idle { fill: #8a90b8; background: #8a90b8; }
+.st-done { fill: #4a4f73; background: #a0a4b8; }
+.st-failed { fill: #ff5c7a; background: var(--late); }
+.firing { stroke: var(--fire); stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 4 6; animation: fire 1.2s linear infinite; opacity: .85; }
+.fire-prompt { stroke: #9ad3ff; }
+.fire-learned { stroke: #c79bff; stroke-width: 2.2; }
+@keyframes fire { to { stroke-dashoffset: -20; } }
+@media (prefers-reduced-motion: reduce) { .firing { animation: none; } }
+
+.solar-side { min-width: 0; overflow: auto; }
+.solar-side h2 { margin-top: 0; }
+.solar-legend { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); font-size: var(--t-xs); color: var(--muted); margin-top: var(--s4); }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; vertical-align: middle; }
+.firing-key { display: inline-block; width: 18px; border-top: 2px dashed #c98a00; vertical-align: middle; }
+
+.brain-list { list-style: none; margin: 0; padding: 0; }
+.brain-list li { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) 0; border-bottom: 1px solid var(--line); font-size: var(--t-sm); }
+.brain-list .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.brain-list small { display: block; color: var(--muted); font-size: var(--t-xs); }
+
+/* ---------- cards (needs you, knowledge) ---------- */
+.brain-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); }
+.brain-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3) var(--s4); }
+.brain-card h3 { font-size: var(--t-md); margin: var(--s1) 0; line-height: 1.35; }
+.brain-card p { margin: var(--s1) 0; font-size: var(--t-sm); }
+.card-where { color: var(--muted); font-size: var(--t-xs) !important; display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.card-where button { font: inherit; background: none; border: 1px solid var(--line); border-radius: var(--r-xs); padding: 4px 8px; color: var(--muted); cursor: pointer; }
+.fact-body { white-space: pre-wrap; }
+.fact.is-disputed { border-color: var(--warn); }
+.tag { margin-left: var(--s2); font-size: var(--t-xs); font-weight: 400; color: var(--warn); border: 1px solid currentColor; border-radius: var(--r-xs); padding: 0 5px; }
+.brain-card details { font-size: var(--t-xs); color: var(--muted); margin-top: var(--s2); }
+.brain-search { width: 100%; max-width: 32rem; box-sizing: border-box; font: inherit; padding: var(--s2) var(--s3); min-height: 44px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+
+/* ---------- usage ---------- */
+.usage { max-width: 52rem; }
+.usage-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3) var(--s4); }
+.tile b { display: block; font-family: var(--font-num); font-size: var(--t-xl); }
+.tile span { color: var(--muted); font-size: var(--t-xs); }
+.usage-days { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 4px; align-items: end; height: 140px; }
+.usage-days .day { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
+.usage-days .bar { width: 100%; min-height: 2px; background: var(--ahead); border-radius: 3px 3px 0 0; }
+.usage-days span { font-size: var(--t-xs); color: var(--muted); }
+.usage-planets { list-style: none; margin: 0; padding: 0; }
+.usage-planets li { display: grid; grid-template-columns: 9rem minmax(0, 1fr) auto; gap: var(--s3); align-items: center; padding: 6px 0; font-size: var(--t-sm); }
+.usage-planets .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usage-planets .track { height: 8px; background: var(--sunken); border-radius: 4px; overflow: hidden; }
+.usage-planets .fill { display: block; height: 100%; background: var(--ahead); }
+
+@media (max-width: 760px) {
+  .solar { grid-template-columns: 1fr; height: auto; }
+  .solar-sky { aspect-ratio: 1 / 1; height: auto; min-height: 0; }
+  .brain-tabs { margin-left: 0; width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .brain-tabs button { padding: 0 var(--s1); font-size: var(--t-xs); }
+  .usage-planets li { grid-template-columns: 6.5rem minmax(0, 1fr); }
+  .usage-planets li .muted { grid-column: 1 / -1; }
+}
+@media (max-width: 420px) {
+  .brain-count { margin-left: 3px; min-width: 16px; padding: 0 4px; line-height: 16px; }
+}
+.fact-more { font: inherit; font-size: var(--t-xs); background: none; border: 0; padding: 4px 0; color: var(--ahead); cursor: pointer; }

@@ -1,0 +1,226 @@
+/**
+ * Hive Brain, as the Brain app sees it. Pure functions over the rows the
+ * database lets this person read (row-level security decides what that is),
+ * kept apart from React so they can be tested (brainModel.test.js).
+ *
+ *   system      planets (repos, projects, apps) with their sessions as moons
+ *   firings     which lines to light up for recent events
+ *   needsYou    sessions whose last word was a YOU: line
+ *   usage       tokens, cost and sessions per day and per planet
+ *   knowledgeBy what the brain knows, by subject, with its corrections
+ */
+
+export const PLANET = new Set(['repo', 'project', 'app', 'household']);
+export const MOON = new Set(['session', 'chat', 'thread', 'task']);
+const DAY = 86_400_000;
+
+/** The name to show: a repo without its owner, everything else as titled. */
+export function label(n) {
+  if (!n) return '';
+  if (n.kind === 'repo') return String(n.title || n.key).split('/').pop();
+  return n.title || n.key;
+}
+
+/**
+ * Planets with moons. A session's planet is its nearest planet ancestor; one
+ * with none (a thread holding many repos) goes on "Other work". Subagents
+ * ride along with their session. Busiest planets first.
+ */
+export function system(nodes, edges = []) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const planetOf = (n) => {
+    for (let p = byId.get(n.parent_id), i = 0; p && i < 8; p = byId.get(p.parent_id), i++) {
+      if (PLANET.has(p.kind)) return p;
+    }
+    return null;
+  };
+  const planets = new Map();
+  const ensure = (p) => {
+    if (!planets.has(p.id)) planets.set(p.id, { node: p, moons: [], active: 0, last: p.last_seen_at });
+    return planets.get(p.id);
+  };
+  for (const n of nodes) if (PLANET.has(n.kind)) ensure(n);
+  const other = { id: 'other', key: 'other', kind: 'project', title: 'Other work', last_seen_at: null };
+
+  const moons = new Map();
+  for (const n of nodes) {
+    if (!MOON.has(n.kind)) continue;
+    const pl = ensure(planetOf(n) ?? other);
+    const m = { node: n, subs: [] };
+    moons.set(n.id, m);
+    pl.moons.push(m);
+    if (n.status === 'working' || n.status === 'waiting') pl.active++;
+    if (!pl.last || n.last_seen_at > pl.last) pl.last = n.last_seen_at;
+  }
+  for (const n of nodes) if (n.kind === 'subagent') moons.get(n.parent_id)?.subs.push(n);
+
+  // An app with no sessions of its own rides on the repo that ships it
+  // (the repo → app link), listed as one of its apps, not a planet.
+  const ships = new Map();
+  for (const e of edges) {
+    const a = byId.get(e.src); const b = byId.get(e.dst);
+    if (a?.kind === 'repo' && b?.kind === 'app') ships.set(b.id, a.id);
+  }
+  for (const [appId, repoId] of ships) {
+    const app = planets.get(appId); const repo = planets.get(repoId);
+    if (!app || !repo || app.moons.length) continue;
+    (repo.apps ??= []).push(app.node);
+    planets.delete(appId);
+  }
+
+  const rank = (a, b) => b.active - a.active || String(b.last ?? '').localeCompare(String(a.last ?? ''));
+  for (const pl of planets.values()) pl.moons.sort((a, b) => String(b.node.last_seen_at).localeCompare(String(a.node.last_seen_at)));
+  const out = [...planets.values()].filter((p) => p.node.id !== 'other' || p.moons.length);
+  return out.sort(rank);
+}
+
+/**
+ * Where each event's light travels: to the node it fired at, else up to its
+ * parent (a session reporting to its repo). Only the last `windowMs`.
+ */
+export function firings(events, nodes, now, windowMs = 4000) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const out = [];
+  for (const e of events) {
+    const age = now - Date.parse(e.at);
+    if (age < 0 || age > windowMs) continue;
+    const to = e.to_node_id ?? byId.get(e.node_id)?.parent_id;
+    if (to && byId.has(e.node_id)) out.push({ id: e.id, from: e.node_id, to, age, type: e.type });
+  }
+  return out;
+}
+
+/** Sessions waiting on a person: status waiting, with the YOU: line they ended on. Newest first. */
+export function needsYou(nodes, events) {
+  const last = new Map();
+  for (const e of events) {
+    if (!e.next_owner) continue;
+    const had = last.get(e.node_id);
+    if (!had || e.at > had.at) last.set(e.node_id, e);
+  }
+  const planets = new Map(system(nodes).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
+  return nodes
+    .filter((n) => n.status === 'waiting' && MOON.has(n.kind))
+    .map((n) => {
+      const e = last.get(n.id);
+      return { node: n, line: e?.next_owner === 'you' ? e.next_line : null, at: e?.at ?? n.last_seen_at, planet: planets.get(n.id) ?? null };
+    })
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+}
+
+const dayKey = (t) => new Date(t).toISOString().slice(0, 10);
+
+/**
+ * Tokens, cost and sessions over the last `days` days: per day (oldest
+ * first, every day present), per planet (most tokens first) and in total.
+ */
+export function usage(events, nodes, now, days = 14) {
+  const since = now - days * DAY;
+  const planetOf = new Map(system(nodes).flatMap((p) => [[p.node.id, p.node], ...p.moons.flatMap((m) => [[m.node.id, p.node], ...m.subs.map((s) => [s.id, p.node])])]));
+  const perDay = new Map();
+  for (let i = days - 1; i >= 0; i--) perDay.set(dayKey(now - i * DAY), { day: dayKey(now - i * DAY), tokens: 0, cost: 0, sessions: new Set() });
+  const perPlanet = new Map();
+  const total = { tokens: 0, cost: 0, sessions: new Set(), events: 0 };
+  for (const e of events) {
+    const t = Date.parse(e.at);
+    if (!(t >= since && t <= now)) continue;
+    const d = perDay.get(dayKey(t));
+    const tokens = Number(e.tokens) || 0;
+    const cost = Number(e.cost_usd) || 0;
+    total.events++;
+    total.tokens += tokens; total.cost += cost; total.sessions.add(e.node_id);
+    if (d) { d.tokens += tokens; d.cost += cost; d.sessions.add(e.node_id); }
+    const p = planetOf.get(e.node_id);
+    if (p) {
+      const row = perPlanet.get(p.id) ?? { node: p, tokens: 0, cost: 0, sessions: new Set() };
+      row.tokens += tokens; row.cost += cost; row.sessions.add(e.node_id);
+      perPlanet.set(p.id, row);
+    }
+  }
+  const count = (r) => ({ ...r, sessions: r.sessions.size });
+  return {
+    days: [...perDay.values()].map(count),
+    planets: [...perPlanet.values()].map(count).sort((a, b) => b.tokens - a.tokens || b.sessions - a.sessions),
+    total: count(total),
+  };
+}
+
+/**
+ * Facts by subject. Each subject shows what is believed now (current, or
+ * disputed when it contradicts a sourced fact) with what it replaced, oldest
+ * last. Facts without a subject stand alone. Grouped by the subject's first
+ * part (hive.supabase.region → hive).
+ */
+export function knowledgeBy(rows) {
+  const subjects = new Map();
+  for (const k of rows) {
+    const s = k.subject || `#${k.id}`;
+    const g = subjects.get(s) ?? { subject: k.subject || null, now: [], history: [] };
+    (k.status === 'superseded' ? g.history : g.now).push(k);
+    subjects.set(s, g);
+  }
+  const groups = new Map();
+  for (const g of subjects.values()) {
+    if (!g.now.length) continue; // only replaced versions visible: nothing to show as true
+    g.now.sort((a, b) => (a.status === 'current' ? -1 : 1) - (b.status === 'current' ? -1 : 1) || String(b.created_at).localeCompare(String(a.created_at)));
+    g.history.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+    const top = g.subject ? g.subject.split('.')[0] : 'notes';
+    if (!groups.has(top)) groups.set(top, []);
+    groups.get(top).push(g);
+  }
+  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, items]) => ({
+    name,
+    items: items.sort((a, b) => String(a.subject ?? '').localeCompare(String(b.subject ?? ''))),
+  }));
+}
+
+/** "3m", "2h", "5d": how long ago, for a list that is read at a glance. */
+export function ago(at, now) {
+  const s = Math.max(0, Math.round((now - Date.parse(at)) / 1000));
+  if (!Number.isFinite(s)) return '';
+  if (s < 60) return 'now';
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
+}
+
+/** 1,234 → "1.2k", 3,400,000 → "3.4M". */
+export function compact(n) {
+  const v = Number(n) || 0;
+  if (v < 1000) return String(Math.round(v));
+  if (v < 1e6) return `${(v / 1e3).toFixed(v < 1e4 ? 1 : 0)}k`;
+  return `${(v / 1e6).toFixed(v < 1e7 ? 1 : 0)}M`;
+}
+
+/**
+ * Where everything sits in the solar view, `t` seconds in. Planets circle
+ * the household on rings (busiest closest); moons circle their planet.
+ * Returns a Map of node id → {x, y, r}. Size is the square's side.
+ */
+export function layout(planets, size, t = 0) {
+  const c = size / 2;
+  const pos = new Map();
+  const n = planets.length;
+  const sun = Math.max(18, size * 0.05);
+  pos.set('sun', { x: c, y: c, r: sun });
+  const rings = Math.max(1, Math.ceil(n / 6));
+  planets.forEach((p, i) => {
+    const ring = Math.floor(i / 6);
+    const onRing = Math.min(6, n - ring * 6);
+    const radius = sun + (c - sun - 46) * ((ring + 1) / rings);
+    const speed = 0.02 / (ring + 1);
+    const a = (2 * Math.PI * (i % 6)) / onRing + ring * 0.6 + t * speed;
+    const pr = Math.min(20, 9 + Math.sqrt(p.moons.length) * 2.4);
+    const x = c + radius * Math.cos(a);
+    const y = c + radius * Math.sin(a);
+    pos.set(p.node.id, { x, y, r: pr });
+    const shown = p.moons.slice(0, 12);
+    shown.forEach((m, j) => {
+      const mr = pr + 9 + (j % 2) * 7;
+      const ma = (2 * Math.PI * j) / shown.length + t * 0.25;
+      pos.set(m.node.id, { x: x + mr * Math.cos(ma), y: y + mr * Math.sin(ma), r: 3.5 });
+      m.subs.forEach((s, k) => pos.set(s.id, { x: x + (mr + 5) * Math.cos(ma + 0.3 * (k + 1)), y: y + (mr + 5) * Math.sin(ma + 0.3 * (k + 1)), r: 1.8 }));
+    });
+  });
+  return pos;
+}

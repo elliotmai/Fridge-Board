@@ -156,10 +156,11 @@ export function Board({ onHome, faces: shared, onTeaching }) {
     : setLocalDone((d) => (value ? [...new Set([...d, c.id])] : d.filter((x) => x !== c.id))));
   const toggleChore = async (c) => {
     const was = done.includes(c.id);
+    // Ticking off the egg round opens the egg count at once, alongside the tick:
+    // the count is its own write, so it never waits on the tick's round trip.
+    if (opensEggCount(c, was, liveChores)) openEggCount();
     const okay = await setChore(c, !was);
     if (!was && okay !== false) toast(`${c.title} ticked off`, { duration: 5000, action: { label: 'Undo', onClick: () => setChore(c, false) } });
-    // Ticking off the egg round opens GalaxyFarm's egg count, once it has the tick.
-    if (okay !== false && opensEggCount(c, was, liveChores)) openEggCount();
   };
 
   // KitchenHub has no tick for lines worked out from the meal plan (ids "meal:…"),
