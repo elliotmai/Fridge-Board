@@ -17,12 +17,13 @@ export async function loadBrain() {
   const sb = await supabase();
   const b = sb.schema('brain');
   const since = new Date(Date.now() - DAYS * 86_400_000).toISOString();
-  const [nodes, events, knowledge] = await Promise.all([
+  const [nodes, events, knowledge, edges] = await Promise.all([
     b.from('nodes').select(NODE_COLS).order('last_seen_at', { ascending: false }).limit(2000).then(must),
     b.from('events').select(EVENT_COLS).gte('at', since).order('at', { ascending: false }).limit(5000).then(must),
     b.from('knowledge').select(KNOW_COLS).order('created_at', { ascending: false }).limit(2000).then(must),
+    b.from('edges').select('src,dst,rel').limit(5000).then(must),
   ]);
-  return { nodes, events, knowledge };
+  return { nodes, events, knowledge, edges };
 }
 
 /** Search what the brain knows (current facts first). */

@@ -98,3 +98,14 @@ test('the solar layout puts every planet and moon inside the square', () => {
     }
   }
 });
+
+test('an app with no sessions rides on the repo that ships it', () => {
+  const ns = [
+    { id: 'r', key: 'repo:a/kitchen', kind: 'repo', title: 'a/kitchen', last_seen_at: at(1) },
+    { id: 'app1', key: 'app:kitchenhub', kind: 'app', title: 'KitchenHub', last_seen_at: at(1) },
+    { id: 'app2', key: 'app:loner', kind: 'app', title: 'Loner', last_seen_at: at(1) },
+  ];
+  const sys = system(ns, [{ src: 'r', dst: 'app1', rel: 'works_on' }]);
+  assert.deepEqual(sys.map((p) => p.node.id).sort(), ['app2', 'r'], 'a linked, empty app is folded in; an unlinked one stays');
+  assert.deepEqual(sys.find((p) => p.node.id === 'r').apps.map((a) => a.title), ['KitchenHub']);
+});
