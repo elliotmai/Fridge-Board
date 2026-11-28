@@ -198,23 +198,62 @@ export function compact(n) {
  * the household on rings (busiest closest); moons circle their planet.
  * Returns a Map of node id → {x, y, r}. Size is the square's side.
  */
+/** A planet's radius: bigger the more sessions it has. */
+const planetR = (p) => Math.min(20, 9 + Math.sqrt(p.moons.length) * 2.4);
+/**
+ * Half the width of a planet's lane: its ring, its moons and their satellites
+ * at their widest (a focused planet's three moon rings), so no two lanes touch.
+ */
+const laneHalf = (p) => { const r = planetR(p); return Math.max(r * 2.35, r + 27); };
+const SUN_R = 22;
+const LANE_GAP = 12;
+const SUN_GAP = 30;
+const EDGE = 24;
+
+/** The orbit radius of each planet, each in its own lane, for a sun of radius `sun`. */
+function orbits(planets, sun) {
+  const out = [];
+  let edge = sun + SUN_GAP;
+  for (const p of planets) {
+    const h = laneHalf(p);
+    out.push(edge + h);
+    edge += 2 * h + LANE_GAP;
+  }
+  return out;
+}
+
+/** The side of the smallest square that holds a system with every planet in its own lane. */
+export function systemSpan(planets) {
+  if (!planets.length) return 2 * (SUN_R + SUN_GAP + EDGE);
+  const r = orbits(planets, SUN_R);
+  return Math.ceil(2 * (r[r.length - 1] + laneHalf(planets[planets.length - 1]) + EDGE));
+}
+
+/**
+ * Lay out one solar system in a square of `size` (at least systemSpan). Every
+ * planet has an orbit of its own, and its lane (wide enough for its rings,
+ * moons and satellites, even opened) never touches the next, so no two orbits
+ * cross or overlap. Lanes spread out to fill a bigger square. Inner planets
+ * go round faster, as real ones do.
+ */
 export function layout(planets, size, t = 0, { focus = null } = {}) {
   const c = size / 2;
   const pos = new Map();
-  const n = planets.length;
-  const sun = Math.max(18, size * 0.05);
+  const sun = SUN_R;
   pos.set('sun', { x: c, y: c, r: sun });
-  const rings = Math.max(1, Math.ceil(n / 6));
+  const base = orbits(planets, sun);
+  const outer = planets.length ? base[base.length - 1] + laneHalf(planets[planets.length - 1]) : 0;
+  // Extra room is shared out as wider gaps between lanes, never wider lanes.
+  const room = Math.max(0, c - EDGE - outer);
+  const extra = planets.length > 0 ? room / planets.length : 0;
   planets.forEach((p, i) => {
-    const ring = Math.floor(i / 6);
-    const onRing = Math.min(6, n - ring * 6);
-    const radius = sun + (c - sun - 46) * ((ring + 1) / rings);
-    const speed = 0.02 / (ring + 1);
-    const a = (2 * Math.PI * (i % 6)) / onRing + ring * 0.6 + t * speed;
-    const pr = Math.min(20, 9 + Math.sqrt(p.moons.length) * 2.4);
+    const radius = base[i] + extra * (i + 0.5);
+    const speed = 0.03 * Math.pow(base[0] / radius, 1.5);
+    const a = i * 2.39996 + t * speed;
+    const pr = planetR(p);
     const x = c + radius * Math.cos(a);
     const y = c + radius * Math.sin(a);
-    pos.set(p.node.id, { x, y, r: pr });
+    pos.set(p.node.id, { x, y, r: pr, orbit: radius, lane: laneHalf(p) });
     // A focused planet opens up: up to 36 moons, twelve to a ring, far enough
     // apart to tap and label once zoomed in.
     const open = p.node.id === focus;
@@ -311,9 +350,9 @@ export function galaxy(nodes, edges = [], people = []) {
 }
 
 /**
- * Lay the systems out in open space: each gets a square region the size of
- * the screen's short side, with half a region of empty space between
- * neighbours, so every person's system stands apart. The grid is the one that
+ * Lay the systems out in open space: each gets a square region at least the
+ * size of the screen's short side, with more than a region of empty space
+ * between neighbours, so every person's system stands apart. The grid is the one that
  * fits the screen best once zoomed out. Keys are sk(system, node id), with
  * sk(system, 'sun') for its sun; `focus` is a planet key.
  * Returns { pos, cells: [{ id, x, y, s }], world: { w, h }, fit: { x, y, k } },
@@ -321,8 +360,10 @@ export function galaxy(nodes, edges = [], people = []) {
  */
 export function placeSystems(systems, w, h, t = 0, { focus = null } = {}) {
   const n = Math.max(1, systems.length);
-  const S = Math.min(w, h);
-  const G = n > 1 ? S * 0.6 : 0;
+  // Every system gets the same square: the screen's short side, or more when
+  // a system needs more room for its planets' lanes.
+  const S = Math.max(Math.min(w, h), ...systems.map((g) => systemSpan(g.planets)));
+  const G = n > 1 ? S * 1.25 : 0;
   let best = null;
   for (let cols = 1; cols <= n; cols++) {
     const rows = Math.ceil(n / cols);

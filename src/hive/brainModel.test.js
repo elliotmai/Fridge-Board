@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { system, firings, needsYou, usage, knowledgeBy, ago, compact, layout, label } from './brainModel.js';
+import { system, firings, needsYou, usage, knowledgeBy, ago, compact, layout, label, systemSpan } from './brainModel.js';
 
 const NOW = Date.parse('2026-11-28T12:00:00Z');
 const at = (min) => new Date(NOW - min * 60_000).toISOString();
@@ -89,12 +89,13 @@ test('small helpers read at a glance', () => {
 
 test('the solar layout puts every planet and moon inside the square', () => {
   const sys = system(nodes);
+  const size = systemSpan(sys);
   for (const t of [0, 100, 5000]) {
-    const pos = layout(sys, 400, t);
+    const pos = layout(sys, size, t);
     for (const id of ['sun', 'r1', 'r2', 'other', 's1', 's2', 's3', 'a1']) {
       const p = pos.get(id);
       assert.ok(p, id);
-      assert.ok(p.x - p.r >= 0 && p.x + p.r <= 400 && p.y - p.r >= 0 && p.y + p.r <= 400, `${id} at ${t}`);
+      assert.ok(p.x - p.r >= 0 && p.x + p.r <= size && p.y - p.r >= 0 && p.y + p.r <= size, `${id} at ${t}`);
     }
   }
 });
@@ -161,13 +162,14 @@ test('each household member gets their own system; a shared repo appears in both
 
   const { pos, cells, world, fit } = placeSystems(g, 800, 400, 0);
   assert.equal(cells.length, 2);
-  assert.ok(cells[1].x - (cells[0].x + cells[0].s) >= cells[0].s * 0.5, 'real distance between systems');
-  assert.equal(cells[0].s, 400, 'each system is a whole screen when you fly to it');
+  assert.ok(cells[1].x - (cells[0].x + cells[0].s) >= cells[0].s, 'more than a system of empty space between systems');
+  assert.ok(cells[0].s >= 400, 'each system is at least a whole screen when you fly to it');
   assert.ok(pos.has(sk('e', 'r')) && pos.has(sk('n', 'r')) && pos.has(sk('n', 'sun')) && pos.has(sk('n', 'an')));
   for (const [k, p] of pos) assert.ok(p.x - p.r >= 0 && p.x + p.r <= world.w && p.y - p.r >= 0 && p.y + p.r <= world.h, k);
   assert.ok(world.w * fit.k <= 800.001 && world.h * fit.k <= 400.001, 'the zoomed-out view shows everyone');
   assert.ok(placeSystems(g, 400, 800).cells[1].y > 400, 'stacked when tall');
-  assert.deepEqual(placeSystems(g.slice(0, 1), 800, 400).fit, { k: 1, x: 200, y: 0 }, 'one system fills the screen');
+  const one = placeSystems(g.slice(0, 1), 800, 400);
+  assert.ok(Math.abs(Math.min(800 / one.world.w, 400 / one.world.h) - one.fit.k) < 1e-9, 'one system fills the screen');
 
   const home = homes(g);
   assert.deepEqual(firingEnds({ from: 'sn', to: 'r' }, home, pos), { from: 'n|sn', to: 'n|r' });
@@ -181,5 +183,35 @@ test('the starfield never runs out: it wraps however far you go', async () => {
   const list = stars(300, 200, 50);
   for (const [dx, dy] of [[0, 0], [12345, -9876], [-1e6, 3e5]]) {
     for (const s of starsAt(list, 300, 200, dx, dy)) assert.ok(s.x >= 0 && s.x < 300 && s.y >= 0 && s.y < 200);
+  }
+});
+
+test('no two planets share or cross an orbit, even with a planet opened', () => {
+  const ns = [];
+  for (let i = 0; i < 14; i++) {
+    ns.push({ id: `r${i}`, key: `repo:a/p${i}`, kind: 'repo', title: `a/p${i}`, last_seen_at: at(1) });
+    for (let j = 0; j < (i * 5) % 40; j++) {
+      ns.push({ id: `s${i}-${j}`, key: `session:${i}-${j}`, kind: 'session', title: 'x', parent_id: `r${i}`, status: 'working', last_seen_at: at(1) });
+      if (j % 3 === 0) ns.push({ id: `a${i}-${j}`, key: `subagent:${i}-${j}`, kind: 'subagent', title: 'y', parent_id: `s${i}-${j}`, status: 'working', last_seen_at: at(1) });
+    }
+  }
+  const sys = system(ns);
+  assert.equal(sys.length, 14);
+  const size = systemSpan(sys);
+  for (const focus of [null, 'r7', 'r13']) for (const t of [0, 333, 9000]) {
+    const pos = layout(sys, size, t, { focus });
+    const sun = pos.get('sun');
+    // Each planet's band: the nearest and farthest anything of it gets from the sun.
+    const bands = sys.map((p) => {
+      const pl = pos.get(p.node.id);
+      const ds = [pl, ...p.moons.flatMap((m) => [pos.get(m.node.id), ...m.subs.map((s) => pos.get(s.id))])].filter(Boolean)
+        .map((q) => Math.hypot(q.x - sun.x, q.y - sun.y));
+      const ringR = p.moons.length >= 6 ? pl.r * 2.31 : pl.r;
+      return { lo: Math.min(pl.orbit - ringR, ...ds.map((d) => d - 3.5)), hi: Math.max(pl.orbit + ringR, ...ds.map((d) => d + 3.5)), orbit: pl.orbit };
+    }).sort((a, b) => a.orbit - b.orbit);
+    assert.equal(new Set(bands.map((b) => Math.round(b.orbit))).size, sys.length, 'every planet has its own orbit');
+    assert.ok(bands[0].lo > sun.r, 'clear of the sun');
+    for (let i = 1; i < bands.length; i++) assert.ok(bands[i].lo > bands[i - 1].hi, `lanes ${i - 1} and ${i} apart (focus ${focus}, t ${t})`);
+    assert.ok(bands[bands.length - 1].hi <= size / 2, 'inside the square');
   }
 });

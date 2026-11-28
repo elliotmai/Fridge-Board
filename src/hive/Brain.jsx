@@ -250,7 +250,8 @@ function Solar({ data, fresh, now, me, people }) {
   const pickedNode = picked && nodes.find((n) => n.id === picked);
   const k = view.k;
   const fs = (px) => px / Math.max(1, k * 0.85); // labels stay readable as you zoom
-  const nameSize = 14 / (k < 1 ? k : Math.max(1, k * 0.85)); // names stay readable zoomed right out, too
+  const ls = (px) => px / (k < 1 ? k : Math.max(1, k * 0.85)); // names and planet labels stay readable zoomed right out, too
+  const nameSize = ls(14);
   const many = systems.length > 1;
 
   const toolbar = (
@@ -333,7 +334,7 @@ function Solar({ data, fresh, now, me, people }) {
                             </g>
                           );
                         })}
-                        {(open || fs(11) * k >= 9) && <text x={at.x} y={at.y + at.r * (p.moons.length >= 6 ? 1.5 : 1) + (open ? 24 : 0) + fs(13)} className="planet-label" style={{ fontSize: fs(11) }}>{short(label(p.node), cell.s * k < 480 ? 11 : 22)}</text>}
+                        {(open || cell.s * k >= Math.min(W, H) * 0.7) && <text x={at.x} y={at.y + at.r * (p.moons.length >= 6 ? 1.5 : 1) + (open ? 24 : 0) + ls(13)} className="planet-label" style={{ fontSize: ls(11) }}>{short(label(p.node), cell.s * k < 480 ? 11 : 22)}</text>}
                       </g>
                     );
                   })}

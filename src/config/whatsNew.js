@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.11.28.6',
+    date: 'November 2026',
+    items: [
+      'In the Brain, every planet now has an orbit of its own, with room for its moons, so no two orbits cross. The solar systems sit even further apart.',
+    ],
+  },
+  {
     version: '2026.11.28.5',
     date: 'November 2026',
     items: [
