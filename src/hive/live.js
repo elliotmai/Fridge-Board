@@ -103,10 +103,10 @@ export function useLiveBoard() {
 
   const act = {
     chore: async (c) => {
-      const landed = await flip(setChore, c, c.done, `${c.title} ticked off`);
-      // Ticking off the egg round opens GalaxyFarm's egg count — once GalaxyFarm
-      // has the tick, so a refused one leaves you on the home screen.
-      if (landed && opensEggCount(c, c.done, live('chores'))) openEggCount();
+      // Ticking off the egg round opens the egg count at once, alongside the
+      // tick: the count is its own write, so it never waits on the round trip.
+      if (opensEggCount(c, c.done, live('chores'))) openEggCount();
+      await flip(setChore, c, c.done, `${c.title} ticked off`);
     },
     item: (i) => flip(setItem, i, i.bought, `${i.name} is in the cart`),
     todo: (t, done) => flip(setTodo, t, done, `${t.name} done`),

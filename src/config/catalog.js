@@ -49,6 +49,8 @@ export const CATALOG = {
   stimultrack: { name: 'StimulTrack', url: 'https://stimul.flyingdoublemranch.com', color: '#6b4226', glyph: 'cup', audience: 'anyone', blurb: 'How much caffeine is in you right now.' },
   alcohol: { name: 'Drink Tracker', url: 'https://drinks.flyingdoublemranch.com', color: '#8e2f3c', glyph: 'glass', audience: 'anyone', blurb: 'Track drinks over time.' },
   sidequest: { name: 'Side Quest', url: 'https://sidequest.flyingdoublemranch.com', color: '#c27c0e', glyph: 'dice', audience: 'anyone', blurb: 'Points games for trips, game days and hangouts.' },
+  // Hive Brain: every Claude session and agent the household's work reports, and what they've learned.
+  brain: { name: 'Brain', color: '#2b2f5e', glyph: 'orbit', audience: 'household', native: true, blurb: 'Every Claude session and agent at work, what needs you, usage, and what the brain knows.' },
   muster: { name: 'Muster', url: 'https://muster.flyingdoublemranch.com', color: '#24292f', glyph: 'pulse', audience: 'owner', blurb: 'Every project you have going, and what Claude is waiting on.' },
   // Ticket Booth's admin page (passcode-protected): every app's bug reports and
   // requests. The "Report a bug" links in each app still go to the public form.
@@ -74,7 +76,7 @@ export const GROUPS = {
   Together: ['ourden', 'journal', 'sidequest'],
   Health: ['stimultrack', 'alcohol'],
   School: ['learnleaf'],
-  Tools: ['muster', 'feedback', 'settings'],
+  Tools: ['brain', 'muster', 'feedback', 'settings'],
 };
 
 export function folderName(a, b) {

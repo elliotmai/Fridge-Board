@@ -243,12 +243,17 @@ its stats and BAC are worked out from the drinks, so the new one counts.
 | Weather | Open-Meteo | forecast at the GalaxyFarm location | none |
 
 **The egg round.** GalaxyFarm marks the egg-collection chore `eggs: true` in
-`/api/board/v1`. Ticking it off — on the board or in the Chores widget, once
-GalaxyFarm has accepted the tick — opens GalaxyFarm's egg count in its frame at
-`/kiosk/eggs?from=hive` (`src/lib/eggs.js`). When the count is logged the page
-posts `{ type: 'hive:close', v: 1 }`, and Hive goes back to where the tick was:
-the board, or the home screen (`listenForClose` in `src/hive/bridge.js`, which
-only listens to a frame Hive opened, from that app's own address). Sample-mode
+`/api/board/v1`. Ticking it off, on the board or in the Chores widget, opens the
+egg count at once as a popup over Hive (`src/components/board/EggsSheet.jsx`),
+alongside the tick rather than after it. The popup reads the coops and today's
+count from `GET /api/eggs` and logs one collection with `POST /api/eggs`
+(`{ count, flockId? }`), both passed by `netlify/functions/act.mjs` to
+GalaxyFarm's `/api/board/v1/eggs`: the same count-only row its barn screen
+writes. The count buttons work before the coops arrive; with one coop GalaxyFarm
+picks it. If GalaxyFarm can't be reached that way, the popup offers its Egg
+Quick-Entry page in a frame at `/kiosk/eggs?from=hive` (`src/lib/eggs.js`),
+which posts `{ type: 'hive:close', v: 1 }` once logged, and Hive goes back to
+where the tick was (`listenForClose` in `src/hive/bridge.js`). Sample-mode
 ticks never open it.
 
 ### What goes in Netlify, and what doesn't

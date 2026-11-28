@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Board } from '@/components/board/Board';
 import { OPEN_ACCOUNT } from '@/components/board/bits';
 import { EGG_COUNT_PATH, OPEN_EGG_COUNT } from '@/lib/eggs';
+import { EggsSheet } from '@/components/board/EggsSheet';
 import { Footer } from '@/components/Footer';
 import { PullToRefresh } from '@/components/PullToRefresh';
 import { APP_KEY } from '@/config/app';
@@ -57,6 +58,9 @@ function firstSettings() {
 const idleOf = (s) => s.idle ?? (s.idleToBoard ? 'board' : 'off');
 
 // Apps that can't be framed open in a tab, never here.
+// The Brain app loads only when it's opened: most screens never open it.
+const Brain = lazy(() => import('./Brain').then((m) => ({ default: m.Brain })));
+
 const isView = (h) => !!CATALOG[h] && CATALOG[h].frame !== false;
 const viewFromHash = () => viewIn(window.location, isView);
 
@@ -254,15 +258,25 @@ export function Hive() {
     return () => window.removeEventListener('keydown', esc);
   }, [view, goHome]);
 
-  // Ticking off the egg round, on the board or a widget: GalaxyFarm's egg count,
-  // in its frame. It asks to be closed once the count is logged, and goes back
-  // to where the tick was: the board on the fridge, else the home screen.
-  // `viewRef`, not the hash: the fridge can start on the board with no hash.
+  // Ticking off the egg round, on the board or a widget: the egg count, in a
+  // popup over wherever the tick was (EggsSheet), logged straight to GalaxyFarm.
+  // If GalaxyFarm can't be reached that way, the popup offers its own Egg
+  // Quick-Entry in a frame instead; that asks to be closed once the count is
+  // logged, and goes back to where the tick was: the board on the fridge, else
+  // the home screen. `viewRef`, not the hash: the fridge can start on the board
+  // with no hash.
+  const [eggs, setEggs] = useState(false);
   const eggsFrom = useRef(null);
   useEffect(() => {
-    const on = () => { eggsFrom.current = viewRef.current; open('galaxyfarm', null, EGG_COUNT_PATH); };
+    const on = () => setEggs(true);
     window.addEventListener(OPEN_EGG_COUNT, on);
     return () => window.removeEventListener(OPEN_EGG_COUNT, on);
+  }, []);
+  const closeEggs = useCallback(() => setEggs(false), []);
+  const eggsInFarm = useCallback(() => {
+    setEggs(false);
+    eggsFrom.current = viewRef.current;
+    open('galaxyfarm', null, EGG_COUNT_PATH);
   }, [open]);
   useEffect(() => listenForClose((id) => {
     if (viewRef.current !== id) return;
@@ -322,7 +336,13 @@ export function Hive() {
         </div>
       )}
 
-      {recent.map((id) => <AppFrame key={id} id={id} visible={view === id} onHome={goHome} path={paths[id]} />)}
+      {view === 'brain' && (
+        <div className="hive-view brain-view" data-app-view="brain">
+          <Suspense fallback={null}><Brain onHome={goHome} signedIn={!!user} /></Suspense>
+        </div>
+      )}
+
+      {recent.filter((id) => !CATALOG[id]?.native).map((id) => <AppFrame key={id} id={id} visible={view === id} onHome={goHome} path={paths[id]} />)}
 
       {/* Kept laid out behind an open app (hidden, not removed), so it's ready the moment the app fades out. */}
       <div className={`hive-view home-view ${view ? 'behind' : ''}`} aria-hidden={view ? 'true' : undefined} inert={view ? '' : undefined} style={{ '--wall': wall.css }}>
@@ -373,6 +393,7 @@ export function Hive() {
       {!view && stackEdit && locate(layout, stackEdit)?.item.k === 'stack' && (
         <StackSheet stack={locate(layout, stackEdit).item} layout={layout} setLayout={setLayout} onClose={() => setStackEdit(null)} />
       )}
+      {eggs && <EggsSheet onClose={closeEggs} onOpenFarm={eggsInFarm} />}
       {resting && (
         <ClockScreen data={data} now={now} sig={sig} rest={look.rest} custom={layout.custom}
           onOpenWidget={openWidget} onClose={stopResting} />

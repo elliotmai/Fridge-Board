@@ -2,6 +2,8 @@
  * Changes made on the board, passed through to the app that owns them:
  *
  *   POST /api/chores/:id     { done }     → GalaxyFarm POST /api/board/v1/chores/:id
+ *   GET  /api/eggs                         → GalaxyFarm GET  /api/board/v1/eggs (coops, today's count)
+ *   POST /api/eggs           { count, flockId? } → GalaxyFarm POST /api/board/v1/eggs
  *   POST /api/shopping       { name, section? } → KitchenHub POST /shopping
  *   POST /api/shopping/:id   { bought }   → KitchenHub POST /shopping/:id
  *   POST /api/todos/learnleaf/:id     { done } → LearnLeaf PATCH /api/tasks/:id
@@ -19,7 +21,7 @@ async function forward(url, token, body, { method = 'POST', headers } = {}) {
   const res = await fetch(url, {
     method,
     ...(headers ? { headers: { ...headers, 'content-type': 'application/json' } } : bearer(token, { 'content-type': 'application/json' })),
-    body: JSON.stringify(body),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(8000),
   });
   const text = await res.text();
@@ -30,11 +32,21 @@ export default async (req, context) => {
   const gate = await boardGate(req);
   if (!gate.ok) return gate.response;
   const { user } = gate;
+  const path = new URL(req.url).pathname;
+  // The egg count on the board: GalaxyFarm's Egg Quick-Entry, in a popup (EggsSheet.jsx).
+  if (path === '/api/eggs' && req.method === 'GET') {
+    try {
+      return await asUser(user, 'galaxyfarm', 'GALAXYFARM_TOKEN', (headers) => forward(`${urls.galaxyfarm()}/api/board/v1/eggs`, null, undefined, { method: 'GET', headers }));
+    } catch (e) {
+      if (e.unconfigured) return json(401, { error: e.message });
+      console.error('eggs failed:', e);
+      return json(502, { error: 'The app could not be reached' });
+    }
+  }
   if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' });
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== 'object') return json(400, { error: 'Body must be a JSON object' });
 
-  const path = new URL(req.url).pathname;
   let id = context.params?.id;
   try {
     if (path.startsWith('/api/todos/')) {
@@ -55,6 +67,12 @@ export default async (req, context) => {
       try { headers = passHeader(as, 'ourden'); } catch (e) { return json(401, { error: e.message }); }
       return await forward(`${urls.ourden()}/api/board/google/tasks/${encodeURIComponent(list)}/${encodeURIComponent(id)}`, null, { done: body.done }, { headers });
     }
+    if (path === '/api/eggs') {
+      if (!Number.isInteger(body.count) || body.count < 1) return json(400, { error: 'count must be a whole number, 1 or more' });
+      if (body.flockId !== undefined && typeof body.flockId !== 'string') return json(400, { error: 'flockId must be a string' });
+      const send = { count: body.count, ...(body.flockId ? { flockId: body.flockId } : {}) };
+      return await asUser(user, 'galaxyfarm', 'GALAXYFARM_TOKEN', (headers) => forward(`${urls.galaxyfarm()}/api/board/v1/eggs`, null, send, { headers }));
+    }
     if (path.startsWith('/api/chores/')) {
       if (typeof body.done !== 'boolean') return json(400, { error: 'done must be true or false' });
       return await asUser(user, 'galaxyfarm', 'GALAXYFARM_TOKEN', (headers) => forward(`${urls.galaxyfarm()}/api/board/v1/chores/${encodeURIComponent(id)}`, null, { done: body.done }, { headers }));
@@ -73,4 +91,4 @@ export default async (req, context) => {
   }
 };
 
-export const config = { path: ['/api/chores/:id', '/api/shopping', '/api/shopping/:id', '/api/todos/learnleaf/:id', '/api/todos/google/:list/:id'] };
+export const config = { path: ['/api/chores/:id', '/api/eggs', '/api/shopping', '/api/shopping/:id', '/api/todos/learnleaf/:id', '/api/todos/google/:list/:id'] };
