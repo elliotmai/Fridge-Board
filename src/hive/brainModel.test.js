@@ -1,0 +1,100 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { system, firings, needsYou, usage, knowledgeBy, ago, compact, layout, label } from './brainModel.js';
+
+const NOW = Date.parse('2026-11-28T12:00:00Z');
+const at = (min) => new Date(NOW - min * 60_000).toISOString();
+
+const nodes = [
+  { id: 'r1', key: 'repo:elliotmai/muster', kind: 'repo', title: 'elliotmai/muster', status: 'working', last_seen_at: at(1) },
+  { id: 'r2', key: 'repo:elliotmai/Fridge-Board', kind: 'repo', title: 'elliotmai/Fridge-Board', status: 'idle', last_seen_at: at(90) },
+  { id: 's1', key: 'session:1', kind: 'session', title: 'Build the brain', parent_id: 'r1', status: 'waiting', last_seen_at: at(2) },
+  { id: 's2', key: 'session:2', kind: 'session', title: 'Fix tests', parent_id: 'r1', status: 'done', last_seen_at: at(30) },
+  { id: 's3', key: 'session:3', kind: 'session', title: 'Many repos', status: 'working', last_seen_at: at(5) },
+  { id: 'a1', key: 'subagent:1', kind: 'subagent', title: 'Explore', parent_id: 's1', status: 'done', last_seen_at: at(3) },
+];
+
+const events = [
+  { id: 1, node_id: 's1', at: at(10), type: 'reply', next_owner: 'claude', next_line: 'Build it', tokens: 1000 },
+  { id: 2, node_id: 's1', at: at(2), type: 'reply', next_owner: 'you', next_line: 'Approve the plan', tokens: 500, cost_usd: 0.25 },
+  { id: 3, node_id: 's2', at: at(30), type: 'reply', next_owner: 'nothing', tokens: 2000 },
+  { id: 4, node_id: 's3', at: at(60 * 24 * 3), type: 'reply', tokens: 300 },
+  { id: 5, node_id: 's3', at: at(60 * 24 * 30), type: 'reply', tokens: 99999 },
+];
+
+test('planets carry their sessions, subagents ride with their session, orphans go on Other work', () => {
+  const sys = system(nodes);
+  assert.deepEqual(sys.map((p) => p.node.id), ['r1', 'other', 'r2'], 'busiest first, empty planets still shown');
+  const muster = sys[0];
+  assert.deepEqual(muster.moons.map((m) => m.node.id), ['s1', 's2']);
+  assert.deepEqual(muster.moons[0].subs.map((s) => s.id), ['a1']);
+  assert.equal(muster.active, 1);
+  assert.equal(sys[1].node.title, 'Other work');
+  assert.equal(label(nodes[0]), 'muster');
+});
+
+test('firings go to the target, else up to the parent, and only for recent events', () => {
+  const ev = [
+    { id: 'a', node_id: 's1', at: new Date(NOW - 1000).toISOString() },
+    { id: 'b', node_id: 's1', to_node_id: 'r2', at: new Date(NOW - 500).toISOString() },
+    { id: 'c', node_id: 's1', at: new Date(NOW - 60_000).toISOString() },
+    { id: 'd', node_id: 's3', at: new Date(NOW - 100).toISOString() },
+  ];
+  assert.deepEqual(firings(ev, nodes, NOW).map((f) => [f.id, f.to]), [['a', 'r1'], ['b', 'r2']]);
+});
+
+test('needs you lists waiting sessions with the YOU: line they ended on', () => {
+  const list = needsYou(nodes, events);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].node.id, 's1');
+  assert.equal(list[0].line, 'Approve the plan');
+  assert.equal(list[0].planet.id, 'r1');
+});
+
+test('usage adds up tokens per day and per planet, inside the window only', () => {
+  const u = usage(events, nodes, NOW, 14);
+  assert.equal(u.days.length, 14);
+  assert.equal(u.days.at(-1).tokens, 3500);
+  assert.equal(u.total.tokens, 3800, 'the 30-day-old event is outside');
+  assert.equal(u.total.sessions, 3);
+  assert.equal(u.total.cost, 0.25);
+  assert.deepEqual(u.planets.map((p) => [p.node.id, p.tokens, p.sessions]), [['r1', 3500, 2], ['other', 300, 1]]);
+});
+
+test('knowledge shows what is believed now, with what it replaced', () => {
+  const rows = [
+    { id: 'k1', subject: 'hive.region', title: 'Region', body: 'us-east-1', status: 'superseded', created_at: '2026-11-01' },
+    { id: 'k2', subject: 'hive.region', title: 'Region', body: 'us-west-2', status: 'current', created_at: '2026-11-20' },
+    { id: 'k3', subject: 'muster.deploy', title: 'Deploy', body: 'Netlify', status: 'disputed', created_at: '2026-11-21' },
+    { id: 'k4', subject: null, title: 'Loose note', body: 'x', status: 'current', created_at: '2026-11-22' },
+    { id: 'k5', subject: 'old.thing', title: 'Gone', body: 'y', status: 'superseded', created_at: '2026-11-02' },
+  ];
+  const g = knowledgeBy(rows);
+  assert.deepEqual(g.map((x) => x.name), ['hive', 'muster', 'notes'], 'a subject with only replaced versions is left out');
+  assert.equal(g[0].items[0].now[0].body, 'us-west-2');
+  assert.equal(g[0].items[0].history[0].body, 'us-east-1');
+  assert.equal(g[1].items[0].now[0].status, 'disputed');
+});
+
+test('small helpers read at a glance', () => {
+  assert.equal(ago(at(0), NOW), 'now');
+  assert.equal(ago(at(5), NOW), '5m');
+  assert.equal(ago(at(180), NOW), '3h');
+  assert.equal(ago(at(60 * 49), NOW), '2d');
+  assert.equal(compact(950), '950');
+  assert.equal(compact(1234), '1.2k');
+  assert.equal(compact(56_000), '56k');
+  assert.equal(compact(3_400_000), '3.4M');
+});
+
+test('the solar layout puts every planet and moon inside the square', () => {
+  const sys = system(nodes);
+  for (const t of [0, 100, 5000]) {
+    const pos = layout(sys, 400, t);
+    for (const id of ['sun', 'r1', 'r2', 'other', 's1', 's2', 's3', 'a1']) {
+      const p = pos.get(id);
+      assert.ok(p, id);
+      assert.ok(p.x - p.r >= 0 && p.x + p.r <= 400 && p.y - p.r >= 0 && p.y + p.r <= 400, `${id} at ${t}`);
+    }
+  }
+});
