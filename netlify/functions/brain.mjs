@@ -1,5 +1,7 @@
 /*
  * POST /api/brain/report   Authorization: Bearer hb_…   { node, event?, knowledge?, ... }
+ * POST /api/brain/message  Authorization: Bearer hb_…   { to?, body, reply_to?, from? }
+ * POST /api/brain/inbox    Authorization: Bearer hb_…   { all?, limit? }
  *
  * Where every session, agent and app reports what it is doing to Hive Brain.
  * The shape is documented on brain.report in
@@ -11,13 +13,15 @@
  */
 import { json } from '../lib/shared.mjs';
 import { admin } from '../lib/household.mjs';
-import { brainCaller, handleReport } from '../lib/brain.mjs';
+import { brainCaller, handleInbox, handleMessage, handleReport } from '../lib/brain.mjs';
 
 export default async (req) => {
   const a = admin();
   if (!a) return json(503, { error: 'Supabase is not set up on this site' });
-  const { status, body } = await handleReport(req, brainCaller(a));
+  const path = new URL(req.url).pathname.replace(/\/+$/, '');
+  const handle = path.endsWith('/message') ? handleMessage : path.endsWith('/inbox') ? handleInbox : handleReport;
+  const { status, body } = await handle(req, brainCaller(a));
   return json(status, body);
 };
 
-export const config = { path: '/api/brain/report' };
+export const config = { path: ['/api/brain/report', '/api/brain/message', '/api/brain/inbox'] };

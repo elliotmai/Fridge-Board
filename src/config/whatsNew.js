@@ -6,6 +6,14 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.11.28.3',
+    date: 'November 2026',
+    items: [
+      'The Brain’s solar system is interactive: drag to move around, pinch or scroll to zoom, and tap a planet to fly to it and see all its sessions by name. Tap a session for what it’s doing, its What’s Next and a timeline. Running shows only what’s working right now, and Just me hides your housemates’ sessions.',
+      'Your household’s Claudes can message each other. Ask yours to tell a housemate something and it waits for them: their Claude mentions it at the start of its next chat or session, and it shows in Brain under Needs you, where you can reply or write one yourself. Only the two of you can see a message.',
+    ],
+  },
+  {
     version: '2026.11.28.2',
     date: 'November 2026',
     items: [

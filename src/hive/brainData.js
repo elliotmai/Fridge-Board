@@ -8,7 +8,7 @@ import { supabase } from './account';
  */
 
 const must = ({ data, error }) => { if (error) throw error; return data; };
-const NODE_COLS = 'id,key,kind,title,parent_id,status,visibility,attrs,first_seen_at,last_seen_at';
+const NODE_COLS = 'id,key,kind,title,parent_id,owner_id,status,visibility,attrs,first_seen_at,last_seen_at';
 const EVENT_COLS = 'id,node_id,to_node_id,at,type,summary,next_owner,next_line,tokens,cost_usd,private';
 const KNOW_COLS = 'id,node_id,subject,title,body,source_url,status,superseded_by,verified_at,created_at,visibility';
 const DAYS = 14;
@@ -78,4 +78,57 @@ export function useBrain(enabled = true) {
   }, [enabled, tick]);
 
   return { data, error, loading: enabled && !data && !error, reload: () => setTick((t) => t + 1), fresh };
+}
+
+const MSG_COLS = 'id,from_user,to_user,from_node,reply_to,body,created_at,read_at';
+
+/**
+ * Messages between household members' Claudes, for the signed-in person:
+ * only the ones they sent or were sent (row-level security). New ones arrive
+ * live. Until the database has messages, `ready` stays false and nothing
+ * else breaks. Returns { ready, messages, mates, send, markRead }.
+ */
+export function useMessages(enabled = true) {
+  const [state, setState] = useState({ ready: false, messages: [], mates: [] });
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let alive = true;
+    let channel = null;
+    let sbRef = null;
+    (async () => {
+      const sb = await supabase();
+      const b = sb.schema('brain');
+      const [msgs, mates] = await Promise.all([
+        b.from('messages').select(MSG_COLS).order('created_at', { ascending: false }).limit(100),
+        b.rpc('housemates'),
+      ]);
+      if (!alive || msgs.error) return;
+      setState({ ready: true, messages: msgs.data ?? [], mates: mates.data ?? [] });
+      sbRef = sb;
+      channel = sb.channel(`brain-msg-${Math.random().toString(36).slice(2)}`)
+        .on('postgres_changes', { event: '*', schema: 'brain', table: 'messages' }, ({ new: m, old }) => {
+          setState((s) => {
+            if (!m?.id) return { ...s, messages: s.messages.filter((x) => x.id !== old?.id) };
+            const has = s.messages.some((x) => x.id === m.id);
+            return { ...s, messages: has ? s.messages.map((x) => (x.id === m.id ? { ...x, ...m } : x)) : [m, ...s.messages] };
+          });
+        })
+        .subscribe();
+    })().catch(() => {});
+    return () => { alive = false; if (channel && sbRef) sbRef.removeChannel(channel); };
+  }, [enabled]);
+
+  const send = async (to, body, replyTo = null) => {
+    const sb = await supabase();
+    const out = must(await sb.schema('brain').rpc('message', { who: to, body, reply: replyTo }));
+    return out;
+  };
+  const markRead = async (ids) => {
+    if (!ids.length) return;
+    const sb = await supabase();
+    must(await sb.schema('brain').rpc('mark_read', { ids }));
+    const at = new Date().toISOString();
+    setState((s) => ({ ...s, messages: s.messages.map((m) => (ids.includes(m.id) && !m.read_at ? { ...m, read_at: at } : m)) }));
+  };
+  return { ...state, send, markRead };
 }

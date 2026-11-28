@@ -42,7 +42,7 @@
 .planet { cursor: pointer; outline: none; }
 .planet > circle { fill: var(--planet); opacity: .75; transition: opacity var(--d-fast, .15s); }
 .planet.is-active > circle { fill: var(--planet-on); opacity: 1; filter: drop-shadow(0 0 6px rgba(255, 210, 122, .6)); }
-.planet.is-focus > circle, .planet:focus-visible > circle { stroke: #fff; stroke-width: 2; opacity: 1; }
+.planet.is-focus > circle, .planet:focus-visible > circle { stroke: #fff; stroke-width: 2; opacity: 1; vector-effect: non-scaling-stroke; }
 .planet-label { fill: var(--label); font-size: 11px; text-anchor: middle; pointer-events: none; }
 .moon, .sub { stroke: rgba(0, 0, 0, .3); stroke-width: .5; }
 .st-working { fill: #6fe3a1; background: #2c9a5b; }
@@ -108,3 +108,65 @@
   .brain-count { margin-left: 3px; min-width: 16px; padding: 0 4px; line-height: 16px; }
 }
 .fact-more { font: inherit; font-size: var(--t-xs); background: none; border: 0; padding: 4px 0; color: var(--ahead); cursor: pointer; }
+
+/* ---------- interactive solar ---------- */
+.solar-sky { position: relative; touch-action: none; user-select: none; -webkit-user-select: none; }
+.solar-sky svg { cursor: grab; }
+.solar-sky svg.is-dragging { cursor: grabbing; }
+.solar-tools { position: absolute; top: var(--s2); left: var(--s2); right: var(--s2); display: flex; flex-wrap: wrap; gap: 6px; z-index: 1; pointer-events: none; }
+.solar-tools > * { pointer-events: auto; }
+.solar-tools button {
+  font: inherit; font-size: var(--t-sm); min-width: 40px; min-height: 40px; padding: 0 10px; border-radius: var(--r-sm);
+  border: 1px solid rgba(200, 210, 255, .25); background: rgba(16, 20, 43, .72); color: #e6e9ff; cursor: pointer; backdrop-filter: blur(6px);
+}
+.solar-tools button[aria-pressed="true"] { background: #ffd27a; color: #2a1d00; border-color: #ffd27a; }
+.solar-sep { flex: 1; }
+.solar-hover { position: absolute; left: 50%; bottom: var(--s6); transform: translateX(-50%); max-width: 90%; padding: 6px 10px; border-radius: var(--r-sm); background: rgba(16, 20, 43, .85); color: #e6e9ff; font-size: var(--t-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.solar-hint { position: absolute; bottom: var(--s2); left: 0; right: 0; margin: 0; text-align: center; font-size: var(--t-xs); color: rgba(201, 208, 255, .6); pointer-events: none; }
+.solar-none { color: #c9d0ff; padding: var(--s6) var(--s4); text-align: center; }
+.planet.is-dim > circle { opacity: .35; }
+.planet > circle[data-hit] { cursor: pointer; outline: none; }
+.planet > circle[data-hit]:focus-visible { outline: none; stroke: #fff; stroke-width: 2; }
+.hit { fill: transparent; cursor: pointer; }
+.moon.is-picked { stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.moon, .sub { vector-effect: non-scaling-stroke; }
+.moon-label { fill: #e6e9ff; pointer-events: none; paint-order: stroke; stroke: rgba(16, 20, 43, .8); stroke-width: .6px; }
+.sun { cursor: pointer; }
+.side-back { font: inherit; font-size: var(--t-sm); background: none; border: 0; color: var(--ahead); padding: var(--s1) 0; min-height: 36px; cursor: pointer; }
+.brain-list .row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--s2); width: 100%; cursor: pointer; }
+.brain-list .row:focus-visible { outline: 2px solid var(--ahead); outline-offset: 2px; border-radius: var(--r-xs); }
+.session-card h2 { margin: var(--s1) 0; font-size: var(--t-md); line-height: 1.35; }
+.session-card p { font-size: var(--t-sm); margin: var(--s1) 0; }
+.next { background: var(--sunken); border-radius: var(--r-sm); padding: var(--s2) var(--s3); }
+.next-you { background: color-mix(in srgb, var(--late) 12%, var(--surface)); }
+.timeline { list-style: none; padding: 0; margin: var(--s3) 0 0; border-left: 2px solid var(--line); }
+.timeline li { display: grid; grid-template-columns: 2.6rem 1fr; gap: var(--s2); padding: 6px 0 6px var(--s3); font-size: var(--t-sm); position: relative; }
+.timeline li::before { content: ""; position: absolute; left: -5px; top: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.timeline .when { color: var(--muted); font-size: var(--t-xs); padding-top: 2px; }
+@media (max-width: 520px) {
+  .solar-tools { gap: 4px; }
+  .solar-tools button { min-width: 36px; min-height: 36px; padding: 0 8px; font-size: var(--t-xs); }
+  .solar-sep { display: none; }
+}
+
+/* ---------- messages (needs you) ---------- */
+.needs { display: grid; gap: var(--s5, 24px); max-width: 60rem; }
+.needs-none { margin: 0; }
+.messages h2 { font-size: var(--t-lg); margin: 0 0 var(--s1); }
+.messages > .muted { margin: 0 0 var(--s3); font-size: var(--t-sm); }
+.compose { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: flex-start; margin: 0 0 var(--s3); }
+.compose select, .compose-to { min-height: 44px; font: inherit; font-size: var(--t-sm); padding: 0 var(--s2); border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); display: inline-flex; align-items: center; box-sizing: border-box; }
+.compose-to { border-color: transparent; background: none; padding-left: 0; color: var(--muted); }
+.compose textarea { flex: 1 1 16rem; min-width: 0; min-height: 44px; box-sizing: border-box; font: inherit; font-size: var(--t-sm); padding: var(--s2) var(--s3); border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); resize: vertical; }
+.compose button, .msg-actions button { min-height: 44px; padding: 0 var(--s4); font: inherit; font-size: var(--t-sm); border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.compose button[type="submit"] { background: var(--ahead); border-color: var(--ahead); color: var(--on); font-weight: 600; }
+.compose button:disabled { opacity: .5; cursor: default; }
+.msg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.msg { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3) var(--s4); }
+.msg.mine { background: var(--sunken); }
+.msg.unread { border-color: var(--ahead); box-shadow: inset 3px 0 0 var(--ahead); }
+.msg p { margin: 0; }
+.msg-body { white-space: pre-wrap; margin-top: var(--s1) !important; line-height: 1.45; overflow-wrap: anywhere; }
+.msg-actions { display: flex; gap: var(--s2); margin-top: var(--s2); }
+.msg .compose { margin: var(--s2) 0 0; }
+.msg-err { color: var(--late); font-size: var(--t-sm); margin: 0 0 var(--s2); }

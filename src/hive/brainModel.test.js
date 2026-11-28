@@ -109,3 +109,36 @@ test('an app with no sessions rides on the repo that ships it', () => {
   assert.deepEqual(sys.map((p) => p.node.id).sort(), ['app2', 'r'], 'a linked, empty app is folded in; an unlinked one stays');
   assert.deepEqual(sys.find((p) => p.node.id === 'r').apps.map((a) => a.title), ['KitchenHub']);
 });
+
+test('zooming keeps the point under the finger still, and stays within limits', async () => {
+  const { zoomAt, centreOn } = await import('./brainModel.js');
+  const v = zoomAt({ x: 0, y: 0, k: 1 }, 2, 100, 50);
+  assert.deepEqual(v, { k: 2, x: -100, y: -50 });
+  assert.equal(100, v.x + 100 * v.k, 'content point 100 still drawn at 100');
+  assert.equal(zoomAt({ x: 0, y: 0, k: 10 }, 5, 0, 0).k, 12);
+  assert.equal(zoomAt({ x: 0, y: 0, k: 1 }, 0.1, 0, 0).k, 0.6);
+  assert.deepEqual(centreOn(50, 80, 3, 400), { k: 3, x: 50, y: -40 });
+});
+
+test('a focused planet opens up to 36 moons; active-only keeps what is running', async () => {
+  const { layout: lay, onlyActive, eventsFor } = await import('./brainModel.js');
+  const many = { node: { id: 'p', kind: 'repo', title: 'p' }, moons: Array.from({ length: 40 }, (_, i) => ({ node: { id: `m${i}`, status: i % 2 ? 'done' : 'working' }, subs: [] })), active: 20 };
+  assert.equal([...lay([many], 400, 0).keys()].filter((k) => k.startsWith('m')).length, 12);
+  assert.equal([...lay([many], 400, 0, { focus: 'p' }).keys()].filter((k) => k.startsWith('m')).length, 36);
+  const act = onlyActive([many, { node: { id: 'q' }, moons: [{ node: { id: 'x', status: 'done' }, subs: [] }] }]);
+  assert.deepEqual(act.map((p) => [p.node.id, p.moons.length]), [['p', 20]]);
+  assert.deepEqual(eventsFor(events, 's1', 1).map((e) => e.id), [2]);
+});
+
+test('messages read as from and to people, with what waits on me', async () => {
+  const { messageList } = await import('./brainModel.js');
+  const mates = [{ user_id: 'n', name: 'Nate Mertz' }];
+  const list = messageList([
+    { id: 1, from_user: 'e', to_user: 'n', body: 'Fence quote is in', created_at: '2026-11-28T10:00:00Z', read_at: null },
+    { id: 2, from_user: 'n', to_user: 'e', body: 'Thanks', created_at: '2026-11-28T11:00:00Z', read_at: null },
+    { id: 3, from_user: 'n', to_user: 'e', body: 'Old', created_at: '2026-11-27T11:00:00Z', read_at: '2026-11-27T12:00:00Z' },
+  ], 'e', mates);
+  assert.deepEqual(list.map((m) => [m.id, m.fromName, m.toName, m.unread, m.other]), [
+    [2, 'Nate Mertz', 'You', true, 'n'], [1, 'You', 'Nate Mertz', false, 'n'], [3, 'Nate Mertz', 'You', false, 'n'],
+  ]);
+});

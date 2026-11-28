@@ -197,7 +197,7 @@ export function compact(n) {
  * the household on rings (busiest closest); moons circle their planet.
  * Returns a Map of node id → {x, y, r}. Size is the square's side.
  */
-export function layout(planets, size, t = 0) {
+export function layout(planets, size, t = 0, { focus = null } = {}) {
   const c = size / 2;
   const pos = new Map();
   const n = planets.length;
@@ -214,13 +214,67 @@ export function layout(planets, size, t = 0) {
     const x = c + radius * Math.cos(a);
     const y = c + radius * Math.sin(a);
     pos.set(p.node.id, { x, y, r: pr });
-    const shown = p.moons.slice(0, 12);
+    // A focused planet opens up: up to 36 moons, twelve to a ring, far enough
+    // apart to tap and label once zoomed in.
+    const open = p.node.id === focus;
+    const shown = p.moons.slice(0, open ? MOONS_OPEN : MOONS_SHUT);
     shown.forEach((m, j) => {
-      const mr = pr + 9 + (j % 2) * 7;
-      const ma = (2 * Math.PI * j) / shown.length + t * 0.25;
-      pos.set(m.node.id, { x: x + mr * Math.cos(ma), y: y + mr * Math.sin(ma), r: 3.5 });
-      m.subs.forEach((s, k) => pos.set(s.id, { x: x + (mr + 5) * Math.cos(ma + 0.3 * (k + 1)), y: y + (mr + 5) * Math.sin(ma + 0.3 * (k + 1)), r: 1.8 }));
+      const ringN = open ? Math.floor(j / 12) : 0;
+      const onThis = open ? Math.min(12, shown.length - ringN * 12) : shown.length;
+      const mr = open ? pr + 8 + ringN * 7 : pr + 9 + (j % 2) * 7;
+      const ma = (2 * Math.PI * (open ? j % 12 : j)) / onThis + ringN * 0.26 + t * (open ? 0.05 : 0.25);
+      pos.set(m.node.id, { x: x + mr * Math.cos(ma), y: y + mr * Math.sin(ma), r: open ? 2.2 : 3.5, a: ma });
+      m.subs.forEach((s, k) => pos.set(s.id, { x: x + (mr + 3) * Math.cos(ma + 0.12 * (k + 1)), y: y + (mr + 3) * Math.sin(ma + 0.12 * (k + 1)), r: open ? 1 : 1.8 }));
     });
   });
   return pos;
+}
+
+export const MOONS_SHUT = 12;
+export const MOONS_OPEN = 36;
+
+/**
+ * Zoom by `factor` about the point (px, py) on screen, keeping that point
+ * still. A view is { x, y, k }: content drawn at (x + k·u, y + k·v).
+ */
+export function zoomAt(view, factor, px, py, min = 0.6, max = 12) {
+  const k = Math.min(max, Math.max(min, view.k * factor));
+  const f = k / view.k;
+  return { k, x: px - (px - view.x) * f, y: py - (py - view.y) * f };
+}
+
+/** The view that centres content point (u, v) at zoom k in a square of `size`. */
+export function centreOn(u, v, k, size) {
+  return { k, x: size / 2 - u * k, y: size / 2 - v * k };
+}
+
+/** A session's latest events, newest first. */
+export function eventsFor(events, nodeId, n = 8) {
+  return events.filter((e) => e.node_id === nodeId).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, n);
+}
+
+/** Only what is running: planets keep their working and waiting moons; planets with none drop out. */
+export function onlyActive(planets) {
+  return planets
+    .map((p) => ({ ...p, moons: p.moons.filter((m) => m.node.status === 'working' || m.node.status === 'waiting') }))
+    .filter((p) => p.moons.length);
+}
+
+/**
+ * Messages as the Needs you list shows them, newest first: each with who it
+ * is from and to (by name, "You" for me), whether it waits on me, and the
+ * person a reply goes back to.
+ */
+export function messageList(messages, me, mates = []) {
+  const name = (id) => (id === me ? 'You' : mates.find((m) => m.user_id === id)?.name ?? 'A housemate');
+  return [...messages]
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    .map((m) => ({
+      ...m,
+      fromName: name(m.from_user),
+      toName: name(m.to_user),
+      mine: m.from_user === me,
+      unread: m.to_user === me && !m.read_at,
+      other: m.from_user === me ? m.to_user : m.from_user,
+    }));
 }
