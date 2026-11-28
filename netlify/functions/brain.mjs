@@ -11,15 +11,12 @@
  */
 import { json } from '../lib/shared.mjs';
 import { admin } from '../lib/household.mjs';
-import { handleReport } from '../lib/brain.mjs';
+import { brainCaller, handleReport } from '../lib/brain.mjs';
 
 export default async (req) => {
   const a = admin();
   if (!a) return json(503, { error: 'Supabase is not set up on this site' });
-  const call = (path, init) => fetch(`${a.url}${path}`, {
-    ...init, headers: { ...a.headers, ...init.headers }, signal: AbortSignal.timeout(8000),
-  });
-  const { status, body } = await handleReport(req, call);
+  const { status, body } = await handleReport(req, brainCaller(a));
   return json(status, body);
 };
 

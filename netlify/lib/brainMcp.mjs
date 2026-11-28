@@ -1,0 +1,550 @@
+/*
+ * Hive Brain connector: an MCP server that claude.ai chats (web, desktop and
+ * phone) add as a custom connector, so they report to Hive Brain and can read
+ * it back, like every Claude Code session already does through its hooks.
+ *
+ *   POST /api/brain/mcp                     MCP, Streamable HTTP, JSON replies
+ *   /.well-known/oauth-protected-resource   where to sign in (RFC 9728)
+ *   /.well-known/oauth-authorization-server how to sign in (RFC 8414)
+ *   /api/brain/oauth/register | authorize | token
+ *
+ * Signing in: claude.ai registers itself, then sends the person to Hive's
+ * own page at /api/brain/oauth/authorize, where they type their brain key
+ * once. The key never enters a chat and is never stored here: the connector
+ * gets a token sealed (AES-256-GCM, key derived from HIVE_SIGNING_KEY) around
+ * only the key's SHA-256. Every call then goes to the database with that
+ * hash, which checks the key is still live, so revoking the key in Hive
+ * (Account, Brain keys) cuts the connector off at once.
+ *
+ * Nothing is kept between requests: client ids, codes and tokens are all
+ * sealed values, so there is no table to clean up.
+ *
+ * Claude Code and other MCP clients can skip OAuth and send the brain key
+ * itself as `Authorization: Bearer hb_…`.
+ */
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
+import { KEY, brainRpc, hashKey } from './brain.mjs';
+
+export const MCP_PATH = '/api/brain/mcp';
+export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const SERVER = { name: 'hive-brain', title: 'Hive Brain', version: '1.0.0' };
+
+const LIFETIME = { code: 5 * 60, access: 24 * 3600, refresh: 365 * 24 * 3600 };
+const PREFIX = { client: 'hbc_', code: 'hbx_', access: 'hba_', refresh: 'hbr_' };
+
+/* ------------------------------------------------------------- sealing -- */
+
+const sealKeys = new Map();
+function sealKey(secret) {
+  if (!sealKeys.has(secret)) {
+    sealKeys.set(secret, Buffer.from(hkdfSync('sha256', Buffer.from(String(secret)), 'hive-brain-connector', 'seal v1', 32)));
+  }
+  return sealKeys.get(secret);
+}
+
+/** Seal `obj` as a `kind` token; one kind can't be passed off as another. */
+export function seal(secret, kind, obj, now = Date.now()) {
+  const body = LIFETIME[kind] ? { ...obj, exp: Math.floor(now / 1000) + LIFETIME[kind] } : obj;
+  const iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', sealKey(secret), iv);
+  c.setAAD(Buffer.from(kind));
+  const ct = Buffer.concat([c.update(JSON.stringify(body)), c.final()]);
+  return PREFIX[kind] + Buffer.concat([iv, ct, c.getAuthTag()]).toString('base64url');
+}
+
+/** What a sealed `kind` token holds, or null if it is forged, of another kind, or expired. */
+export function unseal(secret, kind, token, now = Date.now()) {
+  if (typeof token !== 'string' || !token.startsWith(PREFIX[kind])) return null;
+  try {
+    const raw = Buffer.from(token.slice(PREFIX[kind].length), 'base64url');
+    if (raw.length < 29) return null;
+    const d = createDecipheriv('aes-256-gcm', sealKey(secret), raw.subarray(0, 12));
+    d.setAAD(Buffer.from(kind));
+    d.setAuthTag(raw.subarray(raw.length - 16));
+    const obj = JSON.parse(Buffer.concat([d.update(raw.subarray(12, raw.length - 16)), d.final()]).toString('utf8'));
+    if (obj.exp && obj.exp < Math.floor(now / 1000)) return null;
+    return obj;
+  } catch { return null; }
+}
+
+/* ---------------------------------------------------------------- http -- */
+
+const CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'GET, POST, OPTIONS',
+  'access-control-allow-headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id',
+  'access-control-expose-headers': 'www-authenticate, mcp-session-id',
+};
+const reply = (status, body, extra = {}) => new Response(body === null ? null : JSON.stringify(body), {
+  status, headers: { ...(body === null ? {} : { 'content-type': 'application/json' }), 'cache-control': 'no-store', ...CORS, ...extra },
+});
+
+export const protectedResource = (origin) => ({
+  resource: origin + MCP_PATH,
+  authorization_servers: [origin],
+  bearer_methods_supported: ['header'],
+  scopes_supported: ['brain'],
+  resource_name: 'Hive Brain',
+});
+
+export const authorizationServer = (origin) => ({
+  issuer: origin,
+  authorization_endpoint: `${origin}/api/brain/oauth/authorize`,
+  token_endpoint: `${origin}/api/brain/oauth/token`,
+  registration_endpoint: `${origin}/api/brain/oauth/register`,
+  response_types_supported: ['code'],
+  grant_types_supported: ['authorization_code', 'refresh_token'],
+  code_challenge_methods_supported: ['S256'],
+  token_endpoint_auth_methods_supported: ['none'],
+  scopes_supported: ['brain'],
+  authorization_response_iss_parameter_supported: true,
+});
+
+/**
+ * Where a sign-in may send its code: Claude's own callbacks, or this
+ * computer (Claude Code, MCP Inspector). Anything else could be someone
+ * fishing for a key, so it can't even register.
+ */
+export function redirectAllowed(u) {
+  let x;
+  try { x = new URL(u); } catch { return false; }
+  if (x.username || x.password || x.hash) return false;
+  if (x.protocol === 'https:') return ['claude.ai', 'claude.com'].includes(x.hostname);
+  if (x.protocol === 'http:') return ['localhost', '127.0.0.1', '[::1]'].includes(x.hostname);
+  return false;
+}
+
+async function readParams(req) {
+  const text = await req.text();
+  if (text.length > 16 * 1024) return null;
+  if ((req.headers.get('content-type') || '').includes('application/json')) {
+    try { const o = JSON.parse(text); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch { return null; }
+  }
+  return Object.fromEntries(new URLSearchParams(text));
+}
+
+/* --------------------------------------------------------------- oauth -- */
+
+/** POST /api/brain/oauth/register: dynamic client registration (RFC 7591), kept in the client id itself. */
+export async function handleRegister(req, { secret }) {
+  if (req.method !== 'POST') return reply(405, { error: 'invalid_request', error_description: 'POST a registration' });
+  const p = await readParams(req);
+  const uris = Array.isArray(p?.redirect_uris) ? p.redirect_uris.filter((u) => typeof u === 'string') : [];
+  if (!uris.length || uris.length > 10 || !uris.every(redirectAllowed)) {
+    return reply(400, { error: 'invalid_redirect_uri', error_description: 'Hive Brain only signs in for Claude (claude.ai, claude.com) or this computer (localhost).' });
+  }
+  const name = String(p.client_name || 'Claude').slice(0, 80);
+  return reply(201, {
+    client_id: seal(secret, 'client', { r: uris, n: name }),
+    client_id_issued_at: Math.floor(Date.now() / 1000),
+    client_name: name,
+    redirect_uris: uris,
+    grant_types: ['authorization_code', 'refresh_token'],
+    response_types: ['code'],
+    token_endpoint_auth_method: 'none',
+  });
+}
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const PAGE_HEADERS = {
+  'content-type': 'text/html; charset=utf-8',
+  'cache-control': 'no-store',
+  'x-frame-options': 'DENY',
+  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://claude.ai https://claude.com http://localhost:* http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'",
+  'referrer-policy': 'no-referrer',
+};
+
+function page(title, inner, status = 200) {
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f4ef;--card:#fff;--ink:#1d1b18;--muted:#6b665e;--line:#ddd7cc;--accent:#2f5d50;--bad:#a2352a}
+@media (prefers-color-scheme:dark){:root{--bg:#161514;--card:#201f1d;--ink:#eeeae2;--muted:#a49e94;--line:#3a3733;--accent:#7fb5a3;--bad:#e58a7f}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;display:grid;place-items:center;min-height:100vh;padding:16px}
+main{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:28px;max-width:440px;width:100%}
+h1{font-size:1.3rem;margin:0 0 8px}p{margin:0 0 14px;color:var(--muted)}b{color:var(--ink)}
+label{display:block;font-weight:600;margin:18px 0 6px}input[type=password]{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:15px ui-monospace,monospace}
+.row{display:flex;gap:10px;margin-top:18px}button{flex:1;padding:11px;border-radius:9px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;cursor:pointer}
+button.go{background:var(--accent);border-color:var(--accent);color:var(--card);font-weight:600}.err{color:var(--bad);margin-top:12px}
+</style></head><body><main>${inner}</main></body></html>`, { status, headers: PAGE_HEADERS });
+}
+
+/** The sign-in request, checked: { client, redirect, state, challenge, scope }, or { error }. */
+function checkAuthorize(secret, q) {
+  const client = unseal(secret, 'client', q.client_id);
+  if (!client) return { error: 'This sign-in link is not from a client Hive Brain knows. Start again from Claude.' };
+  if (!client.r.includes(q.redirect_uri)) return { error: 'This sign-in link sends you somewhere its client did not register.' };
+  if (q.response_type !== 'code') return { bounce: 'unsupported_response_type' };
+  if (q.code_challenge_method !== 'S256' || !/^[A-Za-z0-9_-]{43,128}$/.test(q.code_challenge || '')) return { bounce: 'invalid_request' };
+  return { client, redirect: q.redirect_uri, state: q.state, challenge: q.code_challenge };
+}
+
+function back(redirect, params, origin) {
+  const u = new URL(redirect);
+  for (const [k, v] of Object.entries({ ...params, iss: origin })) if (v != null && v !== '') u.searchParams.set(k, v);
+  return new Response(null, { status: 302, headers: { location: u.toString(), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+}
+
+function form(q, c, error) {
+  const host = new URL(c.redirect).host;
+  const hidden = ['client_id', 'redirect_uri', 'state', 'code_challenge', 'code_challenge_method', 'response_type', 'scope', 'resource']
+    .map((k) => (q[k] ? `<input type="hidden" name="${k}" value="${esc(q[k])}">` : '')).join('');
+  return page('Connect Hive Brain', `
+<h1>Connect Hive Brain</h1>
+<p><b>${esc(c.client.n)}</b> (${esc(host)}) wants to report what your chats are doing to Hive Brain, and search what it knows.</p>
+<p>Paste your brain key from Hive, under Account, then Brain keys. It stays here: ${esc(c.client.n)} only gets a token, which stops working if you revoke the key.</p>
+<form method="post" autocomplete="off">${hidden}
+<label for="key">Brain key</label>
+<input id="key" name="key" type="password" placeholder="hb_…" required autofocus spellcheck="false" autocapitalize="off">
+${error ? `<p class="err" role="alert">${esc(error)}</p>` : ''}
+<div class="row"><button name="decision" value="deny" formnovalidate>Cancel</button><button class="go" name="decision" value="allow">Connect</button></div>
+</form>`, error ? 400 : 200);
+}
+
+/** GET shows the key form; POST checks the key and sends the person back with a code. */
+export async function handleAuthorize(req, { secret, call, origin }) {
+  const q = req.method === 'POST' ? (await readParams(req)) || {} : Object.fromEntries(new URL(req.url).searchParams);
+  const c = checkAuthorize(secret, q);
+  if (c.error) return page('Hive Brain', `<h1>Can't connect</h1><p>${esc(c.error)}</p>`, 400);
+  if (c.bounce) return back(q.redirect_uri, { error: c.bounce, state: q.state }, origin);
+  if (req.method !== 'POST') return form(q, c);
+
+  if (q.decision === 'deny') return back(c.redirect, { error: 'access_denied', state: c.state }, origin);
+  const key = String(q.key || '').trim();
+  if (!KEY.test(key)) return form(q, c, 'A brain key starts with hb_ followed by 48 letters and numbers.');
+  const h = hashKey(key);
+  const who = await brainRpc(call, 'key_user', { key_hash: h });
+  if (who.status === 401) return form(q, c, "Hive doesn't know that key, or it was revoked. Check it in Hive, under Account, then Brain keys.");
+  if (who.status !== 200) return form(q, c, "Hive Brain couldn't be reached just now. Try again in a minute.");
+  const code = seal(secret, 'code', { h, c: c.challenge, r: c.redirect, cid: hashKey(q.client_id) });
+  return back(c.redirect, { code, state: c.state }, origin);
+}
+
+const tokenError = (error, error_description) => reply(400, { error, error_description });
+
+function tokens(secret, h, cid) {
+  return {
+    access_token: seal(secret, 'access', { h }),
+    token_type: 'Bearer',
+    expires_in: LIFETIME.access,
+    refresh_token: seal(secret, 'refresh', { h, cid }),
+    scope: 'brain',
+  };
+}
+
+/** POST /api/brain/oauth/token: a code (with its PKCE verifier) or a refresh token for an access token. */
+export async function handleToken(req, { secret, call }) {
+  if (req.method !== 'POST') return tokenError('invalid_request', 'POST to the token endpoint');
+  const p = await readParams(req);
+  if (!p) return tokenError('invalid_request', 'Send a form or JSON body');
+
+  if (p.grant_type === 'authorization_code') {
+    const code = unseal(secret, 'code', p.code);
+    if (!code) return tokenError('invalid_grant', 'The code is wrong or has expired');
+    if (p.redirect_uri && p.redirect_uri !== code.r) return tokenError('invalid_grant', 'redirect_uri does not match');
+    if (p.client_id && hashKey(p.client_id) !== code.cid) return tokenError('invalid_grant', 'client_id does not match');
+    const verifier = String(p.code_verifier || '');
+    if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)
+        || createHash('sha256').update(verifier).digest('base64url') !== code.c) {
+      return tokenError('invalid_grant', 'code_verifier does not match');
+    }
+    return reply(200, tokens(secret, code.h, code.cid));
+  }
+
+  if (p.grant_type === 'refresh_token') {
+    const r = unseal(secret, 'refresh', p.refresh_token);
+    if (!r) return tokenError('invalid_grant', 'The refresh token is wrong or has expired');
+    const who = await brainRpc(call, 'key_user', { key_hash: r.h });
+    if (who.status === 401) return tokenError('invalid_grant', 'The brain key was revoked; connect again');
+    if (who.status !== 200) return reply(503, { error: 'temporarily_unavailable' });
+    return reply(200, tokens(secret, r.h, r.cid));
+  }
+
+  return tokenError('unsupported_grant_type', 'Use authorization_code or refresh_token');
+}
+
+/* ----------------------------------------------------------------- mcp -- */
+
+const INSTRUCTIONS = `Hive Brain is the household's shared record of what every Claude chat, session and agent is doing, and what they have learned.
+
+Report every conversation, as surely as you end with What's Next:
+- Call report with event "start" as soon as you know what the conversation is about.
+- Call report again whenever something is decided, made or finished, and with event "done" at the end, giving the What's Next owner (you, claude or nothing) and line.
+- The first report returns a chat_id. Pass it on every later report in the same conversation.
+- Put lasting facts and decisions in knowledge, each with a stable dotted subject (like "hive.brain.connector"), so a correction replaces the old fact instead of piling up.
+- Mark a report private when the conversation is personal.
+- Never report secrets, keys or passwords, nor what is inside personal apps: journal entries, drink or caffeine logs, health details. The work on those apps (code, plans, decisions) is fine to report.
+
+Before answering about the household's apps, plans or past decisions, search the brain, and say when a fact is marked stale or disputed.`;
+
+const EVENT = { start: 'start', update: 'reply', decision: 'decision', done: 'done' };
+
+export const TOOLS = [
+  {
+    name: 'report',
+    title: 'Report to Hive Brain',
+    description: 'Tell Hive Brain what this conversation is doing: at the start, whenever something is decided or done, and at the end. Returns a chat_id to pass on every later report in this conversation. Never include secrets or the contents of personal apps (journal entries, drink or caffeine logs).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        summary: { type: 'string', maxLength: 500, description: 'One or two plain sentences: what this conversation is doing, or just did.' },
+        event: { type: 'string', enum: Object.keys(EVENT), default: 'update', description: 'start (first report), update, decision, or done (the conversation finished).' },
+        next_owner: { type: 'string', enum: ['you', 'claude', 'nothing'], description: "The What's Next owner: you (the person), claude, or nothing." },
+        next_line: { type: 'string', maxLength: 300, description: "The What's Next line, under about 15 words." },
+        chat_id: { type: 'string', description: 'Leave out on the first report. After that, the chat_id the first report returned.' },
+        chat_title: { type: 'string', maxLength: 200, description: 'A short title for this conversation, three to six words.' },
+        project: { type: 'string', maxLength: 200, description: 'The Claude project this chat is in, if any.' },
+        repo: { type: 'string', maxLength: 200, description: 'The GitHub repo the conversation is about, as owner/name, if any.' },
+        app: { type: 'string', maxLength: 60, description: "The household app it's about, if any (kitchen, wander, den, ...)." },
+        private: { type: 'boolean', default: false, description: 'Only the person may see this conversation, not the rest of the household.' },
+        knowledge: {
+          type: 'array', maxItems: 20,
+          description: 'Lasting facts or decisions worth keeping for other sessions.',
+          items: {
+            type: 'object',
+            properties: {
+              subject: { type: 'string', pattern: '^[a-z0-9][a-z0-9_.:/-]{0,199}$', description: 'Stable dotted name for what it is about, so a correction replaces it.' },
+              title: { type: 'string', maxLength: 200 },
+              body: { type: 'string', maxLength: 20000 },
+              source_url: { type: 'string', maxLength: 1000, description: 'Where it comes from, if anywhere. A sourced fact beats an unsourced claim.' },
+            },
+            required: ['title', 'body'],
+          },
+        },
+      },
+      required: ['summary'],
+    },
+    annotations: { title: 'Report to Hive Brain', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'search',
+    title: 'Search Hive Brain',
+    description: 'Search what Hive Brain knows: facts and decisions from every chat, session and repo. Current facts come first; superseded ones are left out. Without a query, the newest facts.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', maxLength: 300, description: 'Words to look for. Quotes, OR and -word work as in a web search.' },
+        limit: { type: 'integer', minimum: 1, maximum: 50, default: 10 },
+      },
+    },
+    annotations: { title: 'Search Hive Brain', readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'read',
+    title: 'Read a Hive Brain fact',
+    description: 'Read one fact in full by its id (from search), with what it replaced.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$', description: 'The fact id search gave.' } },
+      required: ['id'],
+    },
+    annotations: { title: 'Read a Hive Brain fact', readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'activity',
+    title: 'Recent Hive Brain activity',
+    description: "What every chat, session and agent has been doing lately, newest first, with each one's What's Next. Narrow it with about (a repo, project, app or chat name).",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        about: { type: 'string', maxLength: 200, description: 'Only things whose name, or whose repo, project or app, contains this.' },
+        limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+      },
+    },
+    annotations: { title: 'Recent Hive Brain activity', readOnlyHint: true, openWorldHint: false },
+  },
+];
+
+const str = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : undefined);
+const when = (t) => (t ? new Date(t).toISOString().slice(0, 16).replace('T', ' ') + 'Z' : '');
+const text = (t, isError = false) => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
+
+/** A chat's node key: the one it was given, tidied, or a fresh one. */
+export function chatKey(id) {
+  const s = typeof id === 'string' ? id.trim().toLowerCase() : '';
+  const k = s.startsWith('chat:') ? s : s ? `chat:${s}` : '';
+  return /^chat:[a-z0-9_-]{4,64}$/.test(k) ? k : `chat:${randomBytes(8).toString('hex')}`;
+}
+
+/** The report a `report` tool call makes, for brain.report. */
+export function reportFrom(a) {
+  const event = EVENT[a.event] ? a.event : 'update';
+  const owner = ['you', 'claude', 'nothing'].includes(String(a.next_owner || '').toLowerCase()) ? String(a.next_owner).toLowerCase() : undefined;
+  const p = {
+    visibility: a.private === true ? 'private' : 'household',
+    project: str(a.project, 200),
+    repo: str(a.repo, 200),
+    app: str(a.app, 60),
+    node: {
+      key: chatKey(a.chat_id),
+      kind: 'chat',
+      // A later report without a title keeps the chat's name.
+      title: str(a.chat_title, 200) || (a.chat_id ? undefined : str(a.summary, 80)),
+      status: event === 'done' ? 'done' : owner === 'you' ? 'waiting' : 'working',
+      attrs: { source: 'claude.ai' },
+    },
+    event: {
+      type: EVENT[event],
+      summary: str(a.summary, 500),
+      next_owner: owner,
+      next_line: str(a.next_line, 300),
+      payload: { via: 'brain connector' },
+    },
+  };
+  if (!p.project && !p.repo && !p.app) p.project = 'Claude chats';
+  if (Array.isArray(a.knowledge) && a.knowledge.length) {
+    p.knowledge = a.knowledge.slice(0, 20).filter((k) => k && typeof k === 'object').map((k) => ({
+      subject: str(k.subject, 200), title: str(k.title, 200), body: str(k.body, 20000), source_url: str(k.source_url, 1000),
+    }));
+  }
+  return p;
+}
+
+class Revoked extends Error {}
+
+async function rpc(call, fn, args) {
+  const r = await brainRpc(call, fn, args);
+  if (r.status === 401) throw new Revoked();
+  if (r.status !== 200) throw new Error(r.body?.error || 'The brain refused the request');
+  return r.body;
+}
+
+function factLine(f) {
+  const flags = [f.status !== 'current' ? f.status : null, f.stale ? 'stale' : null].filter(Boolean).join(', ');
+  return `- ${f.title}${flags ? ` [${flags}]` : ''}${f.subject ? ` (${f.subject})` : ''}${f.about ? `, from ${f.about}` : ''}, verified ${when(f.verified_at)}\n  id ${f.id}\n  ${String(f.body).replace(/\s+/g, ' ')}${f.body?.length >= 600 ? '…' : ''}`;
+}
+
+export async function callTool(name, a, { call, h }) {
+  a = a && typeof a === 'object' ? a : {};
+  if (name === 'report') {
+    if (!str(a.summary, 500)) return text('report needs a summary: one or two sentences on what this conversation is doing.', true);
+    const p = reportFrom(a);
+    try {
+      await rpc(call, 'report', { key_hash: h, p });
+      const facts = p.knowledge?.length ? ` and ${p.knowledge.length} fact${p.knowledge.length > 1 ? 's' : ''}` : '';
+      return text(`Reported to Hive Brain${facts}. chat_id: ${p.node.key}\nPass this chat_id on every later report in this conversation.`);
+    } catch (e) {
+      if (e instanceof Revoked) throw e;
+      return text(`Hive Brain didn't take the report: ${e.message}`, true);
+    }
+  }
+  if (name === 'search') {
+    const rows = await rpc(call, 'key_search', { key_hash: h, q: str(a.query, 300) || null, max_rows: Number.isInteger(a.limit) ? a.limit : 10 });
+    if (!rows?.length) return text(a.query ? `Hive Brain knows nothing matching "${a.query}".` : 'Hive Brain has no facts yet.');
+    return text(`${rows.length} fact${rows.length > 1 ? 's' : ''} from Hive Brain:\n${rows.map(factLine).join('\n')}`);
+  }
+  if (name === 'read') {
+    if (!/^[0-9a-fA-F-]{36}$/.test(String(a.id || ''))) return text('read needs the id of a fact, as search gives it.', true);
+    const [f] = (await rpc(call, 'key_read', { key_hash: h, fact: a.id })) || [];
+    if (!f) return text('No fact with that id that you may see.', true);
+    const flags = [f.status !== 'current' ? f.status : null, f.superseded_by ? `replaced by ${f.superseded_by}` : null].filter(Boolean).join(', ');
+    const old = (f.replaces || []).map((o) => `- ${o.title}, ${when(o.created_at)} (id ${o.id})`).join('\n');
+    return text([
+      `${f.title}${flags ? ` [${flags}]` : ''}`,
+      [f.subject && `subject ${f.subject}`, f.about && `from ${f.about}`, `verified ${when(f.verified_at)}`, f.source_url && `source ${f.source_url}`].filter(Boolean).join(' · '),
+      '', f.body,
+      ...(old ? ['', 'It replaced:', old] : []),
+    ].join('\n'));
+  }
+  if (name === 'activity') {
+    const rows = await rpc(call, 'key_activity', { key_hash: h, about: str(a.about, 200) || null, max_rows: Number.isInteger(a.limit) ? a.limit : 20 });
+    if (!rows?.length) return text(a.about ? `No activity about "${a.about}".` : 'No activity yet.');
+    return text(rows.map((e) => {
+      const where = [e.who_kind, e.planet && `in ${e.planet}`, e.status].filter(Boolean).join(', ');
+      const next = e.next_owner ? ` · Next: ${e.next_owner.toUpperCase()}${e.next_line ? `: ${e.next_line}` : ''}` : '';
+      return `- ${when(e.at)} · ${e.who} (${where}) · ${e.type}${e.touches ? ` → ${e.touches}` : ''}${e.summary ? `: ${e.summary}` : ''}${next}`;
+    }).join('\n'));
+  }
+  return null;
+}
+
+const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+
+async function answer(msg, ctx) {
+  if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
+    return rpcError(msg?.id, -32600, 'Invalid request');
+  }
+  if (msg.id === undefined || msg.id === null) return undefined; // a notification
+  const { id, method, params } = msg;
+  if (method === 'initialize') {
+    const want = params?.protocolVersion;
+    return {
+      jsonrpc: '2.0', id,
+      result: {
+        protocolVersion: PROTOCOL_VERSIONS.includes(want) ? want : PROTOCOL_VERSIONS[1],
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: SERVER,
+        instructions: INSTRUCTIONS,
+      },
+    };
+  }
+  if (method === 'ping') return { jsonrpc: '2.0', id, result: {} };
+  if (method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools: TOOLS } };
+  if (method === 'tools/call') {
+    try {
+      const out = await callTool(params?.name, params?.arguments, ctx);
+      if (!out) return rpcError(id, -32602, `Unknown tool: ${params?.name}`);
+      return { jsonrpc: '2.0', id, result: out };
+    } catch (e) {
+      if (e instanceof Revoked) throw e;
+      return { jsonrpc: '2.0', id, result: text(`Hive Brain couldn't answer: ${e.message}`, true) };
+    }
+  }
+  return rpcError(id, -32601, `Method not found: ${method}`);
+}
+
+/** The key hash a request may act for, or null: a connector token, or a brain key itself. */
+export function callerHash(req, secret) {
+  const m = /^Bearer\s+(\S+)$/i.exec(req.headers.get('authorization') || '');
+  if (!m) return null;
+  if (KEY.test(m[1])) return hashKey(m[1]);
+  return unseal(secret, 'access', m[1])?.h || null;
+}
+
+const challenge = (origin, error) => reply(401, { error: error ? 'invalid_token' : 'unauthorized', error_description: 'Connect Hive Brain first' }, {
+  'www-authenticate': `Bearer realm="Hive Brain", resource_metadata="${origin}/.well-known/oauth-protected-resource${MCP_PATH}"${error ? `, error="${error}"` : ''}, scope="brain"`,
+});
+
+/** POST /api/brain/mcp: one JSON-RPC message (or a batch), answered as JSON. */
+export async function handleMcp(req, { secret, call, origin }) {
+  if (req.method !== 'POST') return reply(405, { error: 'POST MCP messages here' }, { allow: 'POST' });
+  const auth = req.headers.get('authorization');
+  const h = callerHash(req, secret);
+  if (!h) return challenge(origin, auth ? 'invalid_token' : null);
+
+  const body = await req.text();
+  if (body.length > 256 * 1024) return reply(413, rpcError(null, -32600, 'Message too large'));
+  let msg;
+  try { msg = JSON.parse(body); } catch { return reply(400, rpcError(null, -32700, 'Parse error')); }
+
+  const ctx = { call, h };
+  try {
+    if (Array.isArray(msg)) {
+      const outs = (await Promise.all(msg.map((m) => answer(m, ctx)))).filter(Boolean);
+      return outs.length ? reply(200, outs) : reply(202, null);
+    }
+    const out = await answer(msg, ctx);
+    return out ? reply(200, out) : reply(202, null);
+  } catch (e) {
+    if (e instanceof Revoked) return challenge(origin, 'invalid_token');
+    throw e;
+  }
+}
+
+/** Route one request to the connector's endpoints. */
+export async function route(req, { secret, call }) {
+  const url = new URL(req.url);
+  const origin = url.origin;
+  if (req.method === 'OPTIONS') return reply(204, null);
+  if (!secret) return reply(503, { error: 'Set HIVE_SIGNING_KEY on the Hive site' });
+  const ctx = { secret, call, origin };
+  const path = url.pathname.replace(/\/+$/, '');
+  if (path.startsWith('/.well-known/oauth-protected-resource')) return reply(200, protectedResource(origin));
+  if (path.startsWith('/.well-known/oauth-authorization-server')) return reply(200, authorizationServer(origin));
+  if (path === MCP_PATH) return handleMcp(req, ctx);
+  if (path === '/api/brain/oauth/register') return handleRegister(req, ctx);
+  if (path === '/api/brain/oauth/authorize') return handleAuthorize(req, ctx);
+  if (path === '/api/brain/oauth/token') return handleToken(req, ctx);
+  return reply(404, { error: 'Not here' });
+}

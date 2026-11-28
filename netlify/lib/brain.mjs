@@ -13,7 +13,7 @@
 import { createHash } from 'node:crypto';
 
 export const MAX_BODY_BYTES = 64 * 1024;
-const KEY = /^hb_[0-9a-f]{48}$/;
+export const KEY = /^hb_[0-9a-f]{48}$/;
 
 /** The key from `Authorization: Bearer hb_…`, or null. */
 export function brainKey(req) {
@@ -38,15 +38,25 @@ export async function handleReport(req, call) {
   try { p = JSON.parse(text); } catch { return { status: 400, body: { error: 'Body is not JSON' } }; }
   if (!p || typeof p !== 'object' || Array.isArray(p)) return { status: 400, body: { error: 'Body must be a JSON object' } };
 
+  return brainRpc(call, 'report', { key_hash: hashKey(key), p });
+}
+
+/**
+ * Call one of the brain's functions for a key, given only the key's SHA-256:
+ * report, or the connector's key_search, key_read and key_activity
+ * (supabase/migrations/20261128030000_brain_connector.sql). Returns
+ * { status, body } with the database's answer mapped to HTTP.
+ */
+export async function brainRpc(call, fn, args) {
   let res;
   try {
-    res = await call('/rest/v1/rpc/report', {
+    res = await call(`/rest/v1/rpc/${fn}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'content-profile': 'brain', 'accept-profile': 'brain' },
-      body: JSON.stringify({ key_hash: hashKey(key), p }),
+      body: JSON.stringify(args),
     });
   } catch (e) {
-    console.error('[brain] report failed:', e.message);
+    console.error(`[brain] ${fn} failed:`, e.message);
     return { status: 502, body: { error: 'The brain could not be reached' } };
   }
   const out = await res.json().catch(() => null);
@@ -54,6 +64,13 @@ export async function handleReport(req, call) {
   // PostgREST passes the SQLSTATE through as `code`.
   if (out?.code === '42501') return { status: 401, body: { error: 'Unknown or revoked brain key' } };
   if (out?.code === '22023') return { status: 400, body: { error: out.message } };
-  console.error('[brain] report answered', res.status, out?.message);
-  return { status: 502, body: { error: 'The brain refused the report' } };
+  console.error(`[brain] ${fn} answered`, res.status, out?.message);
+  return { status: 502, body: { error: 'The brain refused the request' } };
+}
+
+/** The service-role caller every brain function uses: `call(path, init)` → Response. */
+export function brainCaller(a) {
+  return (path, init) => fetch(`${a.url}${path}`, {
+    ...init, headers: { ...a.headers, ...init.headers }, signal: AbortSignal.timeout(8000),
+  });
 }
