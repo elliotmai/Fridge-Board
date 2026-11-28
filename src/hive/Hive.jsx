@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Board } from '@/components/board/Board';
 import { OPEN_ACCOUNT } from '@/components/board/bits';
 import { EGG_COUNT_PATH, OPEN_EGG_COUNT } from '@/lib/eggs';
@@ -57,6 +57,9 @@ function firstSettings() {
 const idleOf = (s) => s.idle ?? (s.idleToBoard ? 'board' : 'off');
 
 // Apps that can't be framed open in a tab, never here.
+// The Brain app loads only when it's opened: most screens never open it.
+const Brain = lazy(() => import('./Brain').then((m) => ({ default: m.Brain })));
+
 const isView = (h) => !!CATALOG[h] && CATALOG[h].frame !== false;
 const viewFromHash = () => viewIn(window.location, isView);
 
@@ -322,7 +325,13 @@ export function Hive() {
         </div>
       )}
 
-      {recent.map((id) => <AppFrame key={id} id={id} visible={view === id} onHome={goHome} path={paths[id]} />)}
+      {view === 'brain' && (
+        <div className="hive-view brain-view" data-app-view="brain">
+          <Suspense fallback={null}><Brain onHome={goHome} signedIn={!!user} /></Suspense>
+        </div>
+      )}
+
+      {recent.filter((id) => !CATALOG[id]?.native).map((id) => <AppFrame key={id} id={id} visible={view === id} onHome={goHome} path={paths[id]} />)}
 
       {/* Kept laid out behind an open app (hidden, not removed), so it's ready the moment the app fades out. */}
       <div className={`hive-view home-view ${view ? 'behind' : ''}`} aria-hidden={view ? 'true' : undefined} inert={view ? '' : undefined} style={{ '--wall': wall.css }}>

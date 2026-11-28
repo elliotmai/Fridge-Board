@@ -6,6 +6,11 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.11.28.2',
+    date: 'November 2026',
+    items: ['A new Brain app in Hive shows every Claude session and agent working for your household as a solar system. Each project is a planet and its sessions are moons, with a line lighting up when one tells another something. It also lists what’s waiting on you, tokens used over the last two weeks, and what the brain has learned. You can search the facts or flag one as wrong.'],
+  },
+  {
     version: '2026.11.28.1',
     date: 'November 2026',
     items: ['When the household screen recognises you, it says so at the top: “Good morning, Eli”, with your initial, while it shows your things. If the camera can’t start, it now says why and which setting to check.'],
