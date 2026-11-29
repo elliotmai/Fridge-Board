@@ -220,7 +220,9 @@ test('needs you: only my work, everything whose latest What\'s Next is YOU, unti
   const { needsYou: nv, waitingCount } = await import('./brainModel.js');
   const ns = [
     { id: 'r', kind: 'repo', key: 'repo:a/b', title: 'a/b' },
-    { id: 'm1', kind: 'chat', parent_id: 'r', owner_id: 'me', status: 'done', last_seen_at: '2026-11-29T10:00:00Z' },
+    { id: 'm1', kind: 'chat', parent_id: 'r', owner_id: 'me', status: 'waiting', last_seen_at: '2026-11-29T10:00:00Z' },
+    { id: 'm5', kind: 'chat', parent_id: 'r', owner_id: 'me', status: 'done', last_seen_at: '2026-11-29T10:00:00Z' },
+    { id: 'm6', kind: 'session', parent_id: 'r', owner_id: 'me', status: 'idle', last_seen_at: '2026-11-01T10:00:00Z' },
     { id: 'm2', kind: 'session', parent_id: 'r', owner_id: 'me', status: 'waiting', last_seen_at: '2026-11-29T11:00:00Z', attrs: { cleared_at: '2026-11-29T12:00:00Z' } },
     { id: 'm3', kind: 'session', parent_id: 'r', owner_id: 'mate', status: 'waiting', last_seen_at: '2026-11-29T11:00:00Z' },
     { id: 'm4', kind: 'session', parent_id: 'r', owner_id: 'me', status: 'idle', last_seen_at: '2026-11-29T11:00:00Z' },
@@ -231,9 +233,11 @@ test('needs you: only my work, everything whose latest What\'s Next is YOU, unti
     { id: 3, node_id: 'm3', at: '2026-11-29T11:00:00Z', next_owner: 'you', next_line: 'Theirs' },
     { id: 4, node_id: 'm4', at: '2026-11-29T09:00:00Z', next_owner: 'you', next_line: 'Superseded' },
     { id: 5, node_id: 'm4', at: '2026-11-29T11:00:00Z', next_owner: 'claude', next_line: 'Mine now' },
+    { id: 6, node_id: 'm5', at: '2026-11-29T10:00:00Z', next_owner: 'you', next_line: 'Ended chat' },
+    { id: 7, node_id: 'm6', at: '2026-11-01T10:00:00Z', next_owner: 'you', next_line: 'Long quiet' },
   ];
-  const list = nv(ns, ev, 'me');
-  assert.deepEqual(list.map((x) => x.node.id), ['m1'], 'a done chat still counts; cleared, a housemate\'s and a superseded ask do not');
+  const list = nv(ns, ev, 'me', Date.parse('2026-11-29T13:00:00Z'));
+  assert.deepEqual(list.map((x) => x.node.id), ['m1'], 'only live work; ended, quiet, cleared, a housemate\'s and a superseded ask do not count');
   assert.equal(list[0].line, 'Try the timeline');
   assert.equal(list[0].planet.id, 'r');
   assert.equal(waitingCount(ns, ev, [{ to_user: 'me', read_at: null }, { to_user: 'me', read_at: 'x' }, { to_user: 'mate' }], 'me'), 2);
@@ -257,4 +261,31 @@ test('raw markup titles become readable, and links go to the work', async () => 
   assert.equal(linkFor(ns[0]), 'https://github.com/elliotmai/muster');
   assert.equal(linkFor(ns[4], ns), 'https://github.com/elliotmai/muster/commit/abc123');
   assert.equal(linkFor(ns[5]), null, 'only claude.ai and GitHub links');
+});
+
+test('constellations join planets that share work, strongest first', async () => {
+  const { constellations, telemetry, transmissions, replayAt } = await import('./brainModel.js');
+  const systems = [{ id: 'me', planets: [
+    { node: { id: 'r1' }, moons: [{ node: { id: 's1', title: 'Brain' }, subs: [{ id: 'a1' }] }, { node: { id: 's2', title: 'Kitchen' }, subs: [] }] },
+    { node: { id: 'r2' }, moons: [] },
+    { node: { id: 'r3' }, moons: [], apps: [{ id: 'app' }] },
+  ] }];
+  const nodes = [{ id: 'r1', kind: 'repo' }, { id: 'r2', kind: 'repo' }, { id: 'r3', kind: 'repo' }, { id: 'app', kind: 'app' }, { id: 's1', kind: 'session' }, { id: 's2', kind: 'session' }, { id: 'a1', kind: 'subagent' }];
+  const edges = [
+    { src: 's1', dst: 'r2', rel: 'works_on' }, { src: 'a1', dst: 'r2', rel: 'works_on' },
+    { src: 's2', dst: 'r2', rel: 'works_on' }, { src: 's2', dst: 'app', rel: 'works_on' },
+  ];
+  const links = constellations(systems, nodes, edges);
+  assert.deepEqual(links.map((l) => [l.a, l.b, l.w]), [['r1', 'r2', 2], ['r1', 'r3', 1]], 'a session and its subagent count once; an app counts as its repo');
+  assert.deepEqual(links[0].via, ['Brain', 'Kitchen']);
+
+  const now = Date.parse('2026-11-29T12:00:00Z');
+  const ev = [{ id: 1, node_id: 's1', at: '2026-11-29T11:30:00Z', tokens: 10 }, { id: 2, node_id: 's2', at: '2026-11-28T13:00:00Z' }, { id: 3, node_id: 'gone', at: '2026-11-29T11:59:00Z' }];
+  const tm = telemetry([{ id: 's1', kind: 'session', status: 'working' }], ev, now);
+  assert.equal(tm.working, 1); assert.equal(tm.hour, 2); assert.equal(tm.day, 3); assert.equal(tm.trace.length, 24); assert.equal(tm.trace[23], 2);
+  assert.deepEqual(transmissions(ev, nodes).map((e) => e.id), [1, 2], 'newest first, only known work');
+
+  const r = replayAt([{ id: 9, node_id: 's1', at: new Date(now + 60_000).toISOString() }], [{ id: 's1', parent_id: 'r1' }, { id: 'r1' }], { from: now, elapsedMs: 1000, speed: 120 });
+  assert.equal(r.vnow, now + 120_000);
+  assert.equal(r.lit.length, 1); assert.equal(r.lit[0].age, 500, 'age in real milliseconds');
 });

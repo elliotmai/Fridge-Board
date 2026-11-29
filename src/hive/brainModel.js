@@ -91,13 +91,17 @@ export function firings(events, nodes, now, windowMs = 4000) {
   return out;
 }
 
+/* Work that has ended (finished, failed) or gone quiet this long no longer asks anything of anyone. */
+const ENDED = new Set(['done', 'failed']);
+export const STALE_MS = 7 * DAY;
+
 /**
  * Everything outstanding for one person: each piece of their work (a
- * session, chat or thread) whose latest What's Next names YOU, unless they
- * cleared it after that line (attrs.cleared_at). Without `me`, anyone's.
- * Newest first, with the planet it belongs to.
+ * session, chat or thread) that is still going and whose latest What's
+ * Next names YOU, unless they cleared it after that line (attrs.cleared_at).
+ * Without `me`, anyone's. Newest first, with the planet it belongs to.
  */
-export function needsYou(nodes, events, me = null) {
+export function needsYou(nodes, events, me = null, now = Date.now()) {
   const last = new Map();
   for (const e of events) {
     if (!e.next_owner) continue;
@@ -106,7 +110,8 @@ export function needsYou(nodes, events, me = null) {
   }
   const planets = new Map(system(nodes).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
   return nodes
-    .filter((n) => MOON.has(n.kind) && (!me || n.owner_id === me))
+    .filter((n) => MOON.has(n.kind) && (!me || n.owner_id === me) && !ENDED.has(n.status) &&
+      !(n.last_seen_at && now - Date.parse(n.last_seen_at) > STALE_MS))
     .flatMap((n) => {
       const e = last.get(n.id);
       const yours = e ? e.next_owner === 'you' : n.status === 'waiting';
@@ -506,3 +511,90 @@ export const SUNS = [
   { core: '#fbfff6', mid: '#d9ffc9', edge: '#5fcf8a', glow: '120, 220, 160' },
 ];
 
+
+/* ---------------------------------------------------------- connections -- */
+
+/**
+ * Constellations: which planets in one system share work. A session, chat,
+ * thread or subagent that worked on two planets (its home planet and any
+ * other it touched, by its works_on links) joins them; a repo that is part
+ * of a project joins those too. Returns [{ sys, a, b, w, via }] with `a`/`b`
+ * planet ids, `w` how many pieces of work join them and `via` up to three
+ * of their titles. Strongest first.
+ */
+export function constellations(systems, nodes, edges) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const touches = new Map(); // work id -> Set of node ids it works on / is part of
+  const add = (from, to) => { if (!touches.has(from)) touches.set(from, new Set()); touches.get(from).add(to); };
+  for (const e of edges) if (e.rel === 'works_on' || e.rel === 'part_of') add(e.src, e.dst);
+  const out = new Map();
+  for (const g of systems) {
+    const planetIds = new Set(g.planets.map((p) => p.node.id));
+    const shipsIn = new Map(); // an app folded into its repo counts as that repo
+    for (const p of g.planets) for (const a of p.apps ?? []) shipsIn.set(a.id, p.node.id);
+    const asPlanet = (id) => (planetIds.has(id) ? id : shipsIn.get(id) ?? null);
+    const link = (x, y, title) => {
+      if (!x || !y || x === y) return;
+      const [a, b] = x < y ? [x, y] : [y, x];
+      const k = `${g.id}|${a}|${b}`;
+      const l = out.get(k) ?? { sys: g.id, a, b, w: 0, via: [] };
+      l.w++;
+      if (title && l.via.length < 3 && !l.via.includes(title)) l.via.push(title);
+      out.set(k, l);
+    };
+    for (const p of g.planets) {
+      for (const m of p.moons) {
+        const works = [m.node, ...m.subs];
+        const hit = new Set();
+        for (const w of works) for (const t of touches.get(w.id) ?? []) { const pl = asPlanet(t); if (pl && pl !== p.node.id) hit.add(pl); }
+        for (const pl of hit) link(p.node.id, pl, m.node.title);
+      }
+      for (const t of touches.get(p.node.id) ?? []) if (byId.get(t) && PLANET.has(byId.get(t).kind)) link(p.node.id, asPlanet(t), null);
+    }
+  }
+  return [...out.values()].sort((x, y) => y.w - x.w);
+}
+
+const HOUR = 3_600_000;
+
+/**
+ * Mission telemetry: what's running, what waits, how busy the last hour
+ * and day were. `trace` is 24 hourly event counts, oldest first.
+ */
+export function telemetry(nodes, events, now = Date.now()) {
+  const trace = new Array(24).fill(0);
+  let hour = 0; let tokens = 0;
+  const start = now - 24 * HOUR;
+  const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
+  for (const e of events) {
+    const t = Date.parse(e.at);
+    if (!(t <= now)) continue;
+    if (t >= start) trace[Math.min(23, Math.floor((t - start) / HOUR))]++;
+    if (t >= now - HOUR) hour++;
+    if (t >= dayStart.getTime()) tokens += Number(e.tokens) || 0;
+  }
+  const working = nodes.filter((n) => (MOON.has(n.kind) || n.kind === 'subagent') && n.status === 'working').length;
+  const last = events.reduce((m, e) => (e.at > m ? e.at : m), '');
+  return { working, hour, day: trace.reduce((a, b) => a + b, 0), tokens, trace, last: last || null };
+}
+
+/** Recent events with the work they came from, newest first: the transmission log. */
+export function transmissions(events, nodes, limit = 40) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  return [...events]
+    .filter((e) => byId.has(e.node_id))
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+    .slice(0, limit)
+    .map((e) => ({ ...e, node: byId.get(e.node_id) }));
+}
+
+/**
+ * A replay of the last `spanMs` at `speed`x: the virtual time a real
+ * elapsed time maps to, and the firings lit at that moment (each lit for
+ * `litMs` of real time). Pure, so the view can drive it from its clock.
+ */
+export function replayAt(events, nodes, { from, elapsedMs, speed, litMs = 2500 }) {
+  const vnow = from + elapsedMs * speed;
+  const lit = firings(events, nodes, vnow, litMs * speed).map((f) => ({ ...f, age: f.age / speed }));
+  return { vnow, lit };
+}

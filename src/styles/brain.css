@@ -153,7 +153,7 @@
 
 @media (max-width: 760px) {
   .brain .solar { grid-template-columns: 1fr; height: auto; }
-  .brain .solar-sky { aspect-ratio: 3 / 5; height: auto; min-height: 0; max-height: 82vh; }
+  .brain .solar-sky { width: 100%; height: min(166vw, 80vh); min-height: 0; }
   .brain .brain-tabs { margin-left: 0; width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .brain .brain-tabs button { padding: 0 var(--s1); font-size: var(--t-xs); }
   .brain .usage-planets li { grid-template-columns: 6.5rem minmax(0, 1fr); }
@@ -220,3 +220,59 @@
 .brain .msg-actions { display: flex; gap: var(--s2); margin-top: var(--s2); }
 .brain .msg .compose { margin: var(--s2) 0 0; }
 .brain .msg-err { color: var(--late); font-size: var(--t-sm); margin: 0 0 var(--s2); }
+
+/* ---------- how things connect ---------- */
+/* Constellations: dotted lines between planets that share work; the open or hovered planet's turn solid and say why. */
+.brain .link line { stroke: rgba(170, 190, 255, .28); stroke-linecap: round; pointer-events: none; }
+.brain .link.is-on line { stroke: #9fc2ff; stroke-opacity: .85; }
+.brain .link-pulse { fill: #dbe8ff; pointer-events: none; }
+.brain .link-label { fill: #cfdcff; text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: rgba(3, 5, 15, .8); stroke-width: 3px; vector-effect: non-scaling-stroke; }
+/* Comets: a message between two people's Claudes, flying sun to sun. */
+.brain .comet path { fill: none; stroke: rgba(139, 233, 255, .16); pointer-events: none; }
+.brain .comet.is-unread path { stroke: rgba(139, 233, 255, .32); }
+.brain .comet-head { fill: #c8f6ff; filter: drop-shadow(0 0 3px rgba(139, 233, 255, .95)); pointer-events: none; }
+.brain .comet-tail { fill: #8be9ff; pointer-events: none; }
+.brain .comet.is-new .comet-head { fill: #fff; }
+
+/* ---------- telemetry ---------- */
+.brain .telemetry {
+  position: absolute; left: var(--s3); bottom: calc(var(--s2) + 22px); z-index: 1; pointer-events: none;
+  padding: 8px 12px; border-radius: var(--r-sm); background: rgba(8, 12, 32, .72); border: 1px solid rgba(160, 175, 255, .16);
+  color: #c9d0ff; font-size: var(--t-xs); max-width: min(22rem, calc(100% - 2 * var(--s3)));
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.brain .telemetry p { margin: 0; }
+.brain .telemetry b { color: #fff; font-family: var(--font-num); font-weight: 600; }
+.brain .tm-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.brain .tm-dot { width: 7px; height: 7px; border-radius: 50%; background: #8a90b8; }
+.brain .tm-dot.is-on { background: #6fe3a1; box-shadow: 0 0 6px #6fe3a1; }
+.brain .tm-trace { display: block; margin: 6px 0 4px; }
+.brain .tm-trace rect { fill: rgba(160, 175, 255, .22); }
+.brain .tm-trace rect.on { fill: #ffd27a; }
+.brain .tm-cursor { stroke: #fff; stroke-width: 1.2; }
+.brain .tm-sub { color: rgba(201, 208, 255, .7); }
+.brain .telemetry.is-replay { border-color: rgba(255, 210, 122, .5); }
+
+/* ---------- transmission log ---------- */
+.brain .tx-log { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--line); }
+.brain .tx { position: relative; padding: 0 0 0 var(--s3); font-size: var(--t-sm); }
+.brain .tx::before { content: ""; position: absolute; left: -5px; top: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.brain .tx-reply::before, .brain .tx-done::before { background: #c98a00; }
+.brain .tx-start::before, .brain .tx-subagent_start::before { background: #2c9a5b; }
+.brain .tx-prompt::before { background: #3d7fc9; }
+.brain .tx-learned::before, .brain .tx-decision::before { background: #8a5cc9; }
+.brain .tx-log .row { all: unset; box-sizing: border-box; display: flex; gap: var(--s2); width: 100%; cursor: pointer; padding: 6px 0; align-items: flex-start; }
+.brain .tx-log .row:hover .grow { color: var(--ahead); }
+.brain .tx-log .row:focus-visible { outline: 2px solid var(--ahead); outline-offset: 2px; border-radius: var(--r-xs); }
+.brain .tx-when { flex: none; width: 2.6rem; color: var(--muted); font-size: var(--t-xs); padding-top: 2px; font-family: var(--font-num); }
+.brain .tx small { display: block; color: var(--muted); font-size: var(--t-xs); white-space: normal; }
+.brain .tx .grow { white-space: normal; }
+
+.brain .solar-hover { bottom: auto; top: 60px; }
+@media (max-width: 520px) {
+  .brain .solar-hint { display: none; }
+  .brain .telemetry { bottom: var(--s2); left: var(--s2); }
+  .brain .telemetry .tm-sub, .brain .telemetry .tm-trace { display: none; }
+  .brain .telemetry { right: var(--s2); padding: 6px 10px; font-size: var(--t-xs); }
+}
+@media (prefers-reduced-motion: reduce) { .brain .comet-head, .brain .link-pulse { display: none; } }
