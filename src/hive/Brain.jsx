@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '@/styles/brain.css';
-import { useBrain, useMessages, searchBrain, disputeFact } from './brainData';
-import { firings, needsYou, usage, knowledgeBy, label, ago, compact, zoomAt, centreOn, eventsFor, onlyActive, messageList, galaxy, placeSystems, homes, firingEnds, sk, stars, starsAt, SUNS, MOONS_OPEN, MOONS_SHUT } from './brainModel';
+import { useBrain, useMessages, searchBrain, disputeFact, clearWaiting } from './brainData';
+import { firings, needsYou, readableTitles, linkFor, usage, knowledgeBy, label, ago, compact, zoomAt, centreOn, eventsFor, onlyActive, messageList, galaxy, placeSystems, homes, firingEnds, sk, stars, starsAt, SUNS, MOONS_OPEN, MOONS_SHUT } from './brainModel';
 import { SpaceDefs, Stars, Sun, Shade, Planet, Moon, Satellite } from './Space';
 
 /**
@@ -18,11 +18,14 @@ const VIEWS = [
 
 export function Brain({ onHome, signedIn, me, myName }) {
   const [view, setView] = useState(() => { try { return localStorage.getItem('hive.brain.view') || 'solar'; } catch { return 'solar'; } });
-  const { data, error, loading, reload, fresh } = useBrain(signedIn);
+  const brain = useBrain(signedIn);
+  const { error, loading, reload, fresh, live } = brain;
+  // Titles a person can read, even for work reported before the reporter learned to name it.
+  const data = useMemo(() => (brain.data ? { ...brain.data, nodes: readableTitles(brain.data.nodes, brain.data.events) } : null), [brain.data]);
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
   const pick = (id) => { setView(id); try { localStorage.setItem('hive.brain.view', id); } catch { /* private mode */ } };
-  const waiting = useMemo(() => (data ? needsYou(data.nodes, data.events) : []), [data]);
+  const waiting = useMemo(() => (data ? needsYou(data.nodes, data.events, me) : []), [data, me]);
   const msgs = useMessages(signedIn);
   const letters = useMemo(() => messageList(msgs.messages, me, msgs.mates), [msgs.messages, me, msgs.mates]);
   const unread = letters.filter((m) => m.unread).length;
@@ -33,6 +36,7 @@ export function Brain({ onHome, signedIn, me, myName }) {
       <header className="brain-top">
         <button type="button" className="brain-home" onClick={onHome} aria-label="Home">‹ Hive</button>
         <h1>Brain</h1>
+        {signedIn && data && <span className={`brain-live ${live ? 'is-on' : ''}`} title={live ? 'Updating live' : 'Reconnecting; catching up every 30 seconds'}>{live ? 'Live' : 'Catching up'}</span>}
         <nav className="brain-tabs" role="tablist">
           {VIEWS.map((v) => (
             <button key={v.id} type="button" role="tab" aria-selected={view === v.id} onClick={() => pick(v.id)}>
@@ -46,7 +50,7 @@ export function Brain({ onHome, signedIn, me, myName }) {
         {signedIn && loading && <Empty title="Loading the brain…" />}
         {signedIn && error && <Empty title="The brain could not load">{String(error.message || error)} <button type="button" onClick={reload}>Try again</button></Empty>}
         {data && view === 'solar' && <Solar data={data} fresh={fresh} now={now} me={me} people={people} />}
-        {data && view === 'needs' && <NeedsYou items={waiting} now={now} msgs={msgs} letters={letters} />}
+        {data && view === 'needs' && <NeedsYou items={waiting} now={now} msgs={msgs} letters={letters} nodes={data.nodes} onCleared={brain.patchNode} />}
         {data && view === 'usage' && <Usage data={data} now={now} />}
         {data && view === 'brain' && <Knowledge rows={data.knowledge} onChanged={reload} />}
       </main>
@@ -64,8 +68,9 @@ const STATUS = { working: 'Working', waiting: 'Waiting on you', idle: 'Idle', do
 
 /* ---------- Solar system ---------- */
 
-const EVENT_NAME = { start: 'Started', prompt: 'Asked', reply: 'Replied', note: 'Note', learned: 'Learned', done: 'Finished', decision: 'Decided', update: 'Update', end: 'Ended' };
+const EVENT_NAME = { subagent_start: 'Subagent started', subagent_stop: 'Subagent finished', start: 'Started', prompt: 'Asked', reply: 'Replied', note: 'Note', learned: 'Learned', done: 'Finished', decision: 'Decided', update: 'Update', end: 'Ended' };
 const ZOOM_FOCUS = 3.2;
+const FIRE_MS = 6000; // how long a live firing stays lit
 
 /**
  * The household's solar systems, to explore: one per person, around their
@@ -127,7 +132,8 @@ function Solar({ data, fresh, now, me, people }) {
   const nearStars = useMemo(() => stars(W, H, Math.round((W * H) / 9000), 23), [W, H]);
   const minK = Math.min(0.6, fit.k * 0.5);
   // Start, and start again after a resize or a filter, with everyone in view.
-  const fitKey = `${systems.length}:${W}x${H}:${fit.k.toFixed(4)}`;
+  // Not on every live change: new work arriving mustn't yank the camera back.
+  const fitKey = `${systems.map((g) => g.id).join(',')}:${W}x${H}:${onlyMine}:${activeOnly}`;
   useEffect(() => { setView(fit); setFocus(null); }, [fitKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A focused planet keeps moving, so the camera follows it.
@@ -165,6 +171,28 @@ function Solar({ data, fresh, now, me, people }) {
     flyTo(centreOn(c.x + c.s / 2, c.y + c.s / 2, (Math.min(W, H) / c.s) * 0.98, W, H));
   };
   const reset = () => { setFocus(null); setPicked(null); flyTo(fit); };
+  // A moon or satellite: pick it (again to let go), opening its planet.
+  const pickBody = (id) => {
+    if (picked === id) { setPicked(null); return; }
+    const n = nodes.find((x) => x.id === id);
+    const moonId = n?.kind === 'subagent' ? n.parent_id : id;
+    setPicked(id);
+    const sys = home.get(moonId);
+    const pl = systems.find((x) => x.id === sys)?.planets.find((p) => p.moons.some((m) => m.node.id === moonId));
+    if (pl && focus !== sk(sys, pl.node.id)) {
+      setFocus(sk(sys, pl.node.id));
+      const at = placeSystems(systems, W, H, t, { focus: sk(sys, pl.node.id) }).pos.get(sk(sys, pl.node.id));
+      if (at) flyTo(centreOn(at.x, at.y, Math.max(view.k, ZOOM_FOCUS), W, H));
+    }
+  };
+  // A tap on empty sky steps back one level: the picked body, then the open planet.
+  const backOut = () => {
+    if (picked) { setPicked(null); return; }
+    if (!focus) return;
+    const sys = focus.slice(0, focus.indexOf('|'));
+    setFocus(null);
+    if (cells.length > 1) openSystem(sys); else flyTo(fit);
+  };
   const zoomBy = (f) => { setFocus(null); setView((v) => zoomAt(v, f, W / 2, H / 2, minK)); };
 
   // Drag to pan, wheel or pinch to zoom. A press that barely moves is a tap.
@@ -209,13 +237,8 @@ function Solar({ data, fresh, now, me, people }) {
           const id = rest.join(':');
           if (kind === 'p') openPlanet(id);
           else if (kind === 's') openSystem(id);
-          else {
-            setPicked(id);
-            const sys = home.get(id);
-            const pl = systems.find((x) => x.id === sys)?.planets.find((p) => p.moons.some((m) => m.node.id === id));
-            if (pl && focus !== sk(sys, pl.node.id)) openPlanet(sk(sys, pl.node.id));
-          }
-        } else if (picked) setPicked(null);
+          else pickBody(id);
+        } else backOut();
       }
     } else gesture.current = { view, moved: true, start: [...pointers.current.values()].map((p) => ({ ...p })) };
   };
@@ -238,19 +261,21 @@ function Solar({ data, fresh, now, me, people }) {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  // Live events light up for four seconds; on first load, the last minute's do.
+  // Live events light up for six seconds; on first load, the last minute's do.
   const live = useMemo(() => {
     const at = Date.now();
     const recent = fresh.length ? fresh.map((e) => ({ ...e, at: new Date(e.seenAt).toISOString() })) : data.events;
-    return firings(recent, nodes, at, fresh.length ? 4000 : 60_000);
+    return firings(recent, nodes, at, fresh.length ? FIRE_MS : 60_000);
   }, [fresh, data.events, nodes, t]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [fsys, fid] = focus ? [focus.slice(0, focus.indexOf('|')), focus.slice(focus.indexOf('|') + 1)] : [];
   const chosen = focus && systems.find((g) => g.id === fsys)?.planets.find((p) => p.node.id === fid);
   const pickedNode = picked && nodes.find((n) => n.id === picked);
   const k = view.k;
-  const fs = (px) => px / Math.max(1, k * 0.85); // labels stay readable as you zoom
-  const ls = (px) => px / (k < 1 ? k : Math.max(1, k * 0.85)); // names and planet labels stay readable zoomed right out, too
+  // Words keep one size on screen at every zoom; bodies scale, but never shrink below a dot you can see and tap.
+  const fs = (px) => px / k;
+  const ls = fs;
+  const atLeast = (r, px) => Math.max(r, px / k);
   const nameSize = ls(14);
   const many = systems.length > 1;
 
@@ -275,6 +300,22 @@ function Solar({ data, fresh, now, me, people }) {
     );
   }
 
+  // Planet names that would overlap on screen: the busiest planets keep theirs, the rest show on hover or zoom.
+  const planetNamed = new Set();
+  {
+    const boxes = [];
+    const all = systems.flatMap((g) => g.planets.map((p) => ({ g, p, at: pos.get(sk(g.id, p.node.id)) }))).filter((x) => x.at)
+      .sort((a, b) => b.p.active - a.p.active || b.p.moons.length - a.p.moons.length);
+    for (const { g, p, at } of all) {
+      const key = sk(g.id, p.node.id);
+      const text = short(label(p.node), at.r * k >= 14 ? 24 : 14);
+      const w = text.length * 10.5 * 0.58; const h = 14;
+      const x = at.x * k + view.x; const y = at.y * k + view.y + Math.max(at.r * k, 5) * 1.15 + 12;
+      const box = { l: x - w / 2, r: x + w / 2, t: y - h, b: y + 2 };
+      if (focus !== key && boxes.some((o) => box.l < o.r && box.r > o.l && box.t < o.b && box.b > o.t)) continue;
+      boxes.push(box); planetNamed.add(key);
+    }
+  }
   const sunIndex = (id) => Math.max(0, allSystems.findIndex((g) => g.id === id)) % SUNS.length;
 
   return (
@@ -299,7 +340,7 @@ function Solar({ data, fresh, now, me, people }) {
                   {[...new Set(g.planets.map((p) => { const a = pos.get(sk(g.id, p.node.id)); return Math.round(Math.hypot(a.x - sun.x, a.y - sun.y)); }))].map((r) => (
                     <circle key={r} cx={sun.x} cy={sun.y} r={r} className="orbit" />
                   ))}
-                  <Sun x={sun.x} y={sun.y} r={sun.r} i={si} reach={cell.s * 0.75} />
+                  <Sun x={sun.x} y={sun.y} r={atLeast(sun.r, 11)} i={si} reach={cell.s * 0.75} />
                   <circle cx={sun.x} cy={sun.y} r={Math.max(sun.r * 1.2, 16 / k)} className="hit" data-hit={`s:${g.id}`} tabIndex={0} role="button"
                     aria-label={`${g.name}'s system: ${g.planets.length} projects`}
                     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSystem(g.id); } }} />
@@ -309,12 +350,25 @@ function Solar({ data, fresh, now, me, people }) {
                     const at = pos.get(key);
                     const open = focus === key;
                     const shown = p.moons.slice(0, open ? MOONS_OPEN : MOONS_SHUT);
+                    // Moon names that would sit on top of one another: the newest keeps its name, the rest show on hover.
+                    const named = new Set();
+                    if (open) {
+                      const taken = [];
+                      for (const m of shown) {
+                        const mp = pos.get(sk(g.id, m.node.id));
+                        if (!mp || mp.r * k < 3) continue;
+                        const side = Math.cos(mp.a) >= 0 ? 1 : -1;
+                        if (taken.some((o) => o.side === side && Math.abs(o.y - mp.y) < fs(13))) continue;
+                        taken.push({ side, y: mp.y }); named.add(m.node.id);
+                      }
+                    }
                     const shade = `shade-${g.id}-${p.node.id}`.replace(/[^a-zA-Z0-9_-]/g, '');
                     return (
                       <g key={key} className={`planet ${p.active ? 'is-active' : ''} ${open ? 'is-focus' : ''} ${focus && !open ? 'is-dim' : ''}`}>
                         <defs><Shade id={shade} x={at.x} y={at.y} sx={sun.x} sy={sun.y} /></defs>
-                        <Planet id={shade} x={at.x} y={at.y} r={at.r} keyName={p.node.key} shade={shade} moons={p.moons.length} active={p.active > 0} />
-                        <circle cx={at.x} cy={at.y} r={at.r} className="planet-hit" data-hit={`p:${key}`} tabIndex={0} role="button"
+                        {p.active > 0 && <circle cx={at.x} cy={at.y} r={atLeast(at.r * 1.7, 9)} className="halo" />}
+                        <Planet id={shade} x={at.x} y={at.y} r={atLeast(at.r, 5)} keyName={p.node.key} shade={shade} moons={p.moons.length} active={p.active > 0} />
+                        <circle cx={at.x} cy={at.y} r={atLeast(at.r, 14)} className="planet-hit" data-hit={`p:${key}`} tabIndex={0} role="button"
                           aria-label={`${label(p.node)}${many ? ` in ${g.name}'s system` : ''}: ${p.moons.length} sessions, ${p.active} running`}
                           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPlanet(key); } }}
                           onPointerEnter={() => setHover({ id: key, text: `${label(p.node)} · ${p.moons.length} sessions` })} onPointerLeave={() => setHover(null)} />
@@ -323,44 +377,67 @@ function Solar({ data, fresh, now, me, people }) {
                           if (!mp) return null;
                           return (
                             <g key={m.node.id}>
-                              <Moon x={mp.x} y={mp.y} r={mp.r} shade={shade} status={m.node.status} picked={picked === m.node.id} />
-                              {m.subs.map((s2) => { const sp = pos.get(sk(g.id, s2.id)); return sp ? <Satellite key={s2.id} x={sp.x} y={sp.y} r={sp.r} a={sp.a} status={s2.status} /> : null; })}
-                              <circle cx={mp.x} cy={mp.y} r={Math.max(mp.r, 9 / k)} className="hit" data-hit={`m:${m.node.id}`}
+                              <Moon x={mp.x} y={mp.y} r={atLeast(mp.r, 1.6)} shade={shade} status={m.node.status} picked={picked === m.node.id} />
+                              {m.subs.map((s2) => {
+                                const sp = pos.get(sk(g.id, s2.id));
+                                if (!sp) return null;
+                                return (
+                                  <g key={s2.id}>
+                                    <Satellite x={sp.x} y={sp.y} r={atLeast(sp.r, 1.2)} a={sp.a} status={s2.status} picked={picked === s2.id} />
+                                    {(open || picked === m.node.id) && (
+                                      <circle cx={sp.x} cy={sp.y} r={atLeast(sp.r, 8)} className="hit" data-hit={`a:${s2.id}`}
+                                        onPointerEnter={() => setHover({ id: s2.id, text: `Subagent: ${s2.title} · ${STATUS[s2.status] ?? s2.status}` })} onPointerLeave={() => setHover(null)} />
+                                    )}
+                                  </g>
+                                );
+                              })}
+                              <circle cx={mp.x} cy={mp.y} r={atLeast(mp.r, open ? 9 : 6)} className="hit" data-hit={`m:${m.node.id}`}
                                 onPointerEnter={() => setHover({ id: m.node.id, text: `${m.node.title} · ${STATUS[m.node.status] ?? m.node.status}` })} onPointerLeave={() => setHover(null)} />
-                              {open && k >= 2.4 && (
-                                <text x={mp.x + (Math.cos(mp.a) >= 0 ? mp.r + 2 : -mp.r - 2)} y={mp.y + fs(3.5)} className="moon-label"
-                                  style={{ fontSize: fs(9.5), textAnchor: Math.cos(mp.a) >= 0 ? 'start' : 'end' }}>{short(m.node.title, 26)}</text>
+                              {named.has(m.node.id) && (
+                                <text x={mp.x + (Math.cos(mp.a) >= 0 ? 1 : -1) * (atLeast(mp.r, 1.6) + fs(4))} y={mp.y + fs(4)} className="moon-label"
+                                  style={{ fontSize: fs(11), textAnchor: Math.cos(mp.a) >= 0 ? 'start' : 'end' }}>{short(m.node.title, 28)}</text>
                               )}
                             </g>
                           );
                         })}
-                        {(open || cell.s * k >= Math.min(W, H) * 0.7) && <text x={at.x} y={at.y + at.r * (p.moons.length >= 6 ? 1.5 : 1) + (open ? 24 : 0) + ls(13)} className="planet-label" style={{ fontSize: ls(11) }}>{short(label(p.node), cell.s * k < 480 ? 11 : 22)}</text>}
+                        {(open || (!focus && planetNamed.has(key))) && <text x={at.x} y={at.y + atLeast(at.r, 5) * (p.moons.length >= 6 ? 1.5 : 1.15) + (open ? 24 : 0) + ls(12)} className={`planet-label ${!open && !p.active && at.r * k < 10 ? 'is-faint' : ''}`} style={{ fontSize: ls(open ? 13 : 10.5) }}>{short(label(p.node), open || at.r * k >= 14 ? 24 : 14)}</text>}
                       </g>
                     );
                   })}
                 </g>
               );
             })}
+            {/* A firing: the line from the work to where it reported, a spark running along it, and a ripple where it started. */}
             {live.map((f) => {
               const ends = firingEnds(f, home, pos);
               if (!ends) return null;
               const a = pos.get(ends.from); const b = pos.get(ends.to);
-              return <line key={`${f.id}-${f.from}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={`firing fire-${f.type}`} style={{ strokeWidth: 1.6 / Math.sqrt(k) }} />;
+              const run = (f.age % 1400) / 1400;
+              const life = Math.min(1, f.age / (fresh.length ? FIRE_MS : 60_000));
+              return (
+                <g key={`${f.id}-${f.from}`} className={`fire fire-${f.type}`} style={{ opacity: 1 - life * 0.7 }}>
+                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="firing" style={{ strokeWidth: fs(1.8), strokeDasharray: `${fs(4)} ${fs(6)}` }} />
+                  {!still && <circle cx={a.x + (b.x - a.x) * run} cy={a.y + (b.y - a.y) * run} r={fs(2.6)} className="spark" />}
+                  {!still && <circle cx={a.x} cy={a.y} r={fs(4 + 26 * ((f.age % 2000) / 2000))} className="ping" style={{ opacity: 1 - (f.age % 2000) / 2000, strokeWidth: fs(1.4) }} />}
+                </g>
+              );
             })}
           </g>
         </svg>
         {hover && <div className="solar-hover" aria-hidden="true">{hover.text}</div>}
-        <p className="solar-hint" aria-hidden="true">{many ? 'Tap a sun to visit someone’s system · ' : ''}drag to move · pinch or scroll to zoom · tap a planet</p>
+        <p className="solar-hint" aria-hidden="true">{many ? 'Tap a sun to visit someone’s system · ' : ''}drag to move · pinch or scroll to zoom · tap anything to open it, empty sky to step back</p>
       </div>
       <aside className="solar-side">
         {pickedNode ? (
-          <SessionCard node={pickedNode} planet={chosen?.node} events={data.events} subs={nodes.filter((n) => n.parent_id === pickedNode.id)} me={me} now={now} onBack={() => setPicked(null)} />
+          <SessionCard node={pickedNode} planet={chosen?.node} nodes={nodes} events={data.events} subs={nodes.filter((n) => n.parent_id === pickedNode.id && n.kind === 'subagent')} me={me} now={now}
+            onPick={setPicked} onBack={() => setPicked(pickedNode.kind === 'subagent' ? pickedNode.parent_id : null)} />
         ) : chosen ? (
           <>
             <button type="button" className="side-back" onClick={reset}>‹ Everything</button>
             <h2>{label(chosen.node)}</h2>
             <p className="muted">{many ? `${systems.find((g) => g.id === fsys)?.name}: ` : ''}{chosen.moons.length} sessions · {chosen.active} running{chosen.moons.length > MOONS_OPEN ? ` · the ${MOONS_OPEN} newest are shown` : ''}</p>
             {chosen.apps?.length > 0 && <p className="muted">Ships {chosen.apps.map((a) => a.title).join(', ')}</p>}
+            {linkFor(chosen.node, nodes) && <p><a className="btn" href={linkFor(chosen.node, nodes)} target="_blank" rel="noreferrer">Open on GitHub</a></p>}
             <ul className="brain-list">
               {chosen.moons.map((m) => (
                 <li key={m.node.id}>
@@ -396,27 +473,50 @@ function Solar({ data, fresh, now, me, people }) {
   );
 }
 
-function SessionCard({ node, planet, events, subs, me, now, onBack }) {
-  const list = eventsFor(events, node.id, 10);
+const KIND = { session: 'Claude Code session', thread: 'Project thread', chat: 'claude.ai chat', task: 'Commit', subagent: 'Subagent' };
+
+function SessionCard({ node, planet, nodes, events, subs, me, now, onPick, onBack }) {
+  const list = eventsFor(events, node.id, 12);
   const next = list.find((e) => e.next_owner);
+  const href = linkFor(node, nodes);
+  const parent = node.kind === 'subagent' ? nodes.find((n) => n.id === node.parent_id) : null;
+  const where = node.attrs?.url?.includes('/project/') ? 'Open the thread' : href?.includes('github.com') ? 'Open on GitHub' : node.kind === 'subagent' ? 'Open its session' : 'Open in Claude';
   return (
     <div className="session-card">
-      <button type="button" className="side-back" onClick={onBack}>‹ {planet ? label(planet) : 'Back'}</button>
+      <button type="button" className="side-back" onClick={onBack}>‹ {parent ? short(parent.title, 30) : planet ? label(planet) : 'Back'}</button>
+      <p className="card-kind">{KIND[node.kind] ?? node.kind}</p>
       <h2>{node.title}</h2>
       <p className="muted">
         <span className={`dot st-${node.status}`} aria-hidden="true" /> {STATUS[node.status] ?? node.status} · seen {ago(node.last_seen_at, now)} ago
         {me && node.owner_id && node.owner_id !== me ? ' · a housemate’s' : ''}{node.visibility === 'private' ? ' · private' : ''}
       </p>
+      {href ? <p><a className="btn" href={href} target="_blank" rel="noreferrer">{where}</a></p>
+        : (node.kind === 'session' || node.kind === 'chat') && <p className="muted small">No link yet: it started before the brain kept them.</p>}
       {next?.next_line && <p className={`next next-${next.next_owner}`}><b>{next.next_owner === 'you' ? 'YOU' : next.next_owner === 'claude' ? 'CLAUDE' : 'NOTHING'}:</b> {next.next_line}</p>}
       {node.attrs?.branch && <p className="muted">Branch <code>{node.attrs.branch}</code></p>}
       {node.attrs?.commit && <p className="muted">Commit <code>{node.attrs.commit}</code></p>}
-      {subs.length > 0 && <p className="muted">{subs.length} subagent{subs.length === 1 ? '' : 's'}: {subs.map((x) => x.title).join(', ')}</p>}
+      {subs.length > 0 && (
+        <>
+          <h3 className="side-sub">Subagents</h3>
+          <ul className="brain-list">
+            {subs.map((x) => (
+              <li key={x.id}>
+                <button type="button" className="row" onClick={() => onPick(x.id)}>
+                  <span className={`dot st-${x.status}`} aria-hidden="true" />
+                  <span className="grow">{x.title}</span>
+                  <span className="muted">{ago(x.last_seen_at, now)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {list.length > 0 && (
         <ol className="timeline">
           {list.map((e) => (
             <li key={e.id}>
               <span className="when">{ago(e.at, now)}</span>
-              <span><b>{EVENT_NAME[e.type] ?? e.type}</b>{e.summary ? ` · ${e.summary}` : ''}</span>
+              <span><b>{EVENT_NAME[e.type] ?? e.type}</b>{e.summary ? ` · ${e.summary}` : ''}{e.next_line ? <em className="tl-next"> {e.next_owner === 'you' ? 'You' : e.next_owner === 'claude' ? 'Claude' : ''}{e.next_owner && e.next_owner !== 'nothing' ? ': ' : ''}{e.next_line}</em> : null}</span>
             </li>
           ))}
         </ol>
@@ -426,36 +526,68 @@ function SessionCard({ node, planet, events, subs, me, now, onBack }) {
   );
 }
 
+/* What each body is, drawn the way the sky draws it. */
 function Legend() {
   return (
-    <p className="solar-legend">
-      <span><span className="dot st-working" /> working</span>
-      <span><span className="dot st-waiting" /> waiting on you</span>
-      <span><span className="dot st-idle" /> idle</span>
-      <span><span className="dot st-done" /> done</span>
-      <span><span className="firing-key" /> a firing: one node telling another</span>
-      <span>Each sun is one of you; planets are projects, moons are sessions, satellites are subagents.</span>
-    </p>
+    <div className="solar-legend">
+      <ul className="legend-bodies">
+        <li><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="url(#legend-sun)" /></svg><span><b>Sun</b> a person</span></li>
+        <li><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6" className="lg-planet" /></svg><span><b>Planet</b> a repo, app or project</span></li>
+        <li><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.5" className="lg-moon" /></svg><span><b>Moon</b> a session, thread or chat</span></li>
+        <li><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="9" width="5" height="2" className="lg-panel" /><rect x="12" y="9" width="5" height="2" className="lg-panel" /><rect x="8.5" y="8.5" width="3" height="3" rx=".6" className="lg-hull" /></svg><span><b>Satellite</b> a subagent</span></li>
+      </ul>
+      <p className="legend-states">
+        <span><span className="dot st-working" /> working</span>
+        <span><span className="dot st-waiting" /> waiting on you</span>
+        <span><span className="dot st-idle" /> idle</span>
+        <span><span className="dot st-done" /> done</span>
+        <span><span className="firing-key" /> just reported</span>
+      </p>
+      <svg width="0" height="0" aria-hidden="true" style={{ position: 'absolute' }}><defs><radialGradient id="legend-sun"><stop offset="0" stopColor="#fffdf2" /><stop offset=".6" stopColor="#ffe08a" /><stop offset="1" stopColor="#ff9f2e" /></radialGradient></defs></svg>
+    </div>
   );
 }
 
 /* ---------- Needs you ---------- */
 
-function NeedsYou({ items, now, msgs, letters }) {
+function NeedsYou({ items, now, msgs, letters, nodes, onCleared }) {
+  const [cleared, setCleared] = useState(() => new Set());
+  const [err, setErr] = useState(null);
   const showMessages = msgs.ready && (msgs.mates.length > 0 || letters.length > 0);
-  if (!items.length && !showMessages) return <Empty title="Nothing is waiting on you">When a session ends on a YOU: line, it shows up here.</Empty>;
+  const open = items.filter((x) => !cleared.has(x.node.id));
+  const done = async (node) => {
+    setErr(null);
+    setCleared((c) => new Set(c).add(node.id));
+    let attrs;
+    try { attrs = await clearWaiting(node); } catch (e) {
+      setCleared((c) => { const n = new Set(c); n.delete(node.id); return n; });
+      setErr(String(e.message || e));
+      return;
+    }
+    onCleared?.(node.id, { attrs });
+  };
+  if (!open.length && !showMessages) return <Empty title="Nothing is waiting on you">When a session or chat ends on a YOU: line, it shows up here until you mark it done.</Empty>;
   return (
     <div className="needs">
       {showMessages && <Messages msgs={msgs} letters={letters} now={now} />}
-      {items.length ? (
+      {open.length > 0 && <h2 className="needs-head">Waiting on you <span className="brain-count">{open.length}</span></h2>}
+      {err && <p className="needs-err" role="alert">{err}</p>}
+      {open.length ? (
         <ul className="brain-cards">
-          {items.map(({ node, line, at, planet }) => (
-            <li key={node.id} className="brain-card">
-              <p className="card-where">{planet ? label(planet) : 'Other work'} · {ago(at, now)} ago</p>
-              <h3>{line || 'Waiting on you'}</h3>
-              <p className="muted">{node.title}</p>
-            </li>
-          ))}
+          {open.map(({ node, line, at, planet }) => {
+            const href = linkFor(node, nodes);
+            return (
+              <li key={node.id} className="brain-card">
+                <p className="card-where">{planet ? label(planet) : 'Other work'} · {ago(at, now)} ago</p>
+                <h3>{line || 'Waiting on you'}</h3>
+                <p className="muted">{node.title}</p>
+                <div className="card-acts">
+                  {href && <a className="btn" href={href} target="_blank" rel="noreferrer">{node.kind === 'chat' ? 'Open the chat' : 'Open the thread'}</a>}
+                  <button type="button" className="btn quiet" onClick={() => done(node)}>Done</button>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       ) : <p className="muted needs-none">No session is waiting on you.</p>}
     </div>

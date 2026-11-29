@@ -253,3 +253,10 @@ test('MCP: inbox shows new messages; message sends to a housemate by name or as 
   assert.equal(bad.isError, true);
   assert.match(bad.content[0].text, /No housemate called bob/);
 });
+
+test('a chat can give its own claude.ai link, and nothing else', () => {
+  const ok = reportFrom({ summary: 'x', link: 'https://claude.ai/chat/0b1c2d3e-aaaa-bbbb-cccc-1234567890ab' });
+  assert.equal(ok.node.attrs.url, 'https://claude.ai/chat/0b1c2d3e-aaaa-bbbb-cccc-1234567890ab');
+  assert.equal(reportFrom({ summary: 'x', link: 'https://evil.example/claude.ai/chat/1' }).node.attrs.url, undefined);
+  assert.equal(reportFrom({ summary: 'x', link: 'javascript:alert(1)' }).node.attrs.url, undefined);
+});

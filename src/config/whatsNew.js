@@ -6,6 +6,15 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.11.29',
+    date: 'November 2026',
+    items: [
+      'The Brain updates live while it’s open, and catches up by itself after your phone or the fridge sleeps. A dot beside the title says whether it’s live.',
+      'Needs you lists everything waiting on you, chats included, with a link back to each one and a Done button. The Brain icon on the home screen counts those plus any messages sent to you.',
+      'In the solar system, sessions are named for what they’re doing, and every sun, planet, moon and satellite can be tapped. Tap empty sky to step back. Each session and subagent links to its thread, and each repo to GitHub. Busy planets breathe and new work ripples out from where it happened, even zoomed right out.',
+    ],
+  },
+  {
     version: '2026.11.28.6',
     date: 'November 2026',
     items: [

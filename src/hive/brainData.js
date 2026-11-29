@@ -38,46 +38,159 @@ export async function disputeFact(id) {
   must(await sb.schema('brain').rpc('dispute', { kid: id }));
 }
 
+/** Rows merged by id, newest version winning; `cmp` keeps the list in order. */
+export function mergeRows(list, rows, cmp) {
+  if (!rows?.length) return list;
+  const byId = new Map(list.map((x) => [x.id, x]));
+  for (const r of rows) byId.set(r.id, { ...byId.get(r.id), ...r });
+  const out = [...byId.values()];
+  return cmp ? out.sort(cmp) : out;
+}
+const newest = (field) => (a, b) => String(b[field]).localeCompare(String(a[field]));
+const edgeKey = (e) => `${e.src}>${e.dst}>${e.rel}`;
+
+/** What changed since `since` (an ISO time): the catch-up after a gap in the live feed. */
+async function changesSince(since) {
+  const sb = await supabase();
+  const b = sb.schema('brain');
+  const [nodes, events, knowledge, edges] = await Promise.all([
+    b.from('nodes').select(NODE_COLS).gte('last_seen_at', since).limit(1000).then(must),
+    b.from('events').select(EVENT_COLS).gte('at', since).order('at', { ascending: false }).limit(1000).then(must),
+    b.from('knowledge').select(KNOW_COLS).gte('created_at', since).limit(500).then(must),
+    b.from('edges').select('src,dst,rel').gte('last_fired_at', since).limit(1000).then(must),
+  ]);
+  return { nodes, events, knowledge, edges };
+}
+
+/** Fold a batch of rows into the brain. */
+export function foldIn(d, add) {
+  if (!d) return d;
+  const seen = new Set(d.edges.map(edgeKey));
+  return {
+    ...d,
+    nodes: mergeRows(d.nodes, add.nodes, newest('last_seen_at')),
+    events: mergeRows(d.events, add.events, newest('at')),
+    knowledge: mergeRows(d.knowledge, add.knowledge, newest('created_at')),
+    edges: add.edges?.length ? [...d.edges, ...add.edges.filter((e) => !seen.has(edgeKey(e)))] : d.edges,
+  };
+}
+
+const POLL_MS = 30_000;     // a safety net under the live feed, while the page is in view
+const SLACK_MS = 120_000;   // catch-ups look this far back past the last one, for clock skew
+
 /**
- * The brain, kept current: loads once, then folds in realtime changes.
- * `fresh` holds the ids of events that arrived live, for the solar view's
- * firings. Returns { data, error, loading, reload, fresh }.
+ * The brain, kept current while it's open: loads once, then folds in
+ * realtime changes. The live feed can drop (a tablet sleeps, wi-fi
+ * blinks, the socket times out), so it also reconnects with backoff and
+ * catches up on everything since the last look whenever the feed comes
+ * back, the page is shown again, the network returns, and every 30
+ * seconds while in view. Facts (knowledge) and links arrive through the
+ * catch-ups. `fresh` holds events that arrived after the first load, for
+ * the solar view's firings. Returns { data, error, loading, reload, fresh, live }.
  */
 export function useBrain(enabled = true) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [fresh, setFresh] = useState([]);
+  const [live, setLive] = useState(false);
   const [tick, setTick] = useState(0);
-  const alive = useRef(true);
+  const known = useRef(new Set());
 
   useEffect(() => {
     if (!enabled) return undefined;
-    alive.current = true;
-    let channel = null;
+    let alive = true;
     let sbRef = null;
-    loadBrain().then((d) => { if (alive.current) { setData(d); setError(null); } }).catch((e) => alive.current && setError(e));
-    supabase().then((sb) => {
-      if (!alive.current) return;
-      sbRef = sb;
+    let channel = null;
+    let retry = null;
+    let tries = 0;
+    let lastLook = Date.now();
+    let catching = null;
+
+    const arrived = (events) => {
+      const added = events.filter((e) => !known.current.has(e.id));
+      for (const e of added) known.current.add(e.id);
+      if (added.length) setFresh((f) => [...f, ...added.map((e) => ({ ...e, seenAt: Date.now() }))].slice(-40));
+    };
+    const catchUp = () => {
+      if (catching || !alive) return catching;
+      const since = new Date(lastLook - SLACK_MS).toISOString();
+      const started = Date.now();
+      catching = changesSince(since).then((add) => {
+        if (!alive) return;
+        lastLook = started;
+        arrived(add.events);
+        setData((d) => foldIn(d, add));
+      }).catch(() => {}).finally(() => { catching = null; });
+      return catching;
+    };
+
+    const subscribe = (sb) => {
+      if (!alive) return;
+      if (channel) sb.removeChannel(channel);
       channel = sb.channel(`brain-${Math.random().toString(36).slice(2)}`)
         .on('postgres_changes', { event: 'INSERT', schema: 'brain', table: 'events' }, ({ new: e }) => {
-          setData((d) => (d ? { ...d, events: [e, ...d.events.filter((x) => x.id !== e.id)] } : d));
-          setFresh((f) => [...f.slice(-40), { ...e, seenAt: Date.now() }]);
+          if (!e?.id) return;
+          arrived([e]);
+          setData((d) => (d ? { ...d, events: mergeRows(d.events, [e], newest('at')) } : d));
         })
         .on('postgres_changes', { event: '*', schema: 'brain', table: 'nodes' }, ({ new: n, old }) => {
           setData((d) => {
             if (!d) return d;
             if (!n?.id) return { ...d, nodes: d.nodes.filter((x) => x.id !== old?.id) };
-            const has = d.nodes.some((x) => x.id === n.id);
-            return { ...d, nodes: has ? d.nodes.map((x) => (x.id === n.id ? { ...x, ...n } : x)) : [n, ...d.nodes] };
+            return { ...d, nodes: mergeRows(d.nodes, [n], newest('last_seen_at')) };
           });
         })
-        .subscribe();
-    }).catch(() => {});
-    return () => { alive.current = false; if (channel && sbRef) sbRef.removeChannel(channel); };
+        .subscribe((status) => {
+          if (!alive) return;
+          if (status === 'SUBSCRIBED') {
+            setLive(true);
+            if (tries > 0) catchUp(); // back after a drop: pick up what was missed
+            tries = 0;
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            setLive(false);
+            clearTimeout(retry);
+            tries++;
+            retry = setTimeout(() => subscribe(sb), Math.min(30_000, 1000 * 2 ** Math.min(tries, 5)));
+          }
+        });
+    };
+
+    loadBrain().then((d) => {
+      if (!alive) return;
+      known.current = new Set(d.events.map((e) => e.id));
+      lastLook = Date.now();
+      setData(d); setError(null);
+    }).catch((e) => alive && setError(e));
+    supabase().then((sb) => { sbRef = sb; subscribe(sb); }).catch(() => {});
+
+    const shown = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
+    const onShow = () => { if (shown()) catchUp(); };
+    const poll = setInterval(() => { if (shown()) catchUp(); }, POLL_MS);
+    document.addEventListener('visibilitychange', onShow);
+    window.addEventListener('online', onShow);
+    window.addEventListener('focus', onShow);
+    return () => {
+      alive = false;
+      clearInterval(poll); clearTimeout(retry);
+      document.removeEventListener('visibilitychange', onShow);
+      window.removeEventListener('online', onShow);
+      window.removeEventListener('focus', onShow);
+      if (channel && sbRef) sbRef.removeChannel(channel);
+    };
   }, [enabled, tick]);
 
-  return { data, error, loading: enabled && !data && !error, reload: () => setTick((t) => t + 1), fresh };
+  // A change made here (clearing an item) shows at once, before the feed echoes it.
+  const patchNode = (id, patch) => setData((d) => (d ? { ...d, nodes: d.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) } : d));
+  return { data, error, loading: enabled && !data && !error, reload: () => setTick((t) => t + 1), fresh, live, patchNode };
+}
+
+/** Mark a piece of work handled: it leaves Needs you until it asks again. */
+export async function clearWaiting(node) {
+  const sb = await supabase();
+  const attrs = { ...(node.attrs ?? {}), cleared_at: new Date().toISOString() };
+  const rows = must(await sb.schema('brain').from('nodes').update({ attrs }).eq('id', node.id).select('id'));
+  if (!rows?.length) throw new Error('Only the person whose work it is can clear it.');
+  return attrs;
 }
 
 const MSG_COLS = 'id,from_user,to_user,from_node,reply_to,body,created_at,read_at';
@@ -85,8 +198,10 @@ const MSG_COLS = 'id,from_user,to_user,from_node,reply_to,body,created_at,read_a
 /**
  * Messages between household members' Claudes, for the signed-in person:
  * only the ones they sent or were sent (row-level security). New ones arrive
- * live. Until the database has messages, `ready` stays false and nothing
- * else breaks. Returns { ready, messages, mates, send, markRead }.
+ * live, and are fetched again whenever the page comes back into view, the
+ * feed reconnects, and every 30 seconds in view. Until the database has
+ * messages, `ready` stays false and nothing else breaks.
+ * Returns { ready, messages, mates, send, markRead }.
  */
 export function useMessages(enabled = true) {
   const [state, setState] = useState({ ready: false, messages: [], mates: [] });
@@ -95,27 +210,50 @@ export function useMessages(enabled = true) {
     let alive = true;
     let channel = null;
     let sbRef = null;
-    (async () => {
+    let retry = null;
+    let tries = 0;
+    const fetchAll = async () => {
       const sb = await supabase();
       const b = sb.schema('brain');
       const [msgs, mates] = await Promise.all([
         b.from('messages').select(MSG_COLS).order('created_at', { ascending: false }).limit(100),
         b.rpc('housemates'),
       ]);
-      if (!alive || msgs.error) return;
+      if (!alive || msgs.error) return false;
       setState({ ready: true, messages: msgs.data ?? [], mates: mates.data ?? [] });
-      sbRef = sb;
+      return true;
+    };
+    const subscribe = (sb) => {
+      if (!alive) return;
+      if (channel) sb.removeChannel(channel);
       channel = sb.channel(`brain-msg-${Math.random().toString(36).slice(2)}`)
         .on('postgres_changes', { event: '*', schema: 'brain', table: 'messages' }, ({ new: m, old }) => {
           setState((s) => {
             if (!m?.id) return { ...s, messages: s.messages.filter((x) => x.id !== old?.id) };
-            const has = s.messages.some((x) => x.id === m.id);
-            return { ...s, messages: has ? s.messages.map((x) => (x.id === m.id ? { ...x, ...m } : x)) : [m, ...s.messages] };
+            return { ...s, messages: mergeRows(s.messages, [m], newest('created_at')) };
           });
         })
-        .subscribe();
-    })().catch(() => {});
-    return () => { alive = false; if (channel && sbRef) sbRef.removeChannel(channel); };
+        .subscribe((status) => {
+          if (!alive) return;
+          if (status === 'SUBSCRIBED') { if (tries > 0) fetchAll().catch(() => {}); tries = 0; }
+          else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            clearTimeout(retry); tries++;
+            retry = setTimeout(() => subscribe(sb), Math.min(30_000, 1000 * 2 ** Math.min(tries, 5)));
+          }
+        });
+    };
+    fetchAll().then(async (ok) => { if (ok) { sbRef = await supabase(); subscribe(sbRef); } }).catch(() => {});
+    const shown = () => document.visibilityState !== 'hidden';
+    const onShow = () => { if (shown()) fetchAll().catch(() => {}); };
+    const poll = setInterval(onShow, POLL_MS);
+    document.addEventListener('visibilitychange', onShow);
+    window.addEventListener('online', onShow);
+    return () => {
+      alive = false; clearInterval(poll); clearTimeout(retry);
+      document.removeEventListener('visibilitychange', onShow);
+      window.removeEventListener('online', onShow);
+      if (channel && sbRef) sbRef.removeChannel(channel);
+    };
   }, [enabled]);
 
   const send = async (to, body, replyTo = null) => {
