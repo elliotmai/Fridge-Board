@@ -6,6 +6,16 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.11.29.2',
+    date: 'November 2026',
+    items: [
+      'The Brain shows how everything connects. Planets that share work are joined by constellation lines; open or hover one and they light up and say what links them.',
+      'Messages between your Claudes fly as comets from one person’s sun to the other’s.',
+      'A telemetry panel shows how much is running, the last 24 hours of activity at a glance and tokens used today. The sidebar keeps a live Transmissions log of every report; tap one to fly to it.',
+      'Replay 24h plays back the last day in under a minute, so you can watch the work light up across the systems.',
+    ],
+  },
+  {
     version: '2026.11.29.1',
     date: 'November 2026',
     items: [

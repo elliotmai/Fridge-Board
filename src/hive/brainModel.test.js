@@ -262,3 +262,30 @@ test('raw markup titles become readable, and links go to the work', async () => 
   assert.equal(linkFor(ns[4], ns), 'https://github.com/elliotmai/muster/commit/abc123');
   assert.equal(linkFor(ns[5]), null, 'only claude.ai and GitHub links');
 });
+
+test('constellations join planets that share work, strongest first', async () => {
+  const { constellations, telemetry, transmissions, replayAt } = await import('./brainModel.js');
+  const systems = [{ id: 'me', planets: [
+    { node: { id: 'r1' }, moons: [{ node: { id: 's1', title: 'Brain' }, subs: [{ id: 'a1' }] }, { node: { id: 's2', title: 'Kitchen' }, subs: [] }] },
+    { node: { id: 'r2' }, moons: [] },
+    { node: { id: 'r3' }, moons: [], apps: [{ id: 'app' }] },
+  ] }];
+  const nodes = [{ id: 'r1', kind: 'repo' }, { id: 'r2', kind: 'repo' }, { id: 'r3', kind: 'repo' }, { id: 'app', kind: 'app' }, { id: 's1', kind: 'session' }, { id: 's2', kind: 'session' }, { id: 'a1', kind: 'subagent' }];
+  const edges = [
+    { src: 's1', dst: 'r2', rel: 'works_on' }, { src: 'a1', dst: 'r2', rel: 'works_on' },
+    { src: 's2', dst: 'r2', rel: 'works_on' }, { src: 's2', dst: 'app', rel: 'works_on' },
+  ];
+  const links = constellations(systems, nodes, edges);
+  assert.deepEqual(links.map((l) => [l.a, l.b, l.w]), [['r1', 'r2', 2], ['r1', 'r3', 1]], 'a session and its subagent count once; an app counts as its repo');
+  assert.deepEqual(links[0].via, ['Brain', 'Kitchen']);
+
+  const now = Date.parse('2026-11-29T12:00:00Z');
+  const ev = [{ id: 1, node_id: 's1', at: '2026-11-29T11:30:00Z', tokens: 10 }, { id: 2, node_id: 's2', at: '2026-11-28T13:00:00Z' }, { id: 3, node_id: 'gone', at: '2026-11-29T11:59:00Z' }];
+  const tm = telemetry([{ id: 's1', kind: 'session', status: 'working' }], ev, now);
+  assert.equal(tm.working, 1); assert.equal(tm.hour, 2); assert.equal(tm.day, 3); assert.equal(tm.trace.length, 24); assert.equal(tm.trace[23], 2);
+  assert.deepEqual(transmissions(ev, nodes).map((e) => e.id), [1, 2], 'newest first, only known work');
+
+  const r = replayAt([{ id: 9, node_id: 's1', at: new Date(now + 60_000).toISOString() }], [{ id: 's1', parent_id: 'r1' }, { id: 'r1' }], { from: now, elapsedMs: 1000, speed: 120 });
+  assert.equal(r.vnow, now + 120_000);
+  assert.equal(r.lit.length, 1); assert.equal(r.lit[0].age, 500, 'age in real milliseconds');
+});

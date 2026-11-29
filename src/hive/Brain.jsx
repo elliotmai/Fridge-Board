@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '@/styles/brain.css';
 import { useBrain, useMessages, searchBrain, disputeFact, clearWaiting } from './brainData';
-import { firings, needsYou, readableTitles, linkFor, usage, knowledgeBy, label, ago, compact, zoomAt, centreOn, eventsFor, onlyActive, messageList, galaxy, placeSystems, homes, firingEnds, sk, stars, starsAt, SUNS, MOONS_OPEN, MOONS_SHUT } from './brainModel';
+import { firings, needsYou, readableTitles, linkFor, constellations, telemetry, transmissions, replayAt, usage, knowledgeBy, label, ago, compact, zoomAt, centreOn, eventsFor, onlyActive, messageList, galaxy, placeSystems, homes, firingEnds, sk, stars, starsAt, SUNS, MOONS_OPEN, MOONS_SHUT } from './brainModel';
 import { SpaceDefs, Stars, Sun, Shade, Planet, Moon, Satellite } from './Space';
 
 /**
@@ -49,7 +49,7 @@ export function Brain({ onHome, signedIn, me, myName }) {
         {!signedIn && <Empty title="Sign in to see the brain">It shows your household&apos;s work, so it needs your Hive account.</Empty>}
         {signedIn && loading && <Empty title="Loading the brain…" />}
         {signedIn && error && <Empty title="The brain could not load">{String(error.message || error)} <button type="button" onClick={reload}>Try again</button></Empty>}
-        {data && view === 'solar' && <Solar data={data} fresh={fresh} now={now} me={me} people={people} />}
+        {data && view === 'solar' && <Solar data={data} fresh={fresh} now={now} me={me} people={people} messages={msgs.messages} live={live} />}
         {data && view === 'needs' && <NeedsYou items={waiting} now={now} msgs={msgs} letters={letters} nodes={data.nodes} onCleared={brain.patchNode} />}
         {data && view === 'usage' && <Usage data={data} now={now} />}
         {data && view === 'brain' && <Knowledge rows={data.knowledge} onChanged={reload} />}
@@ -71,13 +71,15 @@ const STATUS = { working: 'Working', waiting: 'Waiting on you', idle: 'Idle', do
 const EVENT_NAME = { subagent_start: 'Subagent started', subagent_stop: 'Subagent finished', start: 'Started', prompt: 'Asked', reply: 'Replied', note: 'Note', learned: 'Learned', done: 'Finished', decision: 'Decided', update: 'Update', end: 'Ended' };
 const ZOOM_FOCUS = 3.2;
 const FIRE_MS = 6000; // how long a live firing stays lit
+const DAY_MS = 86_400_000;
+const REPLAY_MS = 45_000; // a day replayed in 45 seconds
 
 /**
  * The household's solar systems, to explore: one per person, around their
  * own sun. Drag to pan, pinch or scroll to zoom, tap a sun to fly to that
  * person's system, a planet to open its moons, a moon for that session.
  */
-function Solar({ data, fresh, now, me, people }) {
+function Solar({ data, fresh, now, me, people, messages = [], live: feedLive }) {
   const [onlyMine, setOnlyMine] = useState(false);
   const [activeOnly, setActiveOnly] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -126,7 +128,13 @@ function Solar({ data, fresh, now, me, people }) {
     return () => cancelAnimationFrame(raf);
   }, [still, paused]);
 
-  const { pos, cells, fit } = useMemo(() => placeSystems(systems, W, H, t, { focus }), [systems, W, H, t, focus]);
+  const { pos, cells, world } = useMemo(() => placeSystems(systems, W, H, t, { focus }), [systems, W, H, t, focus]);
+  // Everyone in view, clear of the buttons along the top and the telemetry along the bottom.
+  const fit = useMemo(() => {
+    const top = W < 520 ? 92 : 56; const bottom = W < 520 ? 64 : 96;
+    const k = Math.min(W / world.w, Math.max(120, H - top - bottom) / world.h);
+    return { k, x: (W - world.w * k) / 2, y: top + (H - top - bottom - world.h * k) / 2 };
+  }, [W, H, world.w, world.h]);
   // Two layers of stars, far and near, each repeating so the sky never ends.
   const farStars = useMemo(() => stars(W, H, Math.round((W * H) / 2200), 11).map((x) => ({ ...x, r: x.r * 0.7, o: x.o * 0.7 })), [W, H]);
   const nearStars = useMemo(() => stars(W, H, Math.round((W * H) / 9000), 23), [W, H]);
@@ -261,12 +269,42 @@ function Solar({ data, fresh, now, me, people }) {
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  // Replay: the last day's firings again, a day in REPLAY_MS, on a clock of its own.
+  const [replay, setReplay] = useState(null); // { start: performance.now(), from: ms }
+  const [rclock, setRclock] = useState(0);
+  useEffect(() => {
+    if (!replay) return undefined;
+    let raf;
+    const loop = () => {
+      const el = performance.now() - replay.start;
+      if (el >= REPLAY_MS) { setReplay(null); return; }
+      setRclock(el);
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [replay]);
+  const startReplay = () => { setPicked(null); setFocus(null); flyTo(fit); setRclock(0); setReplay({ start: performance.now(), from: Date.now() - DAY_MS }); };
+  const replaying = replay ? replayAt(data.events, nodes, { from: replay.from, elapsedMs: rclock, speed: DAY_MS / REPLAY_MS }) : null;
+
   // Live events light up for six seconds; on first load, the last minute's do.
   const live = useMemo(() => {
+    if (replaying) return replaying.lit;
     const at = Date.now();
     const recent = fresh.length ? fresh.map((e) => ({ ...e, at: new Date(e.seenAt).toISOString() })) : data.events;
     return firings(recent, nodes, at, fresh.length ? FIRE_MS : 60_000);
-  }, [fresh, data.events, nodes, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fresh, data.events, nodes, t, rclock, replay]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fireLife = replaying ? 2500 : fresh.length ? FIRE_MS : 60_000;
+
+  // How things connect: planets that share work, and notes between people.
+  const links = useMemo(() => constellations(systems, nodes, data.edges), [systems, nodes, data.edges]);
+  const lit = focus ?? (hover?.id?.includes('|') ? hover.id : null); // a planet key whose links glow
+  const comets = useMemo(() => {
+    const cut = Date.now() - 7 * DAY_MS;
+    return messages.filter((m) => Date.parse(m.created_at) >= cut && m.from_user !== m.to_user).slice(0, 12);
+  }, [messages]);
+  const tele = useMemo(() => telemetry(nodes, data.events, now), [nodes, data.events, now]);
+  const log = useMemo(() => transmissions(data.events, nodes, 30), [data.events, nodes]);
 
   const [fsys, fid] = focus ? [focus.slice(0, focus.indexOf('|')), focus.slice(focus.indexOf('|') + 1)] : [];
   const chosen = focus && systems.find((g) => g.id === fsys)?.planets.find((p) => p.node.id === fid);
@@ -286,6 +324,7 @@ function Solar({ data, fresh, now, me, people }) {
       <button type="button" onClick={reset} aria-label="Show everything">⤢</button>
       {!still && <button type="button" onClick={() => setPaused(!paused)} aria-pressed={paused} aria-label={paused ? 'Let the orbits turn' : 'Hold the orbits still'}>{paused ? '▶' : '❚❚'}</button>}
       <span className="solar-sep" />
+      <button type="button" className="chip" aria-pressed={!!replay} onClick={() => (replay ? setReplay(null) : startReplay())}>{replay ? 'Stop replay' : 'Replay 24h'}</button>
       <button type="button" className="chip" aria-pressed={activeOnly} onClick={() => setActiveOnly(!activeOnly)}>Running</button>
       {me && allSystems.length > 1 && <button type="button" className="chip" aria-pressed={onlyMine} onClick={() => { setOnlyMine(!onlyMine); reset(); }}>{onlyMine ? 'Just me' : 'Everyone'}</button>}
     </div>
@@ -303,7 +342,11 @@ function Solar({ data, fresh, now, me, people }) {
   // Planet names that would overlap on screen: the busiest planets keep theirs, the rest show on hover or zoom.
   const planetNamed = new Set();
   {
-    const boxes = [];
+    // Sun names come first, so a planet's name never sits on top of a person's.
+    const boxes = many ? systems.map((g) => pos.get(sk(g.id, 'sun')) && (({ x, y, r }) => {
+      const w = g.name.length * 14 * 0.6; const cx = x * k + view.x; const cy = (y + r) * k + view.y + 14 * 1.25;
+      return { l: cx - w / 2, r: cx + w / 2, t: cy - 14, b: cy + 3 };
+    })(pos.get(sk(g.id, 'sun')))).filter(Boolean) : [];
     const all = systems.flatMap((g) => g.planets.map((p) => ({ g, p, at: pos.get(sk(g.id, p.node.id)) }))).filter((x) => x.at)
       .sort((a, b) => b.p.active - a.p.active || b.p.moons.length - a.p.moons.length);
     for (const { g, p, at } of all) {
@@ -344,6 +387,23 @@ function Solar({ data, fresh, now, me, people }) {
                   <circle cx={sun.x} cy={sun.y} r={Math.max(sun.r * 1.2, 16 / k)} className="hit" data-hit={`s:${g.id}`} tabIndex={0} role="button"
                     aria-label={`${g.name}'s system: ${g.planets.length} projects`}
                     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSystem(g.id); } }} />
+                  {/* Constellations: a line between planets that share work. The open or hovered planet's light up and say what joins them. */}
+                  {links.filter((l) => l.sys === g.id).map((l) => {
+                    const a = pos.get(sk(g.id, l.a)); const b = pos.get(sk(g.id, l.b));
+                    if (!a || !b) return null;
+                    const on = lit && (lit === sk(g.id, l.a) || lit === sk(g.id, l.b));
+                    if (lit && !on && focus) return null;
+                    // Put the label in the middle of the part of the line that is on screen.
+                    const vis = onScreen(a, b, { x0: (90 - view.x) / k, x1: (W - 90 - view.x) / k, y0: (30 - view.y) / k, y1: (H - 30 - view.y) / k });
+                    const mx = vis ? (vis[0] + vis[2]) / 2 : (a.x + b.x) / 2; const my = vis ? (vis[1] + vis[3]) / 2 : (a.y + b.y) / 2;
+                    return (
+                      <g key={`${l.a}-${l.b}`} className={`link ${on ? 'is-on' : ''}`}>
+                        <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} style={{ strokeWidth: fs(on ? 1.6 : Math.min(1.4, 0.6 + l.w * 0.2)), strokeDasharray: on ? 'none' : `${fs(1)} ${fs(5)}` }} />
+                        {on && !still && <circle r={fs(2)} className="link-pulse" cx={a.x + (b.x - a.x) * ((t * 0.4) % 1)} cy={a.y + (b.y - a.y) * ((t * 0.4) % 1)} />}
+                        {on && <text x={mx} y={my - fs(5)} className="link-label" style={{ fontSize: fs(10.5) }}>{l.w} shared · {short(l.via.join(', ') || 'part of', 40)}</text>}
+                      </g>
+                    );
+                  })}
                   {many && <text x={sun.x} y={sun.y + sun.r + nameSize * 1.25} className="sun-name" style={{ fontSize: nameSize, fill: SUNS[si].mid }}>{g.name}</text>}
                   {g.planets.map((p) => {
                     const key = sk(g.id, p.node.id);
@@ -407,13 +467,31 @@ function Solar({ data, fresh, now, me, people }) {
                 </g>
               );
             })}
+            {/* Comets: a message from one person's Claude to another's, flying between their suns. */}
+            {comets.map((m, i) => {
+              const a = pos.get(sk(m.from_user, 'sun')); const b = pos.get(sk(m.to_user, 'sun'));
+              if (!a || !b) return null;
+              const dx = b.x - a.x; const dy = b.y - a.y; const len = Math.hypot(dx, dy) || 1;
+              const cx = (a.x + b.x) / 2 - (dy / len) * len * 0.18; const cy = (a.y + b.y) / 2 + (dx / len) * len * 0.18;
+              const fresh2 = Date.now() - Date.parse(m.created_at) < 60_000;
+              const ph = still ? 0.5 : ((t * (fresh2 ? 0.25 : 0.06)) + i * 0.37) % 1;
+              const at = (q) => ({ x: (1 - q) ** 2 * a.x + 2 * (1 - q) * q * cx + q * q * b.x, y: (1 - q) ** 2 * a.y + 2 * (1 - q) * q * cy + q * q * b.y });
+              const head = at(ph); const tail = [0.02, 0.05, 0.09].map((d) => at(Math.max(0, ph - d)));
+              return (
+                <g key={m.id} className={`comet ${fresh2 ? 'is-new' : ''} ${m.read_at ? '' : 'is-unread'}`}>
+                  <path d={`M${a.x} ${a.y} Q${cx} ${cy} ${b.x} ${b.y}`} style={{ strokeWidth: fs(1) }} />
+                  {tail.map((p2, j) => <circle key={j} cx={p2.x} cy={p2.y} r={fs(2.6 - j * 0.7)} className="comet-tail" style={{ opacity: 0.5 - j * 0.14 }} />)}
+                  <circle cx={head.x} cy={head.y} r={fs(3.2)} className="comet-head" />
+                </g>
+              );
+            })}
             {/* A firing: the line from the work to where it reported, a spark running along it, and a ripple where it started. */}
             {live.map((f) => {
               const ends = firingEnds(f, home, pos);
               if (!ends) return null;
               const a = pos.get(ends.from); const b = pos.get(ends.to);
               const run = (f.age % 1400) / 1400;
-              const life = Math.min(1, f.age / (fresh.length ? FIRE_MS : 60_000));
+              const life = Math.min(1, f.age / fireLife);
               return (
                 <g key={`${f.id}-${f.from}`} className={`fire fire-${f.type}`} style={{ opacity: 1 - life * 0.7 }}>
                   <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="firing" style={{ strokeWidth: fs(1.8), strokeDasharray: `${fs(4)} ${fs(6)}` }} />
@@ -425,6 +503,7 @@ function Solar({ data, fresh, now, me, people }) {
           </g>
         </svg>
         {hover && <div className="solar-hover" aria-hidden="true">{hover.text}</div>}
+        <Telemetry tele={tele} now={now} feedLive={feedLive} replaying={replaying} progress={replay ? rclock / REPLAY_MS : 0} />
         <p className="solar-hint" aria-hidden="true">{many ? 'Tap a sun to visit someone’s system · ' : ''}drag to move · pinch or scroll to zoom · tap anything to open it, empty sky to step back</p>
       </div>
       <aside className="solar-side">
@@ -465,6 +544,21 @@ function Solar({ data, fresh, now, me, people }) {
               ))))}
             </ul>
             {!systems.some((g) => g.planets.some((p) => p.active)) && <p className="muted">Nothing is running. Tap a planet to see its sessions.</p>}
+            <h2 className="side-sub">Transmissions</h2>
+            <ol className="tx-log">
+              {log.map((e) => {
+                const body = e.node;
+                return (
+                  <li key={e.id} className={`tx tx-${e.type}`}>
+                    <button type="button" className="row" onClick={() => (body.kind === 'subagent' || MOON_KINDS.has(body.kind) ? pickBody(body.id) : null)}>
+                      <span className="tx-when">{ago(e.at, now)}</span>
+                      <span className="grow"><b>{EVENT_NAME[e.type] ?? e.type}</b> {short(body.title || '', 46)}{e.summary ? <small>{short(e.summary, 90)}</small> : null}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+            {!log.length && <p className="muted">No transmissions in the last two weeks.</p>}
           </>
         )}
         <Legend />
@@ -474,6 +568,41 @@ function Solar({ data, fresh, now, me, people }) {
 }
 
 const KIND = { session: 'Claude Code session', thread: 'Project thread', chat: 'claude.ai chat', task: 'Commit', subagent: 'Subagent' };
+
+/* The sky's instruments: what's running, how busy the last day was, and a replay's clock. */
+function Telemetry({ tele, now, feedLive, replaying, progress }) {
+  const max = Math.max(1, ...tele.trace);
+  const W = 120; const H = 22; const bw = W / 24;
+  return (
+    <div className={`telemetry ${replaying ? 'is-replay' : ''}`} aria-live="polite">
+      {replaying ? (
+        <p className="tm-line"><b>Replaying</b> {new Date(replaying.vnow).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</p>
+      ) : (
+        <p className="tm-line"><span className={`tm-dot ${feedLive ? 'is-on' : ''}`} aria-hidden="true" /><b>{tele.working}</b> working · <b>{tele.hour}</b> in the last hour · last word {tele.last ? `${ago(tele.last, now)} ago` : 'none yet'}</p>
+      )}
+      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="tm-trace" role="img" aria-label={`${tele.day} transmissions in the last 24 hours`}>
+        {tele.trace.map((c, i) => <rect key={i} x={i * bw + 0.5} y={H - Math.max(1, (c / max) * H)} width={bw - 1} height={Math.max(1, (c / max) * H)} rx="0.6" className={c ? 'on' : ''} />)}
+        {replaying && <line x1={progress * W} x2={progress * W} y1="0" y2={H} className="tm-cursor" />}
+      </svg>
+      <p className="tm-sub">{tele.day} transmissions in 24 hours{tele.tokens ? ` · ${compact(tele.tokens)} tokens today` : ''}</p>
+    </div>
+  );
+}
+
+/** The piece of segment a→b inside box {x0,x1,y0,y1} as [x1,y1,x2,y2], or null (Liang–Barsky). */
+function onScreen(a, b, { x0, x1, y0, y1 }) {
+  const dx = b.x - a.x; const dy = b.y - a.y;
+  let lo = 0; let hi = 1;
+  for (const [p, q] of [[-dx, a.x - x0], [dx, x1 - a.x], [-dy, a.y - y0], [dy, y1 - a.y]]) {
+    if (p === 0) { if (q < 0) return null; continue; }
+    const r = q / p;
+    if (p < 0) lo = Math.max(lo, r); else hi = Math.min(hi, r);
+    if (lo > hi) return null;
+  }
+  return [a.x + dx * lo, a.y + dy * lo, a.x + dx * hi, a.y + dy * hi];
+}
+
+const MOON_KINDS = new Set(['session', 'chat', 'thread', 'task']);
 
 function SessionCard({ node, planet, nodes, events, subs, me, now, onPick, onBack }) {
   const list = eventsFor(events, node.id, 12);
