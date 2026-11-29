@@ -91,13 +91,17 @@ export function firings(events, nodes, now, windowMs = 4000) {
   return out;
 }
 
+/* Work that has ended (finished, failed) or gone quiet this long no longer asks anything of anyone. */
+const ENDED = new Set(['done', 'failed']);
+export const STALE_MS = 7 * DAY;
+
 /**
  * Everything outstanding for one person: each piece of their work (a
- * session, chat or thread) whose latest What's Next names YOU, unless they
- * cleared it after that line (attrs.cleared_at). Without `me`, anyone's.
- * Newest first, with the planet it belongs to.
+ * session, chat or thread) that is still going and whose latest What's
+ * Next names YOU, unless they cleared it after that line (attrs.cleared_at).
+ * Without `me`, anyone's. Newest first, with the planet it belongs to.
  */
-export function needsYou(nodes, events, me = null) {
+export function needsYou(nodes, events, me = null, now = Date.now()) {
   const last = new Map();
   for (const e of events) {
     if (!e.next_owner) continue;
@@ -106,7 +110,8 @@ export function needsYou(nodes, events, me = null) {
   }
   const planets = new Map(system(nodes).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
   return nodes
-    .filter((n) => MOON.has(n.kind) && (!me || n.owner_id === me))
+    .filter((n) => MOON.has(n.kind) && (!me || n.owner_id === me) && !ENDED.has(n.status) &&
+      !(n.last_seen_at && now - Date.parse(n.last_seen_at) > STALE_MS))
     .flatMap((n) => {
       const e = last.get(n.id);
       const yours = e ? e.next_owner === 'you' : n.status === 'waiting';

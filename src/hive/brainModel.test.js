@@ -220,7 +220,9 @@ test('needs you: only my work, everything whose latest What\'s Next is YOU, unti
   const { needsYou: nv, waitingCount } = await import('./brainModel.js');
   const ns = [
     { id: 'r', kind: 'repo', key: 'repo:a/b', title: 'a/b' },
-    { id: 'm1', kind: 'chat', parent_id: 'r', owner_id: 'me', status: 'done', last_seen_at: '2026-11-29T10:00:00Z' },
+    { id: 'm1', kind: 'chat', parent_id: 'r', owner_id: 'me', status: 'waiting', last_seen_at: '2026-11-29T10:00:00Z' },
+    { id: 'm5', kind: 'chat', parent_id: 'r', owner_id: 'me', status: 'done', last_seen_at: '2026-11-29T10:00:00Z' },
+    { id: 'm6', kind: 'session', parent_id: 'r', owner_id: 'me', status: 'idle', last_seen_at: '2026-11-01T10:00:00Z' },
     { id: 'm2', kind: 'session', parent_id: 'r', owner_id: 'me', status: 'waiting', last_seen_at: '2026-11-29T11:00:00Z', attrs: { cleared_at: '2026-11-29T12:00:00Z' } },
     { id: 'm3', kind: 'session', parent_id: 'r', owner_id: 'mate', status: 'waiting', last_seen_at: '2026-11-29T11:00:00Z' },
     { id: 'm4', kind: 'session', parent_id: 'r', owner_id: 'me', status: 'idle', last_seen_at: '2026-11-29T11:00:00Z' },
@@ -231,9 +233,11 @@ test('needs you: only my work, everything whose latest What\'s Next is YOU, unti
     { id: 3, node_id: 'm3', at: '2026-11-29T11:00:00Z', next_owner: 'you', next_line: 'Theirs' },
     { id: 4, node_id: 'm4', at: '2026-11-29T09:00:00Z', next_owner: 'you', next_line: 'Superseded' },
     { id: 5, node_id: 'm4', at: '2026-11-29T11:00:00Z', next_owner: 'claude', next_line: 'Mine now' },
+    { id: 6, node_id: 'm5', at: '2026-11-29T10:00:00Z', next_owner: 'you', next_line: 'Ended chat' },
+    { id: 7, node_id: 'm6', at: '2026-11-01T10:00:00Z', next_owner: 'you', next_line: 'Long quiet' },
   ];
-  const list = nv(ns, ev, 'me');
-  assert.deepEqual(list.map((x) => x.node.id), ['m1'], 'a done chat still counts; cleared, a housemate\'s and a superseded ask do not');
+  const list = nv(ns, ev, 'me', Date.parse('2026-11-29T13:00:00Z'));
+  assert.deepEqual(list.map((x) => x.node.id), ['m1'], 'only live work; ended, quiet, cleared, a housemate\'s and a superseded ask do not count');
   assert.equal(list[0].line, 'Try the timeline');
   assert.equal(list[0].planet.id, 'r');
   assert.equal(waitingCount(ns, ev, [{ to_user: 'me', read_at: null }, { to_user: 'me', read_at: 'x' }, { to_user: 'mate' }], 'me'), 2);
