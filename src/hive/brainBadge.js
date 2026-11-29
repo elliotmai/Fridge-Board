@@ -16,7 +16,7 @@ async function count(me) {
   const b = sb.schema('brain');
   const since = new Date(Date.now() - DAYS * 86_400_000).toISOString();
   const [nodes, events, unread] = await Promise.all([
-    b.from('nodes').select('id,kind,parent_id,owner_id,status,attrs,last_seen_at').eq('owner_id', me).in('kind', [...MOON]).gte('last_seen_at', since).limit(1000),
+    b.from('nodes').select('id,kind,parent_id,owner_id,status,attrs,last_seen_at').eq('owner_id', me).in('kind', [...MOON]).in('status', ['working', 'waiting', 'idle']).gte('last_seen_at', since).limit(1000),
     b.from('events').select('id,node_id,at,next_owner').not('next_owner', 'is', null).gte('at', since).order('at', { ascending: false }).limit(2000),
     b.from('messages').select('id,to_user,read_at').eq('to_user', me).is('read_at', null).limit(100),
   ]);

@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.11.29.1',
+    date: 'November 2026',
+    items: [
+      'Needs you, and the number on the Brain icon, now count only sessions and chats that are still going. Once one ends, or goes quiet for a week, it drops off.',
+    ],
+  },
+  {
     version: '2026.11.29',
     date: 'November 2026',
     items: [

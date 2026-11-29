@@ -566,7 +566,7 @@ function NeedsYou({ items, now, msgs, letters, nodes, onCleared }) {
     }
     onCleared?.(node.id, { attrs });
   };
-  if (!open.length && !showMessages) return <Empty title="Nothing is waiting on you">When a session or chat ends on a YOU: line, it shows up here until you mark it done.</Empty>;
+  if (!open.length && !showMessages) return <Empty title="Nothing is waiting on you">When a session or chat that is still going hands you the next step (a YOU: line), it shows up here until it ends or you mark it done.</Empty>;
   return (
     <div className="needs">
       {showMessages && <Messages msgs={msgs} letters={letters} now={now} />}
