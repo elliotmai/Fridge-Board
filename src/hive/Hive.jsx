@@ -16,6 +16,7 @@ import { accountsOn, USER_CHANGED, useHiveUser } from './account';
 import { connectGoogle } from './googleConnect';
 import { connectRequest } from './googleReturn';
 import { AccountSheet } from './AccountSheet';
+import { useBrainBadge } from './brainBadge';
 import { rememberJoinCode } from './joinCode';
 import { announce, listenForBusy, listenForClose, startBridge } from './bridge';
 import { isBusy, markBusy } from './busy';
@@ -157,8 +158,9 @@ export function Hive() {
   const sig = useMemo(() => signals(data, now), [data, minute]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Badges: what's waiting in each app, from the same feed as the widgets.
+  const brainWaiting = useBrainBadge(accountsOn && user?.verified ? user.uid : null);
   const badges = useMemo(() => {
-    if (!data) return {};
+    if (!data) return brainWaiting ? { brain: brainWaiting } : {};
     const due = mergeTodos({ learnleaf: data.tasks, subjects: data.subjects }, now).filter((t) => t.n != null && t.n <= 0 && !data.todosDone?.includes(t.key)).length;
     const chores = data.chores.filter((c) => !c.done).length;
     return {
@@ -166,8 +168,9 @@ export function Hive() {
       galaxyfarm: chores,
       kitchenhub: data.shopping.filter((i) => !i.bought).length,
       learnleaf: due,
+      ...(brainWaiting ? { brain: brainWaiting } : {}),
     };
-  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data, brainWaiting]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The address is the source of truth for which app is open (nav.js); the
   // back gesture changes it, and Hive follows.
@@ -338,7 +341,7 @@ export function Hive() {
 
       {view === 'brain' && (
         <div className="hive-view brain-view" data-app-view="brain">
-          <Suspense fallback={null}><Brain onHome={goHome} signedIn={!!user} me={user?.id} myName={user?.name} /></Suspense>
+          <Suspense fallback={null}><Brain onHome={goHome} signedIn={!!user} me={user?.uid} myName={user?.name} /></Suspense>
         </div>
       )}
 

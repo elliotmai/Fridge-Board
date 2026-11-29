@@ -299,6 +299,7 @@ export const TOOLS = [
         next_line: { type: 'string', maxLength: 300, description: "The What's Next line, under about 15 words." },
         chat_id: { type: 'string', description: 'Leave out on the first report. After that, the chat_id the first report returned.' },
         chat_title: { type: 'string', maxLength: 200, description: 'A short title for this conversation, three to six words.' },
+        link: { type: 'string', maxLength: 300, description: "This conversation's claude.ai address (a chat, project thread or Claude Code session), if you know it, so Hive's Brain can jump back to it." },
         project: { type: 'string', maxLength: 200, description: 'The Claude project this chat is in, if any.' },
         repo: { type: 'string', maxLength: 200, description: 'The GitHub repo the conversation is about, as owner/name, if any.' },
         app: { type: 'string', maxLength: 60, description: "The household app it's about, if any (kitchen, wander, den, ...)." },
@@ -401,6 +402,12 @@ export function chatKey(id) {
   return /^chat:[a-z0-9_-]{4,64}$/.test(k) ? k : `chat:${randomBytes(8).toString('hex')}`;
 }
 
+/** A claude.ai address, or undefined: the only links a chat may give itself. */
+export function claudeLink(v) {
+  const u = typeof v === 'string' ? v.trim() : '';
+  return /^https:\/\/claude\.ai\/[\w\-/?=&.%]{1,280}$/.test(u) ? u : undefined;
+}
+
 /** The report a `report` tool call makes, for brain.report. */
 export function reportFrom(a) {
   const event = EVENT[a.event] ? a.event : 'update';
@@ -416,7 +423,7 @@ export function reportFrom(a) {
       // A later report without a title keeps the chat's name.
       title: str(a.chat_title, 200) || (a.chat_id ? undefined : str(a.summary, 80)),
       status: event === 'done' ? 'done' : owner === 'you' ? 'waiting' : 'working',
-      attrs: { source: 'claude.ai' },
+      attrs: { source: 'claude.ai', ...(claudeLink(a.link) ? { url: claudeLink(a.link) } : {}) },
     },
     event: {
       type: EVENT[event],

@@ -215,3 +215,46 @@ test('no two planets share or cross an orbit, even with a planet opened', () => 
     assert.ok(bands[bands.length - 1].hi <= size / 2, 'inside the square');
   }
 });
+
+test('needs you: only my work, everything whose latest What\'s Next is YOU, until I clear it', async () => {
+  const { needsYou: nv, waitingCount } = await import('./brainModel.js');
+  const ns = [
+    { id: 'r', kind: 'repo', key: 'repo:a/b', title: 'a/b' },
+    { id: 'm1', kind: 'chat', parent_id: 'r', owner_id: 'me', status: 'done', last_seen_at: '2026-11-29T10:00:00Z' },
+    { id: 'm2', kind: 'session', parent_id: 'r', owner_id: 'me', status: 'waiting', last_seen_at: '2026-11-29T11:00:00Z', attrs: { cleared_at: '2026-11-29T12:00:00Z' } },
+    { id: 'm3', kind: 'session', parent_id: 'r', owner_id: 'mate', status: 'waiting', last_seen_at: '2026-11-29T11:00:00Z' },
+    { id: 'm4', kind: 'session', parent_id: 'r', owner_id: 'me', status: 'idle', last_seen_at: '2026-11-29T11:00:00Z' },
+  ];
+  const ev = [
+    { id: 1, node_id: 'm1', at: '2026-11-29T10:00:00Z', next_owner: 'you', next_line: 'Try the timeline' },
+    { id: 2, node_id: 'm2', at: '2026-11-29T11:00:00Z', next_owner: 'you', next_line: 'Old ask' },
+    { id: 3, node_id: 'm3', at: '2026-11-29T11:00:00Z', next_owner: 'you', next_line: 'Theirs' },
+    { id: 4, node_id: 'm4', at: '2026-11-29T09:00:00Z', next_owner: 'you', next_line: 'Superseded' },
+    { id: 5, node_id: 'm4', at: '2026-11-29T11:00:00Z', next_owner: 'claude', next_line: 'Mine now' },
+  ];
+  const list = nv(ns, ev, 'me');
+  assert.deepEqual(list.map((x) => x.node.id), ['m1'], 'a done chat still counts; cleared, a housemate\'s and a superseded ask do not');
+  assert.equal(list[0].line, 'Try the timeline');
+  assert.equal(list[0].planet.id, 'r');
+  assert.equal(waitingCount(ns, ev, [{ to_user: 'me', read_at: null }, { to_user: 'me', read_at: 'x' }, { to_user: 'mate' }], 'me'), 2);
+});
+
+test('raw markup titles become readable, and links go to the work', async () => {
+  const { readableTitles, linkFor } = await import('./brainModel.js');
+  const ns = [
+    { id: 'r', kind: 'repo', key: 'repo:elliotmai/muster', title: 'elliotmai/muster' },
+    { id: 's', kind: 'session', parent_id: 'r', title: '<wake reason="mention" current-time="x">', attrs: { url: 'https://claude.ai/code/session_01A' } },
+    { id: 't', kind: 'session', parent_id: 'r', title: '<wake reason="spawn">' },
+    { id: 'a', kind: 'subagent', parent_id: 's', title: 'Explore' },
+    { id: 'c', kind: 'task', parent_id: 'r', title: 'Fix', attrs: { commit: 'abc123' } },
+    { id: 'x', kind: 'chat', title: 'Hi', attrs: { url: 'javascript:alert(1)' } },
+  ];
+  const out = readableTitles(ns, [{ node_id: 's', at: '1', summary: 'Merged the fix. Next I will tidy up.' }]);
+  assert.equal(out[1].title, 'Merged the fix.');
+  assert.equal(out[2].title, 'muster session');
+  assert.equal(linkFor(ns[1]), 'https://claude.ai/code/session_01A');
+  assert.equal(linkFor(ns[3], ns), 'https://claude.ai/code/session_01A', 'a subagent jumps to its session');
+  assert.equal(linkFor(ns[0]), 'https://github.com/elliotmai/muster');
+  assert.equal(linkFor(ns[4], ns), 'https://github.com/elliotmai/muster/commit/abc123');
+  assert.equal(linkFor(ns[5]), null, 'only claude.ai and GitHub links');
+});

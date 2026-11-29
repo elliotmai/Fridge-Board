@@ -162,10 +162,11 @@ export function Moon({ x, y, r, shade, status, picked }) {
 }
 
 /** A subagent: a satellite, its panels square to its orbit. */
-export function Satellite({ x, y, r, a = 0, status }) {
+export function Satellite({ x, y, r, a = 0, status, picked }) {
   const k = r / 1.8;
   return (
-    <g transform={`translate(${x} ${y}) rotate(${(a * 180) / Math.PI + 90}) scale(${k})`} className={`satellite st-${status}`} aria-hidden="true">
+    <g transform={`translate(${x} ${y}) rotate(${(a * 180) / Math.PI + 90}) scale(${k})`} className={`satellite st-${status}${picked ? ' is-picked' : ''}`} aria-hidden="true">
+      {picked && <circle r="4.4" className="moon-pick" />}
       <rect x="-3.6" y="-.55" width="2.4" height="1.1" className="panel" />
       <rect x="1.2" y="-.55" width="2.4" height="1.1" className="panel" />
       <rect x="-1.2" y="-.12" width="2.4" height=".24" className="strut" />

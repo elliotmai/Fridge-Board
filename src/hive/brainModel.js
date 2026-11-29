@@ -6,7 +6,7 @@
  *   system      planets (repos, projects, apps) with their sessions as moons
  *   galaxy      one system per household member, around their own sun
  *   firings     which lines to light up for recent events
- *   needsYou    sessions whose last word was a YOU: line
+ *   needsYou    work whose latest What's Next names YOU, not yet cleared
  *   usage       tokens, cost and sessions per day and per planet
  *   knowledgeBy what the brain knows, by subject, with its corrections
  */
@@ -91,8 +91,13 @@ export function firings(events, nodes, now, windowMs = 4000) {
   return out;
 }
 
-/** Sessions waiting on a person: status waiting, with the YOU: line they ended on. Newest first. */
-export function needsYou(nodes, events) {
+/**
+ * Everything outstanding for one person: each piece of their work (a
+ * session, chat or thread) whose latest What's Next names YOU, unless they
+ * cleared it after that line (attrs.cleared_at). Without `me`, anyone's.
+ * Newest first, with the planet it belongs to.
+ */
+export function needsYou(nodes, events, me = null) {
   const last = new Map();
   for (const e of events) {
     if (!e.next_owner) continue;
@@ -101,12 +106,71 @@ export function needsYou(nodes, events) {
   }
   const planets = new Map(system(nodes).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
   return nodes
-    .filter((n) => n.status === 'waiting' && MOON.has(n.kind))
-    .map((n) => {
+    .filter((n) => MOON.has(n.kind) && (!me || n.owner_id === me))
+    .flatMap((n) => {
       const e = last.get(n.id);
-      return { node: n, line: e?.next_owner === 'you' ? e.next_line : null, at: e?.at ?? n.last_seen_at, planet: planets.get(n.id) ?? null };
+      const yours = e ? e.next_owner === 'you' : n.status === 'waiting';
+      if (!yours) return [];
+      const at = e?.at ?? n.last_seen_at;
+      if (n.attrs?.cleared_at && Date.parse(n.attrs.cleared_at) >= Date.parse(at)) return [];
+      return [{ node: n, line: e?.next_line ?? null, at, planet: planets.get(n.id) ?? null }];
     })
     .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+}
+
+/**
+ * How many things wait on this person: outstanding work plus messages sent
+ * to them that they haven't read. The number on the Brain app and its tab.
+ */
+export function waitingCount(nodes, events, messages, me) {
+  if (!me) return 0;
+  return needsYou(nodes, events, me).length + messages.filter((m) => m.to_user === me && !m.read_at).length;
+}
+
+/* A title that is reporter markup (a project thread's raw "<wake …>" line), not words. */
+const MARKUP = /^\s*<[a-z-]+[\s>]/i;
+
+/**
+ * Nodes with a title a person can read: one that came through as markup
+ * gets the first thing its session said instead, else "<planet> session".
+ */
+export function readableTitles(nodes, events) {
+  const unreadable = (n) => MARKUP.test(n.title ?? '') || ((MOON.has(n.kind) || n.kind === 'subagent') && (!n.title || n.title === n.key));
+  const bad = nodes.filter(unreadable);
+  if (!bad.length) return nodes;
+  const first = new Map();
+  for (const e of events) {
+    if (!e.summary || e.private) continue;
+    const had = first.get(e.node_id);
+    if (!had || e.at < had.at) first.set(e.node_id, e);
+  }
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  return nodes.map((n) => {
+    if (!unreadable(n)) return n;
+    if (n.kind === 'subagent') return { ...n, title: n.attrs?.agent ? `Subagent (${n.attrs.agent})` : 'Subagent' };
+    const said = first.get(n.id)?.summary?.split(/(?<=[.!?])\s/)[0];
+    const parent = byId.get(n.parent_id);
+    const title = said ? (said.length > 90 ? `${said.slice(0, 89)}…` : said) : `${parent ? label(parent) : 'Claude'} session`;
+    return { ...n, title };
+  });
+}
+
+/** Where to jump to a node: its own link, a subagent's session's, a repo on GitHub. */
+export function linkFor(n, nodes = []) {
+  if (!n) return null;
+  const ok = (u) => (typeof u === 'string' && /^https:\/\/(claude\.ai|github\.com)\//.test(u) ? u : null);
+  if (ok(n.attrs?.url)) return ok(n.attrs.url);
+  if (n.kind === 'subagent') return linkFor(nodes.find((x) => x.id === n.parent_id), nodes);
+  if (n.kind === 'repo') {
+    const r = String(n.title || n.key).replace(/^repo:/, '');
+    return /^[\w.-]+\/[\w.-]+$/.test(r) ? `https://github.com/${r}` : null;
+  }
+  if (n.kind === 'task' && n.attrs?.commit) {
+    const repo = nodes.find((x) => x.id === n.parent_id);
+    const r = repo && linkFor(repo, nodes);
+    return r?.startsWith('https://github.com/') ? `${r}/commit/${n.attrs.commit}` : null;
+  }
+  return null;
 }
 
 const dayKey = (t) => new Date(t).toISOString().slice(0, 10);
