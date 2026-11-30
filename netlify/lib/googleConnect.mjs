@@ -99,7 +99,7 @@ export async function isConnected(userId, { f = fetch } = {}) {
  */
 export async function linkStatus(userId, headers, { f = fetch, ourden = 'https://den.flyingdoublemranch.com' } = {}) {
   try {
-    const res = await f(`${ourden}/api/board/google/status`, { headers, signal: AbortSignal.timeout(10000) });
+    const res = await f(`${ourden}/api/board/google/status?gmail=1`, { headers, signal: AbortSignal.timeout(10000) });
     const body = await res.json().catch(() => null);
     if (res.ok && typeof body?.connected === 'boolean') return { ...body, checked: true };
     console.warn('[google-connect] Our Den status answered', res.status, body?.error || '');

@@ -147,14 +147,16 @@ export async function runFor(watch, {
   hiveUrl = env('URL', 'https://hive.flyingdoublemranch.com'),
 } = {}) {
   const ctx = context(person);
-  const r = await ctx.fetchApp('ourden', `/api/board/google/mail?after=${afterFor(watch, now)}&max=15`, { timeoutMs: 25000 });
+  const after = afterFor(watch, now);
+  // What was already read in this window goes to Our Den, so it hands back the
+  // oldest unread and a busy inbox never pushes an email past the end.
+  const seenRows = await ctx.as((tx) => tx`select message_id from brain.inbox_seen where seen_at >= to_timestamp(${after})`);
+  const seen = new Set(seenRows.map((x) => x.message_id));
+  const r = await ctx.fetchApp('ourden', '/api/board/google/mail', { method: 'POST', body: { after, max: MAX_PER_RUN, skip: [...seen] }, timeoutMs: 25000 });
   if (r.status !== 200) return { read: 0, drafted: 0, lines: [], error: r.body?.error || `Our Den answered ${r.status}` };
   const mail = (r.body?.messages || []).filter((m) => /^[A-Za-z0-9_-]{1,100}$/.test(String(m.id || '')));
-  if (!mail.length) return { read: 0, drafted: 0, lines: [] };
-  const ids = mail.map((m) => m.id);
-  const seenRows = await ctx.as((tx) => tx`select message_id from brain.inbox_seen where message_id = any(${ids})`);
-  const seen = new Set(seenRows.map((x) => x.message_id));
   const todo = mail.filter((m) => !seen.has(m.id)).slice(0, MAX_PER_RUN);
+  if (!todo.length) return { read: 0, drafted: 0, lines: [] };
 
   const lines = [];
   let drafted = 0;

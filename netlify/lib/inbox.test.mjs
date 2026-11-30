@@ -67,7 +67,7 @@ test('a refusal or a runaway loop stops without saving anything', async () => {
 test('a run reads only unseen emails, remembers each, and notifies once with a link to approve', async () => {
   const queries = [];
   const ctx = {
-    fetchApp: async (app, path, opts) => { assert.equal(app, 'ourden'); assert.match(path, /^\/api\/board\/google\/mail\?after=\d+&max=15$/); assert.equal(opts.timeoutMs, 25000); return { status: 200, body: { messages: [email, { ...email, id: 'old' }, { ...email, id: 'bad/id' }] } }; },
+    fetchApp: async (app, path, opts) => { assert.equal(app, 'ourden'); assert.equal(path, '/api/board/google/mail'); assert.equal(opts.method, 'POST'); assert.deepEqual(opts.body.skip, ['old']); assert.equal(opts.body.max, 6); assert.equal(opts.timeoutMs, 25000); return { status: 200, body: { messages: [email, { ...email, id: 'old' }, { ...email, id: 'bad/id' }] } }; },
     as: async (fn) => fn((strings, ...values) => { queries.push([strings.join('?'), values]); return strings[0].includes('select message_id') ? [{ message_id: 'old' }] : []; }),
   };
   const claude = fakeClaude([toolUse('t', 'kitchen_add_inventory', { items: [{ name: 'milk' }] }), done('Walmart pickup: 1 grocery')]);
