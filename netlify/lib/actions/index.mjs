@@ -21,7 +21,7 @@ import { actions as wanderActions, commitWander } from './wander.mjs';
 
 export const ACTIONS = [...wanderActions, ...kitchenActions];
 const BY_NAME = new Map(ACTIONS.map((a) => [a.name, a]));
-const COMMIT = { travel: commitWander, stay: commitWander, event: commitWander, idea: commitWander, recipe: commitKitchen, shopping: commitKitchen };
+const COMMIT = { trip: commitWander, travel: commitWander, stay: commitWander, event: commitWander, idea: commitWander, recipe: commitKitchen, shopping: commitKitchen };
 
 const DRAFT_NOTE = 'This is only a draft: nothing is saved yet. Show the person exactly what it would do, and call confirm with the draft id only after they say yes. If they want changes, draft again.';
 

@@ -1,6 +1,6 @@
 /*
- * Wander through the chatbot: read your trips, add flights and other travel,
- * stays, itinerary events and ideas.
+ * Wander through the chatbot: read your trips, create one, add flights and
+ * other travel, stays, itinerary events and ideas.
  *
  * Records keep exactly the shape Wander's own screens write (wander.docs, one
  * row per document; tripplan/src/lib/travel.js, ItineraryTab.jsx, IdeasTab.jsx),
@@ -269,6 +269,72 @@ export function planIdea(a, { trips, uid }) {
   };
 }
 
+/**
+ * A new trip, as Wander's New Trip screen makes it (tripplan
+ * src/components/NewTripModal.jsx), with the person as its owner and the
+ * friends they name added as travellers (TravelersTab.jsx addProfileToTrip).
+ * `people` are those the person may add: their Wander friends and the people
+ * they already travel with.
+ */
+export function planTrip(a, { uid, people = [], trips = [], tz = 'America/Chicago' }) {
+  const name = clip(a.name, 120);
+  const destination = clip(a.destination, 200);
+  if (!name || !destination) return { error: 'A trip needs a name and a destination.' };
+  for (const k of ['start_date', 'end_date']) if (a[k] && !isDate(a[k])) return { error: `${k} must be YYYY-MM-DD.` };
+  if (a.start_date && a.end_date && a.end_date < a.start_date) return { error: 'end_date is before start_date.' };
+  const timezone = a.timezone || tz;
+  if (!isTimeZone(timezone)) return { error: 'timezone must be an IANA zone like America/Chicago (not CST).' };
+  const emoji = clip(a.cover_emoji, 16) || '✈️';
+
+  const others = [];
+  for (const raw of listOf(a.travelers)) {
+    const n = clip(raw, 100).toLowerCase();
+    if (!n || n === 'me') continue;
+    const hits = people.filter((p) => p.id !== uid && (p.name.toLowerCase() === n || p.name.toLowerCase().split(/\s+/)[0] === n));
+    if (!hits.length) {
+      const known = people.filter((p) => p.id !== uid).map((p) => p.name);
+      return { error: `No Wander friend called "${raw}". You can add ${known.length ? known.join(', ') : 'nobody yet: add friends in Wander first'}.` };
+    }
+    if (hits.length > 1) return { error: `More than one friend is called "${raw}" (${hits.map((h) => h.name).join(', ')}). Use their full name.` };
+    if (!others.some((o) => o.id === hits[0].id)) others.push(hits[0]);
+  }
+
+  const warnings = [];
+  const same = trips.find((t) => t.name?.toLowerCase() === name.toLowerCase() && (!a.start_date || t.start_date === a.start_date));
+  if (same) warnings.push(`You already have a trip called "${same.name}"${same.start_date ? ` (${same.start_date})` : ''}.`);
+
+  const data = {
+    name, destination,
+    start_date: a.start_date || null,
+    end_date: a.end_date || null,
+    cover_emoji: emoji,
+    timezone,
+    lat: null, lon: null,
+  };
+  const when = data.start_date ? `${data.start_date}${data.end_date ? ` to ${data.end_date}` : ''}` : 'no dates yet';
+  return {
+    plan: { kind: 'trip', data, member_ids: others.map((o) => o.id), label: name, trip_name: name },
+    summary: [
+      `Create a new Wander trip:`,
+      `${emoji} ${name}, ${destination} · ${when} · ${timezone}`,
+      `Travellers: you (owner)${others.length ? `, ${others.map((o) => o.name).join(', ')}` : ''}`,
+    ].join('\n'),
+    warnings,
+  };
+}
+
+/** Everyone the person may put on a new trip: accepted friends and co-travellers. */
+async function addablePeople(tx, uid, trips) {
+  const friends = await tx`select data -> 'users' as users from wander.docs
+                           where collection = 'friendships' and data -> 'users' ? ${uid} and data ->> 'status' = 'accepted'`;
+  const ids = new Set(friends.flatMap((f) => (f.users || []).filter((u) => u !== uid)));
+  for (const t of trips) for (const p of t.travellers) if (p.id !== uid) ids.add(p.id);
+  if (!ids.size) return [];
+  const rows = await tx`select id, coalesce(data ->> 'full_name', data ->> 'display_name', data ->> 'name', split_part(data ->> 'email', '@', 1)) as name
+                        from wander.docs where collection = 'profiles' and id = any(${[...ids]})`;
+  return rows.filter((r) => r.name);
+}
+
 function shiftDate(d, days) {
   const t = new Date(`${d}T12:00:00Z`);
   t.setUTCDate(t.getUTCDate() + days);
@@ -425,6 +491,31 @@ export const actions = [
     },
   },
   {
+    name: 'wander_create_trip',
+    title: 'Create a Wander trip',
+    description: 'Draft a new Wander trip, with the person as its owner and any Wander friends they name as travellers. Check wander_trips first that the trip isn\'t already there. Once it is saved, add flights, stays and plans with the other wander tools using the trip id it gives.',
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', maxLength: 120 },
+        destination: { type: 'string', maxLength: 200, description: 'City and country, like Lisbon, Portugal.' },
+        start_date: { type: 'string', description: 'YYYY-MM-DD' },
+        end_date: { type: 'string', description: 'YYYY-MM-DD' },
+        timezone: { type: 'string', description: 'IANA time zone of the destination, like Europe/Lisbon. Defaults to Central time.' },
+        cover_emoji: { type: 'string', maxLength: 16, description: 'One emoji for the trip card.' },
+        travelers: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'Wander friends to add as travellers, by first or full name. The person is always on it.' },
+      },
+      required: ['name', 'destination'],
+    },
+    async prepare(ctx, a) {
+      return ctx.as(async (tx) => {
+        const trips = await loadTrips(tx);
+        return planTrip(a, { uid: ctx.person.uid, trips, people: await addablePeople(tx, ctx.person.uid, trips), tz: ctx.tz });
+      });
+    },
+  },
+  {
     name: 'wander_add_idea',
     title: 'Float an idea on a Wander trip',
     description: "Draft an idea on the trip's Ideas board for the group to upvote, when it isn't decided yet.",
@@ -448,8 +539,42 @@ export const actions = [
   },
 ];
 
+/** The rows a confirmed new trip writes: the trip, its members, and its first History entry. */
+export function tripRows(plan, { key, uid, actorName, now }) {
+  const rows = [
+    { collection: 'trips', id: key, data: { ...plan.data, created_by: uid, created_at: ts(now) } },
+    { collection: 'trip_members', id: `${key}m0`, data: { trip_id: key, user_id: uid, role: 'owner', created_at: ts(now) } },
+    ...plan.member_ids.map((id, i) => ({ collection: 'trip_members', id: `${key}m${i + 1}`, data: { trip_id: key, user_id: id, role: 'member', created_at: ts(now) } })),
+  ];
+  const activity = {
+    collection: 'trip_activity', id: `${key}a`,
+    data: {
+      trip_id: key, actor_id: uid, actor_name: actorName || 'Someone', action: 'create', entity: 'trip',
+      summary: 'Created the trip (via Hive chat)', details: [], undo: null, undone: false, created_at: ts(now),
+    },
+  };
+  return [...rows, activity];
+}
+
+async function commitTrip(ctx, plan, key) {
+  return ctx.as(async (tx) => {
+    const [me] = await tx`select coalesce(data ->> 'full_name', data ->> 'display_name') as name from wander.docs where collection = 'profiles' and id = ${ctx.person.uid}`;
+    const [trip, ...rest] = tripRows(plan, { key, uid: ctx.person.uid, actorName: me?.name || ctx.person.name, now: ctx.now() });
+    // Plain inserts: ON CONFLICT would check the new trip against the read
+    // policy, and nobody can read a trip in the same statement that makes it.
+    // The draft's claim already stops two saves; this catches a retry.
+    const [had] = await tx`select 1 from wander.docs where collection = 'trips' and id = ${trip.id}`;
+    if (had) return `Already created: "${plan.label}" (trip id ${key}).`;
+    for (const r of [trip, ...rest]) {
+      await tx`insert into wander.docs (collection, id, data) values (${r.collection}, ${r.id}, ${tx.json(r.data)})`;
+    }
+    return `Created the Wander trip "${plan.label}". Its trip id is ${key}: use it to add flights, stays and plans.`;
+  });
+}
+
 /** Write a confirmed Wander plan. `key` is the draft's own id, so a second commit adds nothing. */
 export async function commitWander(ctx, plan, key) {
+  if (plan.kind === 'trip') return commitTrip(ctx, plan, key);
   return ctx.as(async (tx) => {
     const [me] = await tx`select coalesce(data ->> 'full_name', data ->> 'display_name') as name from wander.docs where collection = 'profiles' and id = ${ctx.person.uid}`;
     const { record, activity } = commitRows(plan, { key, uid: ctx.person.uid, actorName: me?.name || ctx.person.name, now: ctx.now() });
