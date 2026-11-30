@@ -7,9 +7,11 @@
  * function that does, and a retry would read the same emails again.
  */
 import { runAll } from '../lib/inbox.mjs';
-import { keyOk, RUN_PATH } from '../lib/inboxKick.mjs';
+import { keyOk } from '../lib/inboxKick.mjs';
 
-export const config = { path: RUN_PATH, background: true };
+// A literal: Netlify reads config without running the module, so an imported
+// constant here leaves the function at its default address (and Check now 404s).
+export const config = { path: '/api/inbox/run-background', background: true };
 
 export default async (req) => {
   if (req.method !== 'POST' || !keyOk(req.headers.get('x-inbox-key'), process.env.HIVE_SIGNING_KEY)) return;
