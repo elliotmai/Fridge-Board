@@ -15,7 +15,7 @@ import { useTick } from '@/hooks/useTick';
 import { accountsOn, USER_CHANGED, useHiveUser } from './account';
 import { connectGoogle } from './googleConnect';
 import { connectRequest } from './googleReturn';
-import { AccountSheet } from './AccountSheet';
+import { Settings } from './Settings';
 import { useBrainBadge } from './brainBadge';
 import { rememberJoinCode } from './joinCode';
 import { announce, listenForBusy, listenForClose, startBridge } from './bridge';
@@ -26,7 +26,7 @@ import { Home } from './Home';
 import { AppFades } from './Launch';
 import { addApp, addStack, addWidget, defaultLayout, locate, normalize, rename, stackWith, takeOut } from './layout';
 import { DEFAULT_LOOK, WALLPAPERS, accentFor } from './look';
-import { AddSheet, AppFrame, FolderView, HiveSettings, StackSheet, StackWithSheet } from './Sheets';
+import { AddSheet, AppFrame, FolderView, StackSheet, StackWithSheet } from './Sheets';
 import { Spotlight } from './Spotlight';
 import { WidgetActions } from './live';
 import { WIDGETS, signals, useLiveBoard, widgetIds } from './widgets';
@@ -87,7 +87,7 @@ export function Hive() {
   const [boardOpened, setBoardOpened] = useState(view === 'board');
   const [editing, setEditing] = useState(false);
   const [folder, setFolder] = useState(null); // { key, rect }
-  const [sheet, setSheet] = useState(null); // 'add' | 'settings' | 'account' | 'look' | 'search'
+  const [sheet, setSheet] = useState(null); // 'add' | 'settings' | 'account' | 'google' | 'look' | 'search'
   const [iconEdit, setIconEdit] = useState(null);
   const fades = useRef(null); // opening and closing apps (Launch.jsx); its own state, so a fade re-renders nothing here
   const viewRef = useRef(view);
@@ -248,7 +248,7 @@ export function Hive() {
 
   // "Connect Google" and the like, from a widget or the board: Hive → Account.
   useEffect(() => {
-    const on = () => { if (viewRef.current) leaveApp(); setFolder(null); setSheet(accountsOn ? 'account' : 'settings'); };
+    const on = () => { if (viewRef.current) leaveApp(); setFolder(null); setSheet(accountsOn ? 'google' : 'settings'); };
     window.addEventListener(OPEN_ACCOUNT, on);
     return () => window.removeEventListener(OPEN_ACCOUNT, on);
   }, [leaveApp]);
@@ -401,9 +401,9 @@ export function Hive() {
         <ClockScreen data={data} now={now} sig={sig} rest={look.rest} custom={layout.custom}
           onOpenWidget={openWidget} onClose={stopResting} />
       )}
-      {!view && sheet === 'account' && accountsOn && <AccountSheet user={user} recovering={recovering} onClose={() => setSheet(null)} />}
-      {!view && sheet === 'settings' && (
-        <HiveSettings settings={{ ...s, idle }} setSettings={(f) => setSettings(f({ ...s, idle }))} onClose={() => setSheet(null)} account={account}
+      {!view && (sheet === 'settings' || sheet === 'account' || sheet === 'google') && (
+        <Settings start={sheet === 'settings' ? null : sheet} user={user} recovering={recovering} account={account} onClose={() => setSheet(null)}
+          settings={{ ...s, idle }} setSettings={(f) => setSettings(f({ ...s, idle }))}
           onLook={() => setSheet('look')} onEdit={() => { setSheet(null); setEditing(true); }}
           onResetLayout={() => setStored(defaultLayout())} />
       )}
