@@ -6,10 +6,18 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.11.30.1',
+    date: 'November 2026',
+    items: [
+      'Settings has a new home. Your account, household, Google, phone notifications, brain keys and the home screen are all in one place, each on its own page. On a tablet or computer the list stays on the left.',
+      'Removing someone, revoking a key or resetting the layout now asks right where you tapped, and says what will happen first.',
+    ],
+  },
+  {
     version: '2026.11.30',
     date: 'November 2026',
     items: [
-      'Hive can now send notifications to your phone through the free ntfy app. Open Account, then Phone notifications, to set it up and send yourself a test.',
+      'Hive can now send notifications to your phone through the free ntfy app. Open Settings, then Phone notifications, to set it up and send yourself a test.',
       'When a housemate sends you a message in the Brain, your phone tells you who it’s from.',
     ],
   },

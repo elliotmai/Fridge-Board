@@ -1,0 +1,909 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { FEEDBACK_URL } from '@/config/app';
+import { useTheme } from '@/context/ThemeContext';
+import { callApi } from '@/data/api';
+import { forgetJoinCode, joinLink, pendingJoinCode } from './joinCode';
+import { connectGoogle, GOOGLE_CHANGED, googleStatus, takeGoogleResult } from './googleConnect';
+import {
+  authMessage, brainKeys, makeBrainKey, revokeBrainKey, createAccount, createHousehold, eventPartners, householdMessage, makeEventPartner, removeEventPartner, removeMember, inviteCode, newInviteCode, joinHousehold, myHousehold,
+  pairAsScreen, removeScreen, screenCode, setScreenShare, showCode, resendConfirmation, resetPassword, setMyName, setNewPassword, signInWithEmail, signInWithGoogle, signOut,
+} from './account';
+
+/**
+ * Settings: one sheet for everything Hive keeps for you. On a phone it is a
+ * list that opens one page at a time (Back returns to the list); on a tablet
+ * or computer the list stays on the left and the page shows beside it.
+ *
+ * Pages: account (sign in, your name), household (people, invites, event
+ * partners), screen (household screens and what of yours they show), google,
+ * notify (phone notifications through ntfy), brain (Hive Brain keys) and
+ * device (home screen, idle, theme). `start` opens straight to one of them.
+ */
+export function Settings({ start = null, user, recovering, account, settings, setSettings, onResetLayout, onClose, onLook, onEdit }) {
+  const wide = useWide();
+  const signedIn = Boolean(user && !user.screen);
+  const pages = visiblePages(account, user);
+  const fix = (p) => (p && pages.includes(p) ? p : p === 'google' || p === 'household' ? (pages.includes('account') ? 'account' : null) : null);
+  const [page, setPage] = useState(() => fix(recovering ? 'account' : start || (signedIn && pendingJoinCode() ? 'household' : null)));
+  const valid = page && pages.includes(page) ? page : null;
+  const shown = valid || (wide ? pages[0] : null);
+
+  const [household, reloadHousehold] = useLoad(signedIn ? myHousehold : null);
+  const [google, reloadGoogle] = useLoad(signedIn ? googleStatus : null, (e) => ({ connected: false, failed: true, reason: e.message }));
+  const [keys, reloadKeys] = useLoad(signedIn ? brainKeys : null, () => []);
+  const [name, setName] = useState(user?.name || '');
+  useEffect(() => { setName(user?.name || ''); }, [user?.name]);
+
+  const ref = useRef(null);
+  useEffect(() => {
+    const prev = document.activeElement;
+    ref.current?.querySelector('.set-close')?.focus();
+    const esc = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', esc);
+    return () => { window.removeEventListener('keydown', esc); prev?.focus?.(); };
+  }, [onClose]);
+  // A new page puts focus on its title, so a screen reader hears where it is.
+  const body = useRef(null);
+  useEffect(() => { if (page) body.current?.querySelector('h2')?.focus({ preventScroll: true }); body.current?.scrollTo?.(0, 0); }, [page]);
+
+  const ctx = {
+    user, account, settings, setSettings, onResetLayout, onLook, onEdit, recovering, onClose,
+    household, reloadHousehold, google, reloadGoogle, keys, reloadKeys, name, setName, go: setPage,
+  };
+  const listing = <SettingsList ctx={ctx} pages={pages} current={wide ? shown : null} onPick={setPage} />;
+
+  return (
+    <div className="scrim hive-layer" onClick={onClose}>
+      <div className={`sheet-panel settings ${wide ? 'two-pane' : ''}`} role="dialog" aria-modal="true" aria-label="Settings" ref={ref} onClick={(e) => e.stopPropagation()}>
+        <header className="set-top">
+          {!wide && valid ? (
+            <button className="set-back" onClick={() => setPage(null)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6" /></svg>Settings</button>
+          ) : <h1>Settings</h1>}
+          <button className="pill set-close" onClick={onClose}>Done</button>
+        </header>
+        {wide ? (
+          <div className="set-panes">
+            <nav className="set-nav" aria-label="Settings sections">{listing}</nav>
+            <div className="set-body" ref={body}><Page key={shown} id={shown} ctx={ctx} /></div>
+          </div>
+        ) : (
+          <div className="set-body" ref={body}>{valid ? <Page key={valid} id={valid} ctx={ctx} /> : listing}</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Which pages make sense for who's here. */
+function visiblePages(account, user) {
+  if (!account?.on) return ['device'];
+  if (!user) return ['account', 'screen', 'device'];
+  if (user.screen) return ['account', 'device'];
+  return ['account', 'household', 'screen', 'google', 'notify', 'brain', 'device'];
+}
+
+function useWide() {
+  const q = '(min-width: 860px) and (min-height: 560px)';
+  const [wide, setWide] = useState(() => typeof matchMedia !== 'undefined' && matchMedia(q).matches);
+  useEffect(() => {
+    const m = matchMedia(q);
+    const on = () => setWide(m.matches);
+    m.addEventListener?.('change', on);
+    return () => m.removeEventListener?.('change', on);
+  }, []);
+  return wide;
+}
+
+/** [value, reload]: undefined while loading. `fn` null means nothing to load. */
+function useLoad(fn, onError = () => null) {
+  const [v, setV] = useState(undefined);
+  const fnRef = useRef(fn); fnRef.current = fn;
+  const errRef = useRef(onError); errRef.current = onError;
+  const has = Boolean(fn);
+  const reload = useCallback(() => {
+    if (!fnRef.current) return;
+    fnRef.current().then(setV).catch((e) => setV(errRef.current(e)));
+  }, []);
+  useEffect(() => { if (has) reload(); }, [has, reload]);
+  return [v, reload];
+}
+
+function useRun() {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState({ text: '', bad: false });
+  const run = async (fn, explain = authMessage) => {
+    setBusy(true); setMsg({ text: '', bad: false });
+    try { return await fn(); } catch (e) { const t = explain(e); if (t) setMsg({ text: t, bad: true }); return undefined; } finally { setBusy(false); }
+  };
+  const Msg = () => (msg.text ? <p className={`auth-msg ${msg.bad ? 'bad' : ''}`} role={msg.bad ? 'alert' : 'status'}>{msg.text}</p> : null);
+  return { busy, run, setMsg, Msg };
+}
+
+/* ------------------------------------------------------------- pieces -- */
+
+const initial = (s) => (String(s || '').trim()[0] || '?').toUpperCase();
+
+/** A person, drawn as one cell of the hive. */
+function Cell({ name, me = false, big = false }) {
+  return <span className={`cell ${me ? 'me' : ''} ${big ? 'big' : ''}`} aria-hidden="true"><span>{initial(name)}</span></span>;
+}
+
+const I = {
+  people: <><circle cx="9" cy="8.5" r="3.2" /><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5" /><circle cx="16.5" cy="9.5" r="2.5" /><path d="M15.5 14.2c2.6-.2 4.5 1.4 5 4.3" /></>,
+  screen: <><rect x="3.5" y="4.5" width="17" height="12" rx="2" /><path d="M9 20h6M12 16.5V20" /></>,
+  calendar: <><rect x="4" y="5.5" width="16" height="14.5" rx="2.5" /><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" /><path d="M9 14.5l2 2 4-4" /></>,
+  bell: <><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2h-14z" /><path d="M10 20.5a2 2 0 0 0 4 0" /></>,
+  key: <><circle cx="8" cy="15" r="4" /><path d="M11 12l8.5-8.5M16 7l2.5 2.5M14 9l2 2" /></>,
+  home: <><path d="M3.5 11L12 4l8.5 7" /><path d="M5.5 9.5V20h13V9.5" /><path d="M10 20v-5h4v5" /></>,
+};
+const Icon = ({ k }) => <span className="set-ico" aria-hidden="true"><svg viewBox="0 0 24 24">{I[k]}</svg></span>;
+const Chev = () => <svg className="set-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>;
+
+function Group({ label, foot, top = false, children }) {
+  const H = top ? 'h2' : 'h3'; // the list sits under the sheet's h1; a page's groups under its h2
+  return (
+    <section className="set-group">
+      {label && <H className="set-label">{label}</H>}
+      <div className="set-list">{children}</div>
+      {foot && <p className="set-foot">{foot}</p>}
+    </section>
+  );
+}
+
+/** One line in a list. With onClick it's a button that goes somewhere; otherwise it holds a control. */
+function Row({ icon, lead, title, sub, value, onClick, current, children, tone, className = '' }) {
+  const inner = (
+    <>
+      {lead}{icon && <Icon k={icon} />}
+      <span className="set-text"><b className={tone ? `tone-${tone}` : ''}>{title}</b>{sub && <small>{sub}</small>}</span>
+      {value != null && <span className="set-value">{value}</span>}
+      {children}
+      {onClick && <Chev />}
+    </>
+  );
+  if (onClick) return <button className={`set-item set-go ${className}`} onClick={onClick} aria-current={current ? 'page' : undefined}>{inner}</button>;
+  return <div className={`set-item ${className}`}>{inner}</div>;
+}
+
+function PageHead({ title, intro }) {
+  return (
+    <div className="set-head">
+      <h2 tabIndex={-1}>{title}</h2>
+      {intro && <p>{intro}</p>}
+    </div>
+  );
+}
+
+function Dot({ tone }) { return <i className={`set-dot ${tone}`} aria-hidden="true" />; }
+
+/* --------------------------------------------------------------- list -- */
+
+function SettingsList({ ctx, pages, current, onPick }) {
+  const { user, household, google, keys, name } = ctx;
+  const has = (p) => pages.includes(p);
+  const pick = (p) => () => onPick(p);
+  const gState = googleSummary(google);
+  return (
+    <>
+      {has('account') ? (
+        <button className="set-me" onClick={pick('account')} aria-current={current === 'account' ? 'page' : undefined}>
+          {user && !user.screen ? <Cell name={name || user.email} me big /> : <span className="cell big ghost" aria-hidden="true"><span>{user?.screen ? <svg viewBox="0 0 24 24">{I.screen}</svg> : '?'}</span></span>}
+          <span className="set-text">
+            <b>{!user ? 'Sign in to Hive' : user.screen ? name || 'Household screen' : name || 'Add your name'}</b>
+            <small>{!user ? 'One account for Hive and every app in it.'
+              : user.screen ? 'This device is the household screen'
+              : !user.verified ? `Confirm ${user.email} to finish` : user.email}</small>
+          </span>
+          <Chev />
+        </button>
+      ) : (
+        <div className="set-me static">
+          <span className="cell big ghost" aria-hidden="true"><span>?</span></span>
+          <span className="set-text"><b>Hive account</b><small>Not set up yet. Until it is, each app asks you to sign in on its own.</small></span>
+        </div>
+      )}
+
+      {(has('household') || has('screen')) && (
+        <Group top label="Household">
+          {has('household') && (
+            <Row icon="people" title={household ? household.name : 'Household'} current={current === 'household'} onClick={pick('household')}
+              sub={household === undefined ? 'Loading…' : household ? `${household.members.length} ${household.members.length === 1 ? 'person' : 'people'}` : 'Start one, or join with a code'}
+              value={household?.members?.length ? <span className="cells">{household.members.slice(0, 4).map((m) => <Cell key={m.id} name={m.name} me={m.me} />)}</span> : null} />
+          )}
+          {has('screen') && (
+            <Row icon="screen" title="Household screen" current={current === 'screen'} onClick={pick('screen')}
+              sub={!user ? 'Make this device the fridge screen' : household?.screens?.length ? household.screens.map((s) => s.name).join(', ') : 'The shared tablet, like the one on the fridge'} />
+          )}
+        </Group>
+      )}
+
+      {has('google') && (
+        <Group top label="Connected">
+          <Row icon="calendar" title="Google Calendar & Tasks" current={current === 'google'} onClick={pick('google')}
+            value={<span className="set-status"><Dot tone={gState.tone} /><span className="set-status-text">{gState.short}</span></span>} />
+          <Row icon="bell" title="Phone notifications" sub="With the free ntfy app" current={current === 'notify'} onClick={pick('notify')} />
+          <Row icon="key" title="Brain keys" current={current === 'brain'} onClick={pick('brain')}
+            value={keys === undefined ? null : keys.length ? `${keys.length}` : 'None'} />
+        </Group>
+      )}
+
+      <Group top label="This device">
+        <Row icon="home" title="Home screen" sub="Wallpaper, layout, theme, what it opens to" current={current === 'device'} onClick={pick('device')} />
+      </Group>
+
+      <p className="set-end">
+        <a href={FEEDBACK_URL} target="_blank" rel="noopener noreferrer">Report a bug or ask for a feature</a>
+        {user && <button onClick={() => signOut()}>{user.screen ? 'Stop being the household screen' : 'Sign out'}</button>}
+      </p>
+    </>
+  );
+}
+
+function googleSummary(s) {
+  if (s === undefined) return { tone: 'wait', short: 'Checking' };
+  if (s?.failed) return { tone: 'warn', short: 'Can’t check' };
+  if (!s?.connected) return { tone: 'off', short: 'Not connected' };
+  const bad = [s.calendar, s.tasks].some((v) => v !== undefined && v !== true);
+  return bad ? { tone: 'warn', short: 'Needs a look' } : { tone: 'ok', short: 'Connected' };
+}
+
+function Page({ id, ctx }) {
+  if (id === 'account') return <AccountPage ctx={ctx} />;
+  if (id === 'household') return <HouseholdPage ctx={ctx} />;
+  if (id === 'screen') return <ScreenPage ctx={ctx} />;
+  if (id === 'google') return <GooglePage ctx={ctx} />;
+  if (id === 'notify') return <NotifyPage />;
+  if (id === 'brain') return <BrainPage ctx={ctx} />;
+  if (id === 'device') return <DevicePage ctx={ctx} />;
+  return null;
+}
+
+/* ------------------------------------------------------------ account -- */
+
+function AccountPage({ ctx }) {
+  const { user, recovering, onClose } = ctx;
+  if (recovering && user) return <><PageHead title="New password" /><NewPassword /></>;
+  if (!user) {
+    return (
+      <>
+        <PageHead title="Sign in to Hive" intro="One account for Hive and every app in it. Already have an account in one of your apps? Sign in with that email and password." />
+        {pendingJoinCode() && <p className="auth-msg" role="status">You&rsquo;ve been invited to a household. Sign in or create an account, then join it under Household.</p>}
+        <SignedOut onDone={pendingJoinCode() ? () => ctx.go('household') : onClose} />
+      </>
+    );
+  }
+  if (user.screen) return <ScreenSignedIn ctx={ctx} />;
+  return <You ctx={ctx} />;
+}
+
+function You({ ctx }) {
+  const { user, name, setName, reloadHousehold } = ctx;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(name);
+  const { busy, run, Msg } = useRun();
+  const save = async (e) => {
+    e.preventDefault();
+    const saved = await run(() => setMyName(draft));
+    if (saved) { setName(saved); setDraft(saved); setEditing(false); reloadHousehold(); }
+  };
+  return (
+    <>
+      <div className="set-hero">
+        <Cell name={name || user.email} me big />
+        <div><h2 tabIndex={-1}>{name || 'Add your name'}</h2><p>{user.email}</p></div>
+      </div>
+      <Group label="Your name" foot="What your household sees in Hive, on the fridge board and in the apps.">
+        {editing ? (
+          <form className="set-item set-form" onSubmit={save}>
+            <label className="set-field"><span className="sr-only">Your name</span>
+              <input value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={60} autoComplete="name" autoFocus required />
+            </label>
+            <span className="row-actions">
+              <button className="pill strong" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+              <button className="pill" type="button" disabled={busy} onClick={() => { setDraft(name); setEditing(false); }}>Cancel</button>
+            </span>
+          </form>
+        ) : (
+          <Row title={name || 'No name yet'}><button className="pill" onClick={() => { setDraft(name); setEditing(true); }}>{name ? 'Change' : 'Add'}</button></Row>
+        )}
+      </Group>
+      <Msg />
+      <Group label="Email" foot={user.verified ? null : 'Open the link we emailed you to confirm this address.'}>
+        <Row title={user.email} value={<span className="set-status"><Dot tone={user.verified ? 'ok' : 'warn'} />{user.verified ? 'Confirmed' : 'Not confirmed'}</span>} />
+        <Row title="Sign out of Hive" sub="On this device, in every Hive app"><button className="pill" onClick={() => signOut()}>Sign out</button></Row>
+      </Group>
+    </>
+  );
+}
+
+function SignedOut({ onDone }) {
+  const [mode, setMode] = useState('in'); // 'in' | 'new' | 'reset' | 'sent'
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const { busy, run, setMsg, Msg } = useRun();
+  const go = (m) => { setMode(m); setMsg({ text: '' }); };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (mode === 'in') { if ((await run(() => signInWithEmail(email, password).then(() => true))) === true) onDone(); }
+    else if (mode === 'new') { const r = await run(() => createAccount(name, email, password)); if (r?.needsConfirm) go('sent'); }
+    else if (await run(() => resetPassword(email).then(() => true))) setMsg({ text: `If ${email.trim()} has a Hive account, a link to reset the password is on its way.`, bad: false });
+  };
+
+  if (mode === 'sent') {
+    return (
+      <div className="confirm set-card">
+        <h3>Check your email</h3>
+        <p>We sent a link to <b>{email.trim()}</b>. Open it on this device to confirm it’s your address, and you’ll come back here signed in.</p>
+        <Msg />
+        <div className="confirm-row">
+          <button className="link-btn" disabled={busy} onClick={async () => { if (await run(() => resendConfirmation(email).then(() => true))) setMsg({ text: 'Sent again. Check your spam folder too.', bad: false }); }}>Send the email again</button>
+          <button className="link-btn" onClick={() => go('in')}>Back to sign in</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="set-card">
+      {mode !== 'reset' && (
+        <div className="seg" role="tablist" aria-label="Sign in or create an account">
+          <button role="tab" aria-selected={mode === 'in'} onClick={() => go('in')}>Sign in</button>
+          <button role="tab" aria-selected={mode === 'new'} onClick={() => go('new')}>Create account</button>
+        </div>
+      )}
+      {mode === 'reset' && <h3 className="set-card-title">Reset your password</h3>}
+      <form className="auth-form" onSubmit={submit}>
+        {mode === 'new' && <label>Name<input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></label>}
+        <label>Email<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" inputMode="email" /></label>
+        {mode !== 'reset' && (
+          <label>Password<input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === 'new' ? 'new-password' : 'current-password'} /></label>
+        )}
+        <Msg />
+        <button className="pill strong wide" type="submit" disabled={busy}>
+          {busy ? 'One moment…' : mode === 'in' ? 'Sign in' : mode === 'new' ? 'Create account' : 'Send reset link'}
+        </button>
+        {mode === 'in' && <button type="button" className="link-btn" onClick={() => go('reset')}>Forgot your password?</button>}
+        {mode === 'reset' && <button type="button" className="link-btn" onClick={() => go('in')}>Back to sign in</button>}
+        {mode === 'new' && <p className="sheet-note">We’ll send a link to confirm your email.</p>}
+      </form>
+      {mode !== 'reset' && (
+        <>
+          <div className="or"><span>or</span></div>
+          <button className="pill wide" disabled={busy} onClick={() => run(signInWithGoogle)}>Continue with Google</button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function NewPassword() {
+  const [password, setPassword] = useState('');
+  const [done, setDone] = useState(false);
+  const { busy, run, Msg } = useRun();
+  if (done) return <p className="auth-msg" role="status">Password changed. You’re signed in.</p>;
+  return (
+    <form className="auth-form set-card" onSubmit={async (e) => { e.preventDefault(); if (await run(() => setNewPassword(password).then(() => true))) setDone(true); }}>
+      <label>New password<input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" /></label>
+      <Msg />
+      <button className="pill strong wide" type="submit" disabled={busy}>{busy ? 'One moment…' : 'Save password'}</button>
+    </form>
+  );
+}
+
+/** This device is a household screen: signed in as the household, not as a person. */
+function ScreenSignedIn({ ctx }) {
+  const { user } = ctx;
+  const [h, setH] = useState(undefined);
+  useEffect(() => { myHousehold().then(setH).catch(() => setH(null)); }, []);
+  return (
+    <>
+      <PageHead title={user.name || 'Household screen'} intro={h?.name ? `The ${h.name} household screen.` : 'A household screen.'} />
+      <Group foot="The kitchen, the farm and chores are the household’s, so they show here. Nobody’s own calendar, tasks, trips or drinks do. An owner can remove this screen from their own Settings.">
+        <Row title="Use it as yourself" sub="Stops being the household screen here, then you can sign in"><button className="pill" onClick={() => signOut()}>Stop</button></Row>
+      </Group>
+    </>
+  );
+}
+
+/* ---------------------------------------------------------- household -- */
+
+function HouseholdPage({ ctx }) {
+  const { household: h, reloadHousehold: load } = ctx;
+  const [name, setName] = useState('Our household');
+  const [code, setCode] = useState(pendingJoinCode);
+  const [invite, setInvite] = useState('');
+  const [joining, setJoining] = useState(() => Boolean(pendingJoinCode()));
+  const [copied, setCopied] = useState(false);
+  const [partners, setPartners] = useState([]);
+  const [open, setOpen] = useState(null); // member id whose actions are showing
+  const [confirm, setConfirm] = useState(null); // { id, kind: 'remove' | 'partner' | 'leave' }
+  const { busy, run, Msg } = useRun();
+  const hid = h?.id;
+  const loadPartners = useCallback(() => { if (hid) eventPartners(hid).then(setPartners).catch(() => setPartners([])); }, [hid]);
+  useEffect(loadPartners, [loadPartners]);
+
+  const join = async (e) => {
+    e.preventDefault();
+    const ok = await run(() => joinHousehold(code), householdMessage);
+    if (ok) { forgetJoinCode(); setCode(''); setJoining(false); load(); }
+  };
+  const share = async () => {
+    const link = joinLink(invite);
+    const text = `Join our household in Hive: ${link} (or enter the code ${invite} in Hive, Settings, Household).`;
+    try {
+      if (navigator.share) { await navigator.share({ title: 'Join our household in Hive', text, url: link }); return; }
+      await navigator.clipboard.writeText(link);
+      setCopied(true); setTimeout(() => setCopied(false), 2500);
+    } catch { /* cancelled */ }
+  };
+  const doConfirm = async () => {
+    const c = confirm;
+    await run(() => (c.kind === 'partner' ? makeEventPartner(h.id, c.id, true) : removeMember(h.id, c.id)), householdMessage);
+    setConfirm(null); setOpen(null); load(); loadPartners();
+  };
+  const joinForm = (cta) => (
+    <form className="auth-form" onSubmit={join}>
+      <label>Household code<input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} autoCapitalize="characters" autoComplete="off" placeholder="7F3K9Q2B" required /></label>
+      <button className="pill strong wide" type="submit" disabled={busy}>{cta}</button>
+    </form>
+  );
+
+  if (h === undefined) return <><PageHead title="Household" /><p className="sheet-note">Loading your household…</p></>;
+
+  if (!h) {
+    return (
+      <>
+        <PageHead title="Household" intro="The people you share Hive with: shopping, meals, chores, the farm and trips. Personal things, like your journal, stay yours." />
+        {code && <div className="set-card"><h3 className="set-card-title">You&rsquo;ve been invited</h3>{joinForm('Join this household')}</div>}
+        <div className="set-card">
+          <h3 className="set-card-title">Start a household</h3>
+          <form className="auth-form" onSubmit={async (e) => { e.preventDefault(); if (await run(() => createHousehold(name), householdMessage)) load(); }}>
+            <label>Name<input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required /></label>
+            <button className={`pill wide ${code ? '' : 'strong'}`} type="submit" disabled={busy}>Start a household</button>
+          </form>
+        </div>
+        {!code && <div className="set-card"><h3 className="set-card-title">Join one with its code</h3>{joinForm('Join')}</div>}
+        <Msg />
+      </>
+    );
+  }
+
+  const owner = h.role === 'owner';
+  const me = h.members.find((m) => m.me);
+  const sheetNote = (c, who) => (c.kind === 'remove'
+    ? `${who} leaves the household: shopping, meals, chores, the farm and trips. Their own things stay theirs.`
+    : `${who} leaves the household but keeps planning every KitchenHub event with you, and nothing else.`);
+
+  return (
+    <>
+      <PageHead title={h.name} intro="Shopping, meals, chores, the farm and trips are shared here. Personal things, like your journal, stay yours." />
+      <Group label={`${h.members.length} ${h.members.length === 1 ? 'person' : 'people'}`}>
+        {h.members.map((m) => {
+          const canAct = owner && !m.me;
+          const isOpen = open === m.id;
+          return (
+            <div className={`set-member ${isOpen ? 'open' : ''}`} key={m.id}>
+              <Row lead={<Cell name={m.name} me={m.me} />} title={`${m.name}${m.me ? ' (you)' : ''}`} sub={m.email}
+                value={m.role === 'owner' ? <span className="set-chip">Owner</span> : null}>
+                {canAct && <button className="pill" aria-expanded={isOpen} onClick={() => { setOpen(isOpen ? null : m.id); setConfirm(null); }}>{isOpen ? 'Close' : 'Manage'}</button>}
+              </Row>
+              {isOpen && (
+                <div className="set-drawer">
+                  {confirm?.id === m.id ? (
+                    <>
+                      <p>{sheetNote(confirm, m.name)}</p>
+                      <span className="row-actions">
+                        <button className="pill" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button>
+                        <button className={`pill ${confirm.kind === 'remove' ? 'danger' : 'strong'}`} disabled={busy} onClick={doConfirm}>{confirm.kind === 'remove' ? `Remove ${m.name}` : 'Make event partner'}</button>
+                      </span>
+                    </>
+                  ) : (
+                    <span className="row-actions start">
+                      <button className="pill" disabled={busy} onClick={() => setConfirm({ id: m.id, kind: 'partner' })}>Make event partner</button>
+                      <button className="pill" disabled={busy} onClick={() => setConfirm({ id: m.id, kind: 'remove' })}>Remove from household</button>
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </Group>
+
+      {owner && (
+        <Group label="Invite someone" foot={invite ? 'The code doesn’t expire. Make a new one to stop this one working.' : 'They open the link, or enter the code in Hive under Settings, Household.'}>
+          {invite ? (
+            <div className="set-item set-invite">
+              <span className="set-text"><small>Household code</small><b className="code-big">{invite}</b></span>
+              <span className="row-actions">
+                <button className="pill strong" onClick={share}>{copied ? 'Link copied' : 'Share link'}</button>
+                <button className="pill" disabled={busy} onClick={async () => { const c = await run(() => newInviteCode(h.id), householdMessage); if (c) setInvite(c); }}>New code</button>
+              </span>
+            </div>
+          ) : (
+            <Row title="Household code" sub="Share it to add someone"><button className="pill" disabled={busy} onClick={async () => { const c = await run(() => inviteCode(h.id), householdMessage); if (c) setInvite(c); }}>Show code</button></Row>
+          )}
+        </Group>
+      )}
+
+      {partners.length > 0 && (
+        <Group label="Event partners" foot="They plan every KitchenHub event with your household, and see nothing else.">
+          {partners.map((p) => (
+            <Row key={p.user_id} lead={<Cell name={p.name} />} title={p.name} sub={`${p.email}${p.can_edit ? '' : ', view only'}`}>
+              {owner && <button className="pill" disabled={busy} onClick={async () => { await run(() => removeEventPartner(h.id, p.user_id), householdMessage); loadPartners(); }}>Remove</button>}
+            </Row>
+          ))}
+        </Group>
+      )}
+
+      <Group label="Somewhere else">
+        {joining ? (
+          <div className="set-item set-form col">
+            <p className="set-help">You&rsquo;ll move from {h.name} to the household whose code this is. Your own things, like your journal, come with you.</p>
+            {joinForm('Join with this code')}
+            <button className="link-btn" disabled={busy} onClick={() => { forgetJoinCode(); setCode(''); setJoining(false); }}>Cancel</button>
+          </div>
+        ) : (
+          <Row title="Join another household" sub="With the code someone sent you"><button className="pill" onClick={() => setJoining(true)}>Enter code</button></Row>
+        )}
+        {!owner && me && (
+          confirm?.kind === 'leave' ? (
+            <div className="set-item set-form col">
+              <p className="set-help">You stop sharing shopping, meals, chores, the farm and trips with {h.name}. Your own things stay yours.</p>
+              <span className="row-actions">
+                <button className="pill" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button>
+                <button className="pill danger" disabled={busy} onClick={async () => { await run(() => removeMember(h.id, me.id), householdMessage); setConfirm(null); load(); }}>Leave {h.name}</button>
+              </span>
+            </div>
+          ) : <Row title="Leave household"><button className="pill" onClick={() => setConfirm({ kind: 'leave' })}>Leave</button></Row>
+        )}
+      </Group>
+      <Msg />
+    </>
+  );
+}
+
+/* ------------------------------------------------- household screen -- */
+
+const SHARES = [
+  ['google', 'Calendar and Google Tasks'],
+  ['learnleaf', 'LearnLeaf tasks'],
+  ['wander', 'Trips from Wander'],
+];
+
+function ScreenPage({ ctx }) {
+  const { user, household: h, reloadHousehold } = ctx;
+  return (
+    <>
+      <PageHead title="Household screen" intro="A shared device, like the fridge tablet, signed in as the household: the kitchen, the farm and chores, and nobody’s own calendar, tasks, trips or drinks." />
+      {user && <ShareOnScreen user={user} />}
+      {h && <Screens h={h} onChange={reloadHousehold} />}
+      <BecomeScreen signedIn={Boolean(user)} />
+    </>
+  );
+}
+
+/** What of mine the household screen shows beside everyone else's. Off until I turn it on. */
+function ShareOnScreen({ user }) {
+  const [share, setShare] = useState(user.share || {});
+  const { busy, run, Msg } = useRun();
+  const flip = async (key) => {
+    const next = await run(() => setScreenShare(key, !share[key]));
+    if (next) setShare(next);
+  };
+  return (
+    <>
+      <Group label="Your things on it" foot="Shown with your initial. Anyone in the kitchen can see the screen, so each person chooses. Drinks are always there to add to.">
+        {SHARES.map(([key, label]) => (
+          <label className="set-item" key={key}>
+            <span className="set-text"><b>{label}</b></span>
+            <input type="checkbox" className="switch-input" role="switch" checked={!!share[key]} disabled={busy} onChange={() => flip(key)} />
+          </label>
+        ))}
+      </Group>
+      <Msg />
+    </>
+  );
+}
+
+/** Owner: the household's screens, and a code to add one. */
+function Screens({ h, onChange }) {
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState('Kitchen screen');
+  const [made, setMade] = useState(null); // { code, expiresAt }
+  const [confirm, setConfirm] = useState(null);
+  const { busy, run, Msg } = useRun();
+  if (h.role !== 'owner' && !h.screens.length) return null;
+  const owner = h.role === 'owner';
+  const left = made ? Math.max(0, Math.round((made.expiresAt - Date.now()) / 60000)) : 0;
+  return (
+    <>
+      <Group label={`${h.name}’s screens`}>
+        {h.screens.map((s) => (
+          confirm === s.id ? (
+            <div className="set-item set-form col" key={s.id}>
+              <p className="set-help"><b>{s.name}</b> is signed out straight away and shows nothing until it&rsquo;s set up again with a new code.</p>
+              <span className="row-actions">
+                <button className="pill" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button>
+                <button className="pill danger" disabled={busy} onClick={async () => { await run(() => removeScreen(s.id), householdMessage); setConfirm(null); onChange(); }}>Remove {s.name}</button>
+              </span>
+            </div>
+          ) : (
+            <Row key={s.id} icon="screen" title={s.name} sub={`Signed in as ${h.name}`}>
+              {owner && <button className="pill" disabled={busy} onClick={() => setConfirm(s.id)}>Remove</button>}
+            </Row>
+          )
+        ))}
+        {!h.screens.length && <Row title="No screens yet" sub="Add one for the tablet on the fridge" />}
+        {owner && (made ? (
+          <div className="set-item set-form col">
+            <p className="set-help">On the screen, open Hive, then Settings, Household screen, and enter this code. It works once, for {left || 'less than a'} minute{left === 1 ? '' : 's'}.</p>
+            <b className="code-big set-code">{showCode(made.code)}</b>
+            <button className="pill wide" onClick={() => { setMade(null); setAdding(false); onChange(); }}>Done</button>
+          </div>
+        ) : adding ? (
+          <form className="set-item set-form col" onSubmit={async (e) => { e.preventDefault(); const r = await run(() => screenCode(h.id, name), householdMessage); if (r) setMade(r); }}>
+            <div className="auth-form"><label>Name it<input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required /></label></div>
+            <span className="row-actions">
+              <button type="button" className="pill" onClick={() => setAdding(false)}>Cancel</button>
+              <button className="pill strong" type="submit" disabled={busy}>Make a code</button>
+            </span>
+          </form>
+        ) : (
+          <button className="set-item set-go add" onClick={() => setAdding(true)}><span className="set-plus" aria-hidden="true">+</span><span className="set-text"><b>Add a household screen</b></span></button>
+        ))}
+      </Group>
+      <Msg />
+    </>
+  );
+}
+
+/** On the device that should be the screen: enter the code an owner made. */
+function BecomeScreen({ signedIn = false }) {
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState('');
+  const [done, setDone] = useState('');
+  const { busy, run, Msg } = useRun();
+  return (
+    <Group label="This device" foot={signedIn ? 'You’ll be signed out here, and only here.' : 'An owner makes the code in their own Hive, under Settings, Household screen.'}>
+      {done ? (
+        <Row title={`This device is now ${done}`} sub="Signed in as the household" />
+      ) : open ? (
+        <form className="set-item set-form col" onSubmit={async (e) => { e.preventDefault(); const n = await run(() => pairAsScreen(code), householdMessage); if (n) setDone(n); }}>
+          <div className="auth-form"><label>Screen code<input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} autoCapitalize="characters" autoComplete="off" placeholder="ABCD-EF23" required /></label></div>
+          <Msg />
+          <span className="row-actions">
+            <button type="button" className="pill" onClick={() => setOpen(false)}>Cancel</button>
+            <button className="pill strong" type="submit" disabled={busy}>{busy ? 'Setting up…' : 'Make this the household screen'}</button>
+          </span>
+        </form>
+      ) : (
+        <Row title="Make this device a household screen" sub="With a code from an owner"><button className="pill" onClick={() => setOpen(true)}>Enter code</button></Row>
+      )}
+    </Group>
+  );
+}
+
+/* ------------------------------------------------------------- google -- */
+
+function GooglePage({ ctx }) {
+  const { google: s, reloadGoogle } = ctx;
+  const [note, setNote] = useState(() => takeGoogleResult());
+  const { busy, run, Msg } = useRun();
+  useEffect(() => {
+    const on = () => { setNote(takeGoogleResult()); reloadGoogle(); };
+    window.addEventListener(GOOGLE_CHANGED, on);
+    return () => window.removeEventListener(GOOGLE_CHANGED, on);
+  }, [reloadGoogle]);
+  const sum = googleSummary(s);
+  const parts = s?.connected ? [['Calendar', s.calendar], ['Tasks', s.tasks]] : [];
+  return (
+    <>
+      <PageHead title="Google Calendar & Tasks" intro="Your calendar and Google Tasks on your board and widgets. Connect once; it stays connected." />
+      <div className={`set-state ${sum.tone}`} role="status">
+        <Dot tone={sum.tone} />
+        <span className="set-text">
+          <b>{s === undefined ? 'Checking with Google…' : sum.short}</b>
+          <small>{s === undefined ? 'One moment.' : s.failed ? `Couldn’t check: ${s.reason}` : s.connected ? (sum.tone === 'ok' ? 'Calendar and tasks are coming through.' : 'Google is holding something back. See below.') : 'Nothing from Google shows yet.'}</small>
+        </span>
+        <button className={`pill ${s?.connected && sum.tone === 'ok' ? '' : 'strong'}`} disabled={busy || s === undefined}
+          onClick={() => run(() => connectGoogle(), (e) => (e.code === 'signed_out' ? e.message : authMessage(e)))}>
+          {busy ? 'Opening Google…' : s?.connected ? 'Reconnect' : 'Connect Google'}
+        </button>
+      </div>
+      {note && <p className={`auth-msg ${note.ok ? '' : 'bad'}`} role={note.ok ? 'status' : 'alert'}>{note.message}</p>}
+      <Msg />
+      {parts.length > 0 && (
+        <Group label="What Google shares">
+          {parts.map(([n, v]) => (
+            <Row key={n} title={n} sub={v === true || v === undefined ? null : v}
+              value={<span className="set-status"><Dot tone={v === true || v === undefined ? 'ok' : 'warn'} />{v === true || v === undefined ? 'Working' : 'Not shared'}</span>} />
+          ))}
+        </Group>
+      )}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------- notify -- */
+
+/**
+ * Phone notifications through the free ntfy app (netlify/lib/notify.mjs).
+ * The topic is this person's alone and works like a password on ntfy's
+ * public server, so it is only shown here, to them, and only when asked.
+ */
+function NotifyPage() {
+  const [sub, setSub] = useState(undefined); // undefined: loading; null: not available
+  const [why, setWhy] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [tested, setTested] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    callApi('/api/notify/me').then((r) => { if (r.ok) setSub(r.data); else { setSub(null); setWhy(r.data?.error || 'Hive couldn’t be reached. Try again in a moment.'); } });
+  }, []);
+  const copy = async () => { try { await navigator.clipboard.writeText(sub.topic); setCopied(true); } catch { setCopied(false); } };
+  const test = async () => {
+    setBusy(true);
+    const r = await callApi('/api/notify/test', { method: 'POST' });
+    setBusy(false);
+    setTested(r.ok && r.data?.sent ? { ok: true, text: 'Sent. It should be on your phone in a few seconds.' }
+      : { ok: false, text: r.data?.error || 'ntfy didn’t take it. Try again in a minute.' });
+  };
+  return (
+    <>
+      <PageHead title="Phone notifications" intro="Messages, reminders and household news on your phone, with the free ntfy app. They only say what happened; the details stay in Hive." />
+      {sub === undefined && <p className="sheet-note">Loading…</p>}
+      {sub === null && <p className="auth-msg bad" role="alert">{why}</p>}
+      {sub && (
+        <>
+          <ol className="set-steps">
+            <li>
+              <b>Install ntfy on your phone</b>
+              <span className="row-actions start">
+                <a className="pill" href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noreferrer">iPhone</a>
+                <a className="pill" href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noreferrer">Android</a>
+              </span>
+            </li>
+            <li>
+              <b>Subscribe to your topic</b>
+              <small>On that phone, tap Open in ntfy, then Subscribe. Or in ntfy tap +, paste your topic, and Subscribe.</small>
+              <span className="row-actions start">
+                <a className="pill strong" href={sub.app}>Open in ntfy</a>
+                <button className="pill" onClick={copy}>{copied ? 'Copied' : 'Copy your topic'}</button>
+              </span>
+            </li>
+            <li>
+              <b>Send yourself a test</b>
+              <span className="row-actions start"><button className="pill" disabled={busy} onClick={test}>{busy ? 'Sending…' : 'Send a test'}</button></span>
+              {tested && <p className={`auth-msg ${tested.ok ? '' : 'bad'}`} role={tested.ok ? 'status' : 'alert'}>{tested.text}</p>}
+            </li>
+          </ol>
+          <p className="set-warn">Your topic works like a password: anyone who has it can read your notifications. Keep it to yourself, and don&rsquo;t paste it into chats.</p>
+        </>
+      )}
+    </>
+  );
+}
+
+/* -------------------------------------------------------------- brain -- */
+
+/**
+ * Hive Brain keys: each computer, cloud environment or agent that reports
+ * what it is doing gets its own. Shown once when made; revoke one and only
+ * that reporter stops.
+ */
+function BrainPage({ ctx }) {
+  const { keys, reloadKeys: load } = ctx;
+  const [adding, setAdding] = useState(false);
+  const [label, setLabel] = useState('My computer');
+  const [made, setMade] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const [confirm, setConfirm] = useState(null);
+  const { busy, run, Msg } = useRun();
+  const command = made ? `muster hooks install --key ${made}` : '';
+  const copy = async () => { try { await navigator.clipboard.writeText(command); setCopied(true); } catch { setCopied(false); } };
+  const when = (t) => (t ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : null);
+  return (
+    <>
+      <PageHead title="Brain keys" intro="Each computer or agent that tells Hive Brain what it’s working on gets its own key. A key can only add what you’re doing; it can’t read anything." />
+      {made && (
+        <div className="set-card set-reveal" role="status">
+          <h3 className="set-card-title">Copy this now. It won&rsquo;t be shown again.</h3>
+          <p className="set-help">On the computer, run:</p>
+          <code className="set-command">{command}</code>
+          <span className="row-actions start">
+            <button className="pill strong" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+            <button className="pill" onClick={() => { setMade(null); setAdding(false); setCopied(false); load(); }}>Done</button>
+          </span>
+          <p className="set-help">For cloud sessions, add the key as MUSTER_BRAIN_KEY in the cloud environment&rsquo;s variables instead.</p>
+        </div>
+      )}
+      <Group label="Your keys">
+        {keys === undefined && <Row title="Loading…" />}
+        {keys?.map((k) => (
+          confirm === k.hash ? (
+            <div className="set-item set-form col" key={k.hash}>
+              <p className="set-help"><b>{k.label}</b> stops reporting straight away. Everything it already reported stays.</p>
+              <span className="row-actions">
+                <button className="pill" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button>
+                <button className="pill danger" disabled={busy} onClick={async () => { await run(() => revokeBrainKey(k.hash)); setConfirm(null); load(); }}>Revoke key</button>
+              </span>
+            </div>
+          ) : (
+            <Row key={k.hash} icon="key" title={k.label} sub={k.last_used_at ? `Last reported ${when(k.last_used_at)}` : `Made ${when(k.created_at)}, not used yet`}>
+              <button className="pill" disabled={busy} onClick={() => setConfirm(k.hash)}>Revoke</button>
+            </Row>
+          )
+        ))}
+        {keys?.length === 0 && !made && <Row title="No keys yet" sub="Make one for each computer that runs Claude" />}
+        {!made && (adding ? (
+          <form className="set-item set-form col" onSubmit={async (e) => { e.preventDefault(); const k = await run(() => makeBrainKey(label)); if (k) setMade(k); }}>
+            <div className="auth-form"><label>What it&rsquo;s for<input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} required autoFocus /></label></div>
+            <span className="row-actions">
+              <button type="button" className="pill" onClick={() => setAdding(false)}>Cancel</button>
+              <button className="pill strong" type="submit" disabled={busy}>Make key</button>
+            </span>
+          </form>
+        ) : (
+          <button className="set-item set-go add" onClick={() => setAdding(true)}><span className="set-plus" aria-hidden="true">+</span><span className="set-text"><b>Make a brain key</b></span></button>
+        ))}
+      </Group>
+      <Msg />
+    </>
+  );
+}
+
+/* ------------------------------------------------------------- device -- */
+
+function DevicePage({ ctx }) {
+  const { settings, setSettings, onResetLayout, onLook, onEdit } = ctx;
+  const { theme, setTheme } = useTheme();
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <>
+      <PageHead title="Home screen" intro="These stay on this device." />
+      <Group>
+        <Row title="Wallpaper & look" sub="Colours, icons, columns, dock, badges, the clock screen" onClick={onLook} />
+        <Row title="Edit home screen" sub="Or press and hold any empty space" onClick={onEdit} />
+      </Group>
+      <Group label="Behaviour">
+        <label className="set-item">
+          <span className="set-text"><b>Opens to</b><small>On the fridge tablet, Fridge Board keeps it working like before</small></span>
+          <select value={settings.start} onChange={(e) => setSettings((s) => ({ ...s, start: e.target.value }))}>
+            <option value="home">Home screen</option>
+            <option value="board">Fridge Board</option>
+            <option value="clock">Clock screen</option>
+          </select>
+        </label>
+        <label className="set-item">
+          <span className="set-text"><b>When left alone</b><small>After 2 minutes on the home screen, or 15 in an app</small></span>
+          <select value={settings.idle} onChange={(e) => setSettings((s) => ({ ...s, idle: e.target.value, idleToBoard: e.target.value === 'board' }))}>
+            <option value="board">Fridge Board</option>
+            <option value="clock">Clock screen</option>
+            <option value="off">Stay put</option>
+          </select>
+        </label>
+        <div className="set-item">
+          <span className="set-text"><b>Theme</b></span>
+          <span className="seg" role="radiogroup" aria-label="Theme">
+            <button role="radio" aria-checked={theme === 'light'} onClick={() => setTheme('light')}>Light</button>
+            <button role="radio" aria-checked={theme === 'dark'} onClick={() => setTheme('dark')}>Dark</button>
+          </span>
+        </div>
+      </Group>
+      <Group foot="The layout is saved on this device for now. It follows your account once Hive sign-in is ready.">
+        {confirm ? (
+          <div className="set-item set-form col">
+            <p className="set-help">Apps and widgets go back to where Hive first put them. Your wallpaper and look stay.</p>
+            <span className="row-actions">
+              <button className="pill" onClick={() => setConfirm(false)}>Cancel</button>
+              <button className="pill danger" onClick={() => { onResetLayout(); setConfirm(false); }}>Reset layout</button>
+            </span>
+          </div>
+        ) : <Row title="Reset home screen layout"><button className="pill" onClick={() => setConfirm(true)}>Reset</button></Row>}
+      </Group>
+    </>
+  );
+}

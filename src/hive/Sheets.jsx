@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { AUDIENCE, CATALOG, appIds, appLook, appUrl } from '@/config/catalog';
-import { FEEDBACK_URL } from '@/config/app';
-import { useTheme } from '@/context/ThemeContext';
 import { AppIcon } from './Home';
 import { forgetFrame, markFrameReady } from './frameReady';
 import { locate, placedApps, placedWidgets, setStack, unstack } from './layout';
@@ -248,70 +246,6 @@ export function StackSheet({ stack, layout, setLayout, onClose }) {
             </div>
           </>
         )}
-      </div>
-    </div>
-  );
-}
-
-export function HiveSettings({ settings, setSettings, onResetLayout, onClose, account, onLook, onEdit }) {
-  const ref = useDialog(onClose);
-  const { theme, setTheme } = useTheme();
-  const [confirm, setConfirm] = useState(false);
-  return (
-    <div className="scrim hive-layer" onClick={onClose}>
-      <div className="sheet-panel" role="dialog" aria-modal="true" aria-label="Hive settings" ref={ref} onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-head"><h2>Hive settings</h2><button className="pill" onClick={onClose}>Close</button></div>
-        <div className="set-row">
-          {!account?.on ? (
-            <span><b>Hive account</b><small>Not set up yet. Until it is, each app asks you to sign in on its own.</small></span>
-          ) : (
-            <>
-              <span>
-                <b>{account.user?.verified ? account.user.name || 'Hive account' : 'Hive account'}</b>
-                <small>{!account.user ? 'Sign in once, and apps that support Hive sign you in by themselves.'
-                  : !account.user.verified ? `Confirm ${account.user.email} to finish.`
-                  : account.user.screen ? 'Household screen: signed in as the household'
-                  : account.user.email}</small>
-              </span>
-              <button className={`pill ${account.user?.verified ? '' : 'strong'}`} onClick={account.open} disabled={!account.ready}>
-                {!account.user ? 'Sign in' : !account.user.verified ? 'Confirm' : 'Manage'}
-              </button>
-            </>
-          )}
-        </div>
-        <button className="set-row set-link" onClick={onLook}>
-          <span><b>Wallpaper &amp; home screen</b><small>Wallpaper, colours, icons, columns, dock, badges, the clock screen.</small></span><span className="chev" aria-hidden="true">›</span>
-        </button>
-        <button className="set-row set-link" onClick={onEdit}>
-          <span><b>Edit home screen</b><small>Or press and hold any empty space.</small></span><span className="chev" aria-hidden="true">›</span>
-        </button>
-        <label className="set-row">
-          <span><b>Open to</b><small>On the fridge tablet, Fridge Board keeps it working like before.</small></span>
-          <select value={settings.start} onChange={(e) => setSettings((s) => ({ ...s, start: e.target.value }))}>
-            <option value="home">Home screen</option>
-            <option value="board">Fridge Board</option>
-            <option value="clock">Clock screen</option>
-          </select>
-        </label>
-        <label className="set-row">
-          <span><b>When left alone</b><small>After 2 minutes on the home screen, or 15 minutes in an app.</small></span>
-          <select value={settings.idle} onChange={(e) => setSettings((s) => ({ ...s, idle: e.target.value, idleToBoard: e.target.value === 'board' }))}>
-            <option value="board">Go to Fridge Board</option>
-            <option value="clock">Show the clock screen</option>
-            <option value="off">Stay where it is</option>
-          </select>
-        </label>
-        <label className="set-row">
-          <span><b>Theme</b></span>
-          <select value={theme} onChange={(e) => setTheme(e.target.value)}><option value="light">Light</option><option value="dark">Dark</option></select>
-        </label>
-        <div className="set-row">
-          <span><b>Home screen layout</b><small>Saved on this device for now. It follows your account once Hive sign-in is ready.</small></span>
-          {confirm
-            ? <button className="pill danger" onClick={() => { onResetLayout(); setConfirm(false); }}>Reset it</button>
-            : <button className="pill" onClick={() => setConfirm(true)}>Reset</button>}
-        </div>
-        <a className="feedback" href={FEEDBACK_URL} target="_blank" rel="noopener noreferrer">Report a bug or request a feature</a>
       </div>
     </div>
   );
