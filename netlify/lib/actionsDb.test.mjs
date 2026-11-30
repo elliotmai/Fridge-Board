@@ -375,3 +375,34 @@ test('an emailed booking with no trip drafts the trip; approving it lets the ema
   assert.match((await callAction('confirm', { draft_id: id2 }, { person: eli, context: () => ctx })).content[0].text, /dismissed/);
   await admin`delete from wander.docs where collection = 'trips' and data ->> 'name' in ('Lisbon', 'Porto') and data ->> 'created_by' = ${ELI}`;
 });
+
+test('an email that failed (Claude busy) is tried again, three tries in all; one being read is left alone', { skip }, async () => {
+  await ready;
+  const { runFor } = await import('./inbox.mjs');
+  await admin`delete from brain.inbox_seen where user_id = ${ELI}`;
+  const eli = person(ELI, 'Eli');
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body || '{}');
+    return Response.json({ messages: (body.skip || []).includes('gm9') ? [] : [{ id: 'gm9', from: 'Delta', subject: 'Your flight', date: '2026-11-30T17:00:00Z', text: 'DL 1' }] });
+  };
+  const ctx = contextFor(eli, { db: () => actor, fetchImpl });
+  const busy = { beta: { messages: { create: async () => { throw new Error('529 overloaded'); } } } };
+  const opts = { person: eli, claude: busy, context: () => ctx, send: async () => {} };
+  const err = console.error; console.error = () => {};
+  try {
+    for (let i = 1; i <= 3; i += 1) {
+      assert.equal((await runFor({ since: new Date().toISOString() }, opts)).read, 1, `try ${i}`);
+      const [row] = await admin`select outcome, tries from brain.inbox_seen where user_id = ${ELI} and message_id = 'gm9'`;
+      assert.deepEqual([row.outcome, row.tries], ['failed', i]);
+    }
+    // Three tries: left alone after that.
+    assert.equal((await runFor({ since: new Date().toISOString() }, opts)).read, 0);
+    // A fresh claim by another run isn't taken over.
+    await admin`update brain.inbox_seen set outcome = 'pending', tries = 1 where user_id = ${ELI} and message_id = 'gm9'`;
+    const [claimed] = await ctx.as((tx) => tx`insert into brain.inbox_seen (message_id, outcome) values ('gm9', 'pending')
+      on conflict (user_id, message_id) do update set tries = brain.inbox_seen.tries + 1
+        where brain.inbox_seen.outcome = 'pending' and brain.inbox_seen.seen_at < now() - interval '20 minutes'
+      returning message_id`);
+    assert.equal(claimed, undefined);
+  } finally { console.error = err; }
+});

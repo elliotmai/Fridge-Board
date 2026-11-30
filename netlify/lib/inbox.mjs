@@ -36,6 +36,7 @@ export const INBOX_TOOL_NAMES = [
 
 /** Emails read per person per run; the rest wait for the next run. */
 export const MAX_PER_RUN = 6;
+const MAX_TRIES = 3;
 /** How far back a run looks, at most. */
 const LOOKBACK_DAYS = 10;
 const MAX_TURNS = 10;
@@ -150,7 +151,11 @@ export async function runFor(watch, {
   const after = afterFor(watch, now);
   // What was already read in this window goes to Our Den, so it hands back the
   // oldest unread and a busy inbox never pushes an email past the end.
-  const seenRows = await ctx.as((tx) => tx`select message_id from brain.inbox_seen where seen_at >= to_timestamp(${after})`);
+  // A failed email (Claude busy, say) is tried again on later runs, three tries in all.
+  const seenRows = await ctx.as((tx) => tx`select message_id from brain.inbox_seen
+    where seen_at >= to_timestamp(${after})
+      and not (outcome = 'failed' and tries < ${MAX_TRIES})
+      and not (outcome = 'pending' and seen_at < now() - interval '20 minutes')`);
   const seen = new Set(seenRows.map((x) => x.message_id));
   const r = await ctx.fetchApp('ourden', '/api/board/google/mail', { method: 'POST', body: { after, max: MAX_PER_RUN, skip: [...seen] }, timeoutMs: 25000 });
   if (r.status !== 200) return { read: 0, drafted: 0, lines: [], error: r.body?.error || `Our Den answered ${r.status}` };
@@ -161,6 +166,14 @@ export async function runFor(watch, {
   const lines = [];
   let drafted = 0;
   for (const m of todo) {
+    // Claim it first, so a run that overlaps this one (Check now, twice) leaves it alone.
+    const mine = await ctx.as((tx) => tx`insert into brain.inbox_seen (message_id, subject, outcome)
+      values (${m.id}, ${String(m.subject || '').slice(0, 300)}, 'pending')
+      on conflict (user_id, message_id) do update set outcome = 'pending', tries = brain.inbox_seen.tries + 1, seen_at = now()
+        where (brain.inbox_seen.outcome = 'failed' and brain.inbox_seen.tries < ${MAX_TRIES})
+           or (brain.inbox_seen.outcome = 'pending' and brain.inbox_seen.seen_at < now() - interval '20 minutes')
+      returning message_id`);
+    if (!mine.length) continue;
     const run = (name, input) => callAction(name, input, { person, context: () => ctx, from: { source: 'inbox', ref: m.id } });
     let got;
     try {
@@ -169,9 +182,8 @@ export async function runFor(watch, {
       console.error('[inbox] reading an email failed:', e.message);
       got = { drafts: [], line: '', outcome: 'failed' };
     }
-    await ctx.as((tx) => tx`insert into brain.inbox_seen (message_id, subject, outcome, draft_ids)
-      values (${m.id}, ${String(m.subject || '').slice(0, 300)}, ${got.outcome}, ${got.drafts}::uuid[])
-      on conflict (user_id, message_id) do nothing`);
+    await ctx.as((tx) => tx`update brain.inbox_seen set outcome = ${got.outcome}, draft_ids = ${got.drafts}::uuid[]
+      where message_id = ${m.id}`);
     if (got.drafts.length) {
       drafted += got.drafts.length;
       lines.push(got.line || `${got.drafts.length} draft${got.drafts.length > 1 ? 's' : ''} from "${String(m.subject || 'an email').slice(0, 60)}"`);
@@ -201,7 +213,7 @@ function service() {
 /** Everyone with the watcher on (service role). */
 export async function watchers({ f = fetch, only = null } = {}) {
   const s = service();
-  const q = `enabled=eq.true&select=user_id,since,last_run_at${only ? `&user_id=eq.${encodeURIComponent(only)}` : ''}`;
+  const q = `enabled=eq.true&select=user_id,since,last_run_at&order=last_run_at.asc.nullsfirst${only ? `&user_id=eq.${encodeURIComponent(only)}` : ''}`;
   const res = await f(`${s.url}?${q}`, { headers: s.headers });
   if (!res.ok) throw new Error(`Supabase answered ${res.status}`);
   return res.json();
@@ -282,6 +294,27 @@ export async function dismissDraft(ctx, id) {
 export async function afterApprove(ctx, draft) {
   if (draft.source !== 'inbox' || draft.plan?.kind !== 'trip' || !draft.source_ref) return;
   await ctx.as((tx) => tx`delete from brain.inbox_seen where message_id = ${draft.source_ref}`);
+}
+
+/** Whether this person has Email to drafts on (service role), so a Google reconnect keeps Gmail. */
+export async function watching(uid, { f = fetch } = {}) {
+  const s = service();
+  const res = await f(`${s.url}?user_id=eq.${encodeURIComponent(uid)}&select=enabled`, { headers: s.headers });
+  if (!res.ok) return false;
+  const [w] = await res.json();
+  return w?.enabled === true;
+}
+
+/** Whether this draft is one of this person's drafts from email. */
+export async function isInboxDraft(ctx, id) {
+  const rows = await ctx.as((tx) => tx`select 1 from brain.drafts where id = ${id} and source = 'inbox'`);
+  return rows.length > 0;
+}
+
+/** Whether Google has shared Gmail with Hive for this person, asked of Our Den. */
+export async function gmailShared(ctx) {
+  const r = await ctx.fetchApp('ourden', '/api/board/google/status?gmail=1', { timeoutMs: 12000 });
+  return r.status === 200 && r.body?.gmail === true;
 }
 
 /** This person's watch row, or null. */

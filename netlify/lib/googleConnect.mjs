@@ -120,7 +120,10 @@ export async function connect(userId, body, { f = fetch, clientId, watch = enabl
   await storeRefreshToken(userId, refreshToken, { f });
   const gmail = scopes.includes(GMAIL_SCOPE);
   // A reconnect without Gmail replaces the token Gmail was granted on, so the watcher stops.
-  if (gmail) await watch(userId, { f });
-  else await unwatch(userId, { f }).catch(() => {});
+  // The token is saved either way; a watcher hiccup is logged, not a failed connect.
+  try {
+    if (gmail) await watch(userId, { f });
+    else await unwatch(userId, { f });
+  } catch (e) { console.warn('[google-connect] Email to drafts not updated:', e?.message); }
   return { connected: true, gmail };
 }

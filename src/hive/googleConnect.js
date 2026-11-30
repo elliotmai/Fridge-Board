@@ -29,7 +29,9 @@ const announce = (r) => { last = r; window.dispatchEvent(new CustomEvent(GOOGLE_
  * afterwards (Our Den). `gmail`: also ask for read-only Gmail, for Email to
  * drafts (order and booking emails become drafts to approve).
  */
-export async function connectGoogle({ back = null, gmail = false } = {}) {
+export async function connectGoogle({ back = null, gmail } = {}) {
+  // Left unsaid, keep Gmail when Email to drafts is on, so a reconnect doesn't switch it off.
+  if (gmail === undefined) gmail = await googleStatus().then((st) => st.inbox === true || st.gmail === true, () => false);
   const sb = await supabase();
   const { data: { user } } = await sb.auth.getUser();
   if (!user) throw Object.assign(new Error('Sign in to Hive first.'), { code: 'signed_out' });
@@ -82,7 +84,8 @@ export async function finishGoogleConnect(sb) {
 }
 
 /**
- * Checked by the server with Google: { connected, working, calendar, tasks, reason }.
+ * Checked by the server with Google: { connected, working, calendar, tasks, gmail, reason, inbox }.
+ * `inbox`: Email to drafts is on.
  * `calendar` and `tasks` are true, or Google's reason.
  */
 export async function googleStatus() {

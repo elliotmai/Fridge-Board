@@ -123,7 +123,7 @@ test('status comes from Our Den checking with Google, as the signed-in person', 
     const answer = { connected: true, working: false, calendar: 'Google answered 403: Google Calendar API has not been used', tasks: true };
     const { f } = fakeFetch({ den: (init) => { pass = init.headers.authorization; return new Response(JSON.stringify(answer)); } });
     const res = await handle(req('GET'), { verify, f });
-    assert.deepEqual(await res.json(), { ...answer, checked: true });
+    assert.deepEqual(await res.json(), { ...answer, checked: true, inbox: false });
     assert.equal(verifyPass(pass.replace(/^Hive /, ''), 'ourden', keys.publicKey).sub, 'user-1');
   } finally { delete process.env.HIVE_SIGNING_KEY; }
 });

@@ -68,7 +68,7 @@ test('a run reads only unseen emails, remembers each, and notifies once with a l
   const queries = [];
   const ctx = {
     fetchApp: async (app, path, opts) => { assert.equal(app, 'ourden'); assert.equal(path, '/api/board/google/mail'); assert.equal(opts.method, 'POST'); assert.deepEqual(opts.body.skip, ['old']); assert.equal(opts.body.max, 6); assert.equal(opts.timeoutMs, 25000); return { status: 200, body: { messages: [email, { ...email, id: 'old' }, { ...email, id: 'bad/id' }] } }; },
-    as: async (fn) => fn((strings, ...values) => { queries.push([strings.join('?'), values]); return strings[0].includes('select message_id') ? [{ message_id: 'old' }] : []; }),
+    as: async (fn) => fn((strings, ...values) => { queries.push([strings.join('?'), values]); return strings[0].includes('select message_id') ? [{ message_id: 'old' }] : strings[0].includes('insert into brain.inbox_seen') ? [{ message_id: values[0] }] : []; }),
   };
   const claude = fakeClaude([toolUse('t', 'kitchen_add_inventory', { items: [{ name: 'milk' }] }), done('Walmart pickup: 1 grocery')]);
   const sent = [];
@@ -78,9 +78,12 @@ test('a run reads only unseen emails, remembers each, and notifies once with a l
   });
   // The tool call went through callAction, which needs a database; here it fails cleanly and the email is still remembered.
   assert.equal(out.read, 1);
-  const insert = queries.find(([q]) => q.includes('insert into brain.inbox_seen'));
-  assert.equal(insert[1][0], 'm1');
+  // Claimed first, then the outcome noted.
+  const claim = queries.find(([q]) => q.includes('insert into brain.inbox_seen'));
+  assert.equal(claim[1][0], 'm1');
+  assert.match(claim[0], /'pending'/);
   assert.equal(queries.filter(([q]) => q.includes('insert into brain.inbox_seen')).length, 1);
+  assert.ok(queries.some(([q]) => q.includes('update brain.inbox_seen set outcome')));
   if (out.drafted) {
     assert.equal(sent.length, 1);
     assert.equal(sent[0][1].click, 'https://hive.example.com/?open=email');

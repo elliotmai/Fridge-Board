@@ -25,7 +25,9 @@ create table brain.inbox_seen (
   user_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,
   message_id text not null check (message_id ~ '^[A-Za-z0-9_-]{1,100}$'),
   subject    text check (length(subject) <= 300),
-  outcome    text not null check (outcome in ('drafted', 'nothing', 'failed')),
+  -- pending: a run has it now; failed: tried again on later runs, up to three tries.
+  outcome    text not null check (outcome in ('pending', 'drafted', 'nothing', 'failed')),
+  tries      smallint not null default 1,
   draft_ids  uuid[] not null default '{}',
   seen_at    timestamptz not null default now(),
   primary key (user_id, message_id)
@@ -34,7 +36,7 @@ alter table brain.inbox_seen enable row level security;
 create policy "my inbox seen" on brain.inbox_seen for all to authenticated
   using (user_id = auth.uid() and coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) = false)
   with check (user_id = auth.uid() and coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) = false);
-grant select, insert, delete on brain.inbox_seen to authenticated;
+grant select, insert, delete, update (subject, outcome, tries, draft_ids, seen_at) on brain.inbox_seen to authenticated;
 grant all on brain.inbox_seen to service_role;
 
 -- Drafts made from an email: where they came from, so Hive can list them for
@@ -47,6 +49,7 @@ grant update (dismissed_at) on brain.drafts to authenticated;
 create index drafts_pending_inbox on brain.drafts (user_id, created_at desc)
   where source = 'inbox' and committed_at is null and dismissed_at is null;
 
--- What was read stays a month, so an old email is never drafted twice.
+-- What was read stays 45 days (the watcher looks back ten at most), so an old
+-- email is never drafted twice.
 select cron.schedule('brain-inbox-seen-trim', '23 4 * * *',
   $$delete from brain.inbox_seen where seen_at < now() - interval '45 days'$$);

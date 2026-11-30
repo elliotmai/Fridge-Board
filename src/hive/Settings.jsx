@@ -713,7 +713,7 @@ function GooglePage({ ctx }) {
           <small>{s === undefined ? 'One moment.' : s.failed ? `Couldn’t check: ${s.reason}` : s.connected ? (sum.tone === 'ok' ? 'Calendar and tasks are coming through.' : 'Google is holding something back. See below.') : 'Nothing from Google shows yet.'}</small>
         </span>
         <button className={`pill ${s?.connected && sum.tone === 'ok' ? '' : 'strong'}`} disabled={busy || s === undefined}
-          onClick={() => run(() => connectGoogle({ gmail: s?.gmail === true }), (e) => (e.code === 'signed_out' ? e.message : authMessage(e)))}>
+          onClick={() => run(() => connectGoogle({ gmail: s?.inbox === true || s?.gmail === true }), (e) => (e.code === 'signed_out' ? e.message : authMessage(e)))}>
           {busy ? 'Opening Google…' : s?.connected ? 'Reconnect' : 'Connect Google'}
         </button>
       </div>
@@ -761,7 +761,7 @@ function EmailPage({ ctx }) {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const gmail = g?.connected && g.gmail === true;
+  const gmail = Boolean(g?.connected && g.gmail === true);
   const w = state?.watch;
   const on = Boolean(gmail && w?.enabled);
   const tone = state === undefined || g === undefined ? 'wait' : on ? (w.last_error ? 'warn' : 'ok') : 'off';

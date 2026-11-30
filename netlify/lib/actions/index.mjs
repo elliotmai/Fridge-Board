@@ -129,7 +129,7 @@ async function claimDraft(ctx, id) {
     const [d] = await tx`select id, tool, plan, committed_at, dismissed_at, result, source, source_ref, expires_at < now() as lapsed from brain.drafts where id = ${id}`;
     if (!d) return { error: 'No draft with that id for you.' };
     if (d.committed_at) return { done: d.result || 'That draft was already saved.' };
-    if (d.lapsed) return { error: 'That draft has lapsed (drafts last a day). Draft it again.' };
+    if (d.lapsed) return { error: `That draft has lapsed (${d.source === 'inbox' ? 'drafts from email last a week' : 'drafts last a day'}). Draft it again.` };
     if (d.dismissed_at) return { error: 'That draft was dismissed. Draft it again.' };
     const [won] = await tx`update brain.drafts set committed_at = now() where id = ${id} and committed_at is null returning id`;
     if (!won) return { done: 'That draft is being saved already.' };

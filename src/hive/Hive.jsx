@@ -139,12 +139,12 @@ export function Hive() {
 
   // `?open=email`: the phone notification for new drafts from email.
   useEffect(() => {
-    if (new URLSearchParams(location.search).get('open') !== 'email') return;
+    if (!ready || new URLSearchParams(location.search).get('open') !== 'email') return;
     const url = new URL(location.href);
     url.searchParams.delete('open');
     history.replaceState(history.state, '', url.pathname + url.search + url.hash);
-    setSheet(accountsOn ? 'email' : 'settings');
-  }, []);
+    setSheet(accountsOn && user && !user.screen ? 'email' : 'settings');
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // `?join=CODE`: a household invite link. Keep the code for the Account
   // sheet (it survives signing in or creating an account) and open it.
