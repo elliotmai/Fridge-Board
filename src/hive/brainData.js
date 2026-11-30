@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from './account';
+import { callApi } from '@/data/api';
 
 /**
  * Hive Brain's rows, read as the signed-in person: row-level security means
@@ -259,6 +260,8 @@ export function useMessages(enabled = true) {
   const send = async (to, body, replyTo = null) => {
     const sb = await supabase();
     const out = must(await sb.schema('brain').rpc('message', { who: to, body, reply: replyTo }));
+    // Tell their phone (Hive notifications); the message is sent either way.
+    if (out?.id) callApi('/api/notify/message', { method: 'POST', body: { id: out.id } });
     return out;
   };
   const markRead = async (ids) => {

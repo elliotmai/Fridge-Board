@@ -1,0 +1,129 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { NotifyError, notify, shape, subscription, topicFor } from './notify.mjs';
+import { notifyMessage } from './brain.mjs';
+import { appFor, handle, target } from '../functions/notify.mjs';
+
+const U1 = '11111111-1111-4111-8111-111111111111';
+const U2 = '22222222-2222-4222-8222-222222222222';
+const U3 = '33333333-3333-4333-8333-333333333333';
+
+/** A fake ntfy: records what it was sent. */
+function ntfy(ok = true) {
+  const sent = [];
+  const f = async (url, init) => { sent.push({ url, body: JSON.parse(init.body), headers: init.headers }); return new Response('{}', { status: ok ? 200 : 429 }); };
+  return { f, sent };
+}
+
+test('a topic is long, unguessable, per person, and changes with the secret', () => {
+  const a = topicFor(U1, 's1');
+  assert.match(a, /^hive-[A-Za-z0-9_-]{32}$/);
+  assert.equal(topicFor(U1, 's1'), a);
+  assert.notEqual(topicFor(U2, 's1'), a);
+  assert.notEqual(topicFor(U1, 's2'), a);
+  assert.ok(!a.includes(U1.slice(0, 8)));
+  assert.throws(() => topicFor(U1, null), /not set up/);
+});
+
+test('a notification needs a message; links must be https; tags and priority are checked', () => {
+  assert.throws(() => shape({}), NotifyError);
+  assert.deepEqual(shape({ message: ' Milk added ', title: 'Shopping' }), { message: 'Milk added', title: 'Shopping' });
+  assert.throws(() => shape({ message: 'x', click: 'javascript:alert(1)' }), /https/);
+  assert.equal(shape({ message: 'x', click: 'https://hive.flyingdoublemranch.com/apps/kitchen' }).click, 'https://hive.flyingdoublemranch.com/apps/kitchen');
+  assert.throws(() => shape({ message: 'x', tags: ['ok', 'Not OK'] }), /tags/);
+  assert.throws(() => shape({ message: 'x', priority: 9 }), /priority/);
+  assert.equal(shape({ message: 'x'.repeat(5000) }).message.length, 1000);
+});
+
+test('a household notification reaches every person but the one who did it', async () => {
+  const { f, sent } = ntfy();
+  const members = async (hid) => (hid === 'h1' ? [{ id: U1 }, { id: U2 }, { id: U3 }] : []);
+  const out = await notify({ household: 'h1', except: U1 }, { message: 'Bins go out tonight' }, { members, f, secret: 's' });
+  assert.deepEqual(out, { sent: 2, failed: 0 });
+  assert.deepEqual(sent.map((s) => s.body.topic).sort(), [topicFor(U2, 's'), topicFor(U3, 's')].sort());
+  assert.equal(sent[0].url, 'https://ntfy.sh/');
+  assert.equal(sent[0].body.message, 'Bins go out tonight');
+});
+
+test('a personal notification reaches only that person; ntfy refusing is counted, not thrown', async () => {
+  const { f, sent } = ntfy(false);
+  const out = await notify({ user: U2 }, { message: 'Your trip starts tomorrow' }, { f, secret: 's', members: async () => { throw new Error('not asked'); } });
+  assert.deepEqual(out, { sent: 0, failed: 1 });
+  assert.equal(sent[0].body.topic, topicFor(U2, 's'));
+  await assert.rejects(() => notify({}, { message: 'x' }, { f, secret: 's' }), /who it is for/);
+  await assert.rejects(() => notify({ user: U1 }, { message: 'x' }, { f, secret: null }), /not set up/);
+});
+
+test('subscribe links point at the person’s own topic', () => {
+  const s = subscription(U1, 's');
+  assert.equal(s.web, `https://ntfy.sh/${s.topic}`);
+  assert.equal(s.app, `ntfy://ntfy.sh/${s.topic}`);
+});
+
+test('app keys: each app its own, long keys only', () => {
+  const keys = `wander=${'w'.repeat(32)}, kitchenhub=${'k'.repeat(32)},short=abc`;
+  const req = (k) => new Request('http://x/api/notify', { headers: k ? { 'x-hive-notify-key': k } : {} });
+  assert.equal(appFor(req('k'.repeat(32)), keys), 'kitchenhub');
+  assert.equal(appFor(req('w'.repeat(32)), keys), 'wander');
+  assert.equal(appFor(req('abc'), keys), null);
+  assert.equal(appFor(req('nope'), keys), null);
+  assert.equal(appFor(req(), keys), null);
+});
+
+test('an app names a person by email; household: true means everyone else in their household', async () => {
+  const read = async (path) => (path.includes(encodeURIComponent('eli@example.com')) ? [{ id: U1 }] : []);
+  const household = async (uid) => (uid === U1 ? 'h1' : null);
+  assert.deepEqual(await target({ email: 'Eli@Example.com' }, { app: 'wander' }, { read, household }), { user: U1 });
+  assert.deepEqual(await target({ email: 'eli@example.com', household: true }, { app: 'wander' }, { read, household }), { household: 'h1', except: U1 });
+  await assert.rejects(() => target({ email: 'who@example.com' }, { app: 'wander' }, { read, household }), /No Hive person/);
+  await assert.rejects(() => target({ user: U2, household: true }, { app: 'wander' }, { read, household }), /not in a household/);
+});
+
+test('a person can notify themself, their household, or a housemate, and no one else', async () => {
+  const members = async () => [{ id: U1 }, { id: U2 }];
+  const me = { user: { uid: U1 }, household: 'h1' };
+  assert.deepEqual(await target('me', me, { members }), { user: U1 });
+  assert.deepEqual(await target('household', me, { members }), { household: 'h1', except: U1 });
+  assert.deepEqual(await target({ user: U2 }, me, { members }), { user: U2 });
+  await assert.rejects(() => target({ user: U3 }, me, { members }), /not in your household/);
+  await assert.rejects(() => target('household', { user: { uid: U1 }, household: null }, { members }), /household/);
+});
+
+test('the endpoint: signed out is refused, screens are refused, a person gets their own topic only', async () => {
+  process.env.NTFY_TOPIC_SECRET = 'test-secret';
+  const r = (path, init) => new Request(`http://x${path}`, init);
+  const nobody = async () => ({ user: null });
+  assert.equal((await handle(r('/api/notify/me'), { session: nobody })).status, 401);
+  const screen = async () => ({ user: { uid: U3, screen: 'h1' } });
+  assert.equal((await handle(r('/api/notify', { method: 'POST', body: '{}' }), { session: screen })).status, 403);
+  const me = async () => ({ user: { uid: U1 } });
+  const res = await handle(r('/api/notify/me'), { session: me });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).topic, topicFor(U1, 'test-secret'));
+  let asked;
+  const send = async (to, note) => { asked = { to, note }; return { sent: 1, failed: 0 }; };
+  const t = await handle(r('/api/notify/test', { method: 'POST' }), { session: me, send });
+  assert.deepEqual(await t.json(), { sent: 1, failed: 0 });
+  assert.deepEqual(asked.to, { user: U1 });
+  const bad = await handle(r('/api/notify', { method: 'POST', body: JSON.stringify({ to: 'household', message: 'x' }) }), { session: me, send, household: async () => null });
+  assert.equal(bad.status, 403);
+  delete process.env.NTFY_TOPIC_SECRET;
+});
+
+test('a Brain message notifies its recipient with who it is from, never what it says', async () => {
+  process.env.NTFY_TOPIC_SECRET = 'test-secret';
+  const id = '44444444-4444-4444-8444-444444444444';
+  const call = async (path) => new Response(JSON.stringify(path.includes('/messages?') ? [{ to_user: U2, from_user: U1 }] : [{ display_name: 'Eli' }]));
+  let asked;
+  const send = async (to, note) => { asked = { to, note }; return { sent: 1, failed: 0 }; };
+  assert.equal(await notifyMessage(call, id, { send }), true);
+  assert.deepEqual(asked.to, { user: U2 });
+  assert.equal(asked.note.title, 'Message from Eli');
+  // Only for the sender, when the page asks for it.
+  asked = null;
+  assert.equal(await notifyMessage(call, id, { send, from: U3 }), false);
+  assert.equal(asked, null);
+  assert.equal(await notifyMessage(call, 'not-an-id', { send }), false);
+  delete process.env.NTFY_TOPIC_SECRET;
+  assert.equal(await notifyMessage(call, id, { send }), false);
+});

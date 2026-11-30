@@ -23,7 +23,7 @@
  * itself as `Authorization: Bearer hb_…`.
  */
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
-import { KEY, brainRpc, hashKey } from './brain.mjs';
+import { KEY, brainRpc, hashKey, notifyMessage } from './brain.mjs';
 import { ACTION_TOOLS, callAction, isActionTool } from './actions/index.mjs';
 
 export const MCP_PATH = '/api/brain/mcp';
@@ -527,6 +527,7 @@ export async function callTool(name, a, { call, h }) {
     const r = await brainRpc(call, 'key_send', { key_hash: h, p: messageFrom(a) });
     if (r.status === 401) throw new Revoked();
     if (r.status !== 200) return text(`Not sent: ${r.body?.error || 'the brain refused it'}`, true);
+    await notifyMessage(call, r.body.id);
     return text(`Sent to ${r.body.to}. Their Claude will see it at the start of its next conversation. (message id ${r.body.id})`);
   }
   return null;
