@@ -24,17 +24,23 @@ export async function personFor(call, keyHash, { fetchUser = adminUser } = {}) {
   const r = await brainRpc(call, 'key_user', { key_hash: keyHash });
   if (r.status === 401) throw Object.assign(new Error('Unknown or revoked brain key'), { revoked: true });
   if (r.status !== 200 || typeof r.body !== 'string') throw new Error(r.body?.error || 'Could not tell who you are');
-  const u = await fetchUser(r.body);
+  return personById(r.body, { fetchUser });
+}
+
+/** { uid, email, email_verified, name } for an account id. */
+export async function personById(uid, { fetchUser = adminUser } = {}) {
+  const u = await fetchUser(uid);
   const meta = u?.user_metadata || {};
   return {
-    uid: r.body,
+    uid,
     email: u?.email || null,
     email_verified: Boolean(u?.email && u?.email_confirmed_at),
     name: meta.display_name || meta.full_name || meta.name || null,
   };
 }
 
-async function adminUser(uid) {
+/** A Hive account by id, from Supabase's admin API (null when it can't be read). */
+export async function adminUser(uid) {
   const url = env('SUPABASE_URL');
   const key = env('SUPABASE_SERVICE_ROLE_KEY');
   if (!url || !key) return null;

@@ -67,25 +67,25 @@ export function detailText(trip, rows) {
   const name = (id) => trip.travellers.find((p) => p.id === id)?.name || 'someone';
   const legs = [];
   for (const r of rows) {
-    if (r.collection === 'trip_legs') legs.push({ ...r.data, who: (r.data.traveler_ids || []).map(name) });
+    if (r.collection === 'trip_legs') legs.push({ ...r.data, id: r.id, who: (r.data.traveler_ids || []).map(name) });
     if (r.collection === 'travel_details') for (const l of r.data.legs || []) legs.push({ ...l, who: [name(r.data.user_id)] });
   }
   legs.sort((a, b) => String(a.depart_at).localeCompare(String(b.depart_at)));
-  const stays = rows.filter((r) => r.collection === 'trip_accommodations').map((r) => r.data)
+  const stays = rows.filter((r) => r.collection === 'trip_accommodations').map((r) => ({ ...r.data, id: r.id }))
     .sort((a, b) => String(a.check_in).localeCompare(String(b.check_in)));
-  const events = rows.filter((r) => r.collection === 'itinerary_events').map((r) => r.data)
+  const events = rows.filter((r) => r.collection === 'itinerary_events').map((r) => ({ ...r.data, id: r.id }))
     .sort((a, b) => `${a.date} ${a.time || ''}`.localeCompare(`${b.date} ${b.time || ''}`));
-  const ideas = rows.filter((r) => r.collection === 'brainstorm_ideas').map((r) => r.data);
+  const ideas = rows.filter((r) => r.collection === 'brainstorm_ideas').map((r) => ({ ...r.data, id: r.id }));
   const out = [tripLine(trip, null).replace(/ · you follow it/, ''), ''];
   out.push(legs.length ? 'Travel:' : 'Travel: none yet');
   for (const l of legs) {
-    out.push(`- ${l.transport || 'travel'} ${l.number || ''} ${l.from || '?'} → ${l.to || '?'}, departs ${l.depart_at || '?'} ${l.depart_tz || ''}, arrives ${l.arrive_at || '?'} ${l.arrive_tz || ''} · ${l.who.join(', ')}`.replace(/\s+/g, ' '));
+    out.push(`- ${l.transport || 'travel'} ${l.number || ''} ${l.from || '?'} → ${l.to || '?'}, departs ${l.depart_at || '?'} ${l.depart_tz || ''}, arrives ${l.arrive_at || '?'} ${l.arrive_tz || ''} · ${l.who.join(', ')}${l.id ? ` · id ${l.id}` : ' (entered in Wander per traveller: change it there)'}`.replace(/\s+/g, ' '));
   }
   out.push(stays.length ? 'Stays:' : 'Stays: none yet');
-  for (const s of stays) out.push(`- ${s.name || 'Stay'}${s.address ? `, ${s.address}` : ''} · ${s.check_in || '?'} to ${s.check_out || '?'}`);
+  for (const s of stays) out.push(`- ${s.name || 'Stay'}${s.address ? `, ${s.address}` : ''} · ${s.check_in || '?'} to ${s.check_out || '?'} · id ${s.id}`);
   out.push(events.length ? 'Itinerary:' : 'Itinerary: empty');
-  for (const e of events) out.push(`- ${e.date}${e.time ? ` ${e.time}` : ''} · ${e.title}${e.location ? ` @ ${e.location}` : ''} (${e.type || 'activity'})`);
-  if (ideas.length) out.push(`Ideas: ${ideas.map((i) => i.title).join('; ')}`);
+  for (const e of events) out.push(`- ${e.date}${e.time ? ` ${e.time}` : ''} · ${e.title}${e.location ? ` @ ${e.location}` : ''} (${e.type || 'activity'}) · id ${e.id}`);
+  if (ideas.length) out.push('Ideas:', ...ideas.map((i) => `- ${i.title}${i.date ? ` (${i.date})` : ''} · ${(i.liked_by || []).length} like${(i.liked_by || []).length === 1 ? '' : 's'} · id ${i.id}`));
   return out.join('\n');
 }
 
@@ -335,6 +335,189 @@ async function addablePeople(tx, uid, trips) {
   return rows.filter((r) => r.name);
 }
 
+/* ----------------------------------------------------- change, remove -- */
+
+/** What the chat may change on each kind of record, and how to check it. */
+const EDITABLE = {
+  trip_legs: { what: 'travel', fields: { transport: (v) => TRANSPORTS.includes(v), number: 40, from: 80, to: 80, depart_at: isLocalDateTime, arrive_at: isLocalDateTime, depart_tz: isTimeZone, arrive_tz: isTimeZone, notes: 1000 } },
+  trip_accommodations: { what: 'stay', fields: { name: 200, address: 300, check_in: isDate, check_in_time: isTime, check_out: isDate, check_out_time: isTime, notes: 1000 } },
+  itinerary_events: { what: 'event', fields: { date: isDate, title: 200, time: isTime, end_time: isTime, location: 300, notes: 2000, type: (v) => EVENT_TYPES.includes(v) } },
+  brainstorm_ideas: { what: 'idea', fields: { title: 200, note: 2000, date: isDate, time: isTime, category: (v) => EVENT_TYPES.includes(v) } },
+  trips: { what: 'trip', fields: { name: 120, destination: 200, start_date: isDate, end_date: isDate, timezone: isTimeZone, cover_emoji: 16 } },
+};
+const REQUIRED = { name: true, title: true, date: true, depart_at: true, check_in: true, check_out: true };
+
+const itemLabel = (collection, d) => ({
+  trip_legs: () => `${d.transport || 'travel'}${d.number ? ` ${d.number}` : ''} ${d.from || '?'} → ${d.to || '?'} on ${String(d.depart_at || '?').slice(0, 10)}`,
+  trip_accommodations: () => `the stay "${d.name || 'Stay'}" (${d.check_in} to ${d.check_out})`,
+  itinerary_events: () => `"${d.title}" on ${d.date}`,
+  brainstorm_ideas: () => `the idea "${d.title}"`,
+  trips: () => `the trip "${d.name}"`,
+}[collection]());
+
+/**
+ * A change to one record, or its removal, as a plan with a History entry that
+ * can undo it. `item` is { collection, id, data } as stored; `trip` the trip
+ * it belongs to (loadTrips).
+ */
+export function planChange(a, { item, trip, uid, empty = false }) {
+  const spec = EDITABLE[item.collection];
+  if (!spec) return { error: 'The chat can only change travel, stays, itinerary events, ideas and trips.' };
+  if (!trip || !trip.travellers.some((p) => p.id === uid)) {
+    const ownIdea = item.collection === 'brainstorm_ideas' && item.data.created_by === uid;
+    if (!(ownIdea && a.remove)) return { error: `You don't travel on "${trip?.name || 'that trip'}", so you can't change it.` };
+  }
+  const label = itemLabel(item.collection, item.data);
+  if (a.remove === true) {
+    if (item.collection === 'trips' && !empty) {
+      return { error: `"${item.data.name}" still has travel, stays, plans or ideas on it. Remove those first, or delete the trip in Wander, which asks before it deletes everything.` };
+    }
+    return {
+      plan: { kind: 'item-remove', collection: item.collection, id: item.id, trip_id: trip.id, trip_name: trip.name, before: item.data, label },
+      summary: `Remove from Wander, "${trip.name}": ${label}.${item.collection === 'trips' ? ' Its traveller list goes with it.' : ' It can be undone from the trip\'s History.'}`,
+      warnings: [],
+    };
+  }
+  const changes = a.changes && typeof a.changes === 'object' ? a.changes : {};
+  const patch = {};
+  const prev = {};
+  const lines = [];
+  for (const [k, raw] of Object.entries(changes)) {
+    const check = spec.fields[k];
+    if (!check) return { error: `${k} isn't something the chat can change on ${spec.what === 'travel' ? 'travel' : `a ${spec.what}`}. It can change: ${Object.keys(spec.fields).join(', ')}.` };
+    let v = raw === null ? '' : raw;
+    if (typeof check === 'number') v = clip(v, check);
+    else if (v !== '' && !check(v)) return { error: `${k} isn't valid: ${JSON.stringify(raw)}.` };
+    if (v === '' && REQUIRED[k]) return { error: `${k} can't be cleared.` };
+    if ((item.data[k] ?? '') === v) continue;
+    patch[k] = v === '' && ['time', 'end_time', 'location', 'notes'].includes(k) && item.collection === 'itinerary_events' ? null : v;
+    prev[k] = item.data[k] ?? null;
+    lines.push(`${k.replace(/_/g, ' ')}: ${prev[k] ?? '—'} → ${patch[k] ?? '—'}`);
+  }
+  if (Array.isArray(a.travelers) && ['trip_legs', 'trip_accommodations'].includes(item.collection)) {
+    const who = resolveTravellers(trip, a.travelers, uid);
+    if (who.error) return who;
+    const was = item.data.traveler_ids || [];
+    if (who.ids.join() !== was.join()) {
+      patch.traveler_ids = who.ids;
+      prev.traveler_ids = was;
+      const nm = (id) => trip.travellers.find((p) => p.id === id)?.name || 'someone';
+      lines.push(`travellers: ${was.map(nm).join(', ') || '—'} → ${who.ids.map(nm).join(', ')}`);
+    }
+  }
+  if (!lines.length) return { error: 'That changes nothing.' };
+  const after = { ...item.data, ...patch };
+  if (item.collection === 'trip_accommodations' && after.check_out < after.check_in) return { error: 'check_out would be before check_in.' };
+  if (item.collection === 'trips' && after.start_date && after.end_date && after.end_date < after.start_date) return { error: 'end_date would be before start_date.' };
+  return {
+    plan: { kind: 'item-change', collection: item.collection, id: item.id, trip_id: trip.id, trip_name: trip.name, patch, prev, lines, label },
+    summary: [`Change ${label} on "${trip.name}":`, ...lines.map((l) => `- ${l}`)].join('\n'),
+    warnings: [],
+  };
+}
+
+/** The rows a confirmed change or removal writes: the History entry. */
+export function changeActivity(plan, { key, uid, actorName, now }) {
+  const remove = plan.kind === 'item-remove';
+  const entity = { trip_legs: 'trip', trip_accommodations: 'trip', itinerary_events: 'event', brainstorm_ideas: 'idea', trips: 'trip' }[plan.collection];
+  return {
+    collection: 'trip_activity', id: `${key}a`,
+    data: {
+      trip_id: plan.trip_id, actor_id: uid, actor_name: actorName || 'Someone',
+      action: remove ? 'delete' : 'update', entity,
+      summary: `${remove ? 'Removed' : 'Changed'} ${plan.label} (via Hive chat)`,
+      details: remove ? [] : plan.lines,
+      // A removed trip has nowhere to show its History, so no undo.
+      undo: plan.collection === 'trips' && remove ? null
+        : { ops: [remove ? { op: 'set', collection: plan.collection, docId: plan.id, data: plan.before } : { op: 'update', collection: plan.collection, docId: plan.id, data: plan.prev }] },
+      undone: false, created_at: ts(now),
+    },
+  };
+}
+
+async function commitChange(ctx, plan, key) {
+  return ctx.as(async (tx) => {
+    const [me] = await tx`select coalesce(data ->> 'full_name', data ->> 'display_name') as name from wander.docs where collection = 'profiles' and id = ${ctx.person.uid}`;
+    const act = changeActivity(plan, { key, uid: ctx.person.uid, actorName: me?.name || ctx.person.name, now: ctx.now() });
+    const [logged] = await tx`select 1 from wander.docs where collection = 'trip_activity' and id = ${act.id}`;
+    if (logged) return `Already done: ${plan.label}.`;
+    if (plan.kind === 'item-remove') {
+      if (plan.collection === 'trips') {
+        await tx`delete from wander.docs where collection in ('trip_members', 'trip_observers') and data ->> 'trip_id' = ${plan.id}`;
+      }
+      const gone = await tx`delete from wander.docs where collection = ${plan.collection} and id = ${plan.id}`;
+      if (!gone.count) return `${plan.label} was already gone.`;
+      if (plan.collection === 'trips') return `Deleted the trip "${plan.before.name}".`;
+      await tx`insert into wander.docs (collection, id, data) values (${act.collection}, ${act.id}, ${tx.json(act.data)})`;
+      return `Removed ${plan.label} from "${plan.trip_name}". It can be undone from the trip's History.`;
+    }
+    const done = await tx`update wander.docs set data = data || ${tx.json({ ...plan.patch, updated_at: ts(ctx.now()) })} where collection = ${plan.collection} and id = ${plan.id}`;
+    if (!done.count) throw new Error(`${plan.label} is no longer in Wander`);
+    await tx`insert into wander.docs (collection, id, data) values (${act.collection}, ${act.id}, ${tx.json(act.data)})`;
+    return `Changed ${plan.label} on "${plan.trip_name}". It can be undone from the trip's History.`;
+  });
+}
+
+/* --------------------------------------------------------------- summary -- */
+
+const nightsBetween = (a, b) => {
+  const out = [];
+  for (let d = a; d < b; d = shiftDate(d, 1)) out.push(d);
+  return out;
+};
+
+/**
+ * A trip at a glance: who arrives and leaves when, the nights without a stay,
+ * the days with nothing planned, and the ideas waiting for a decision.
+ */
+export function summaryText(trip, rows, { today } = {}) {
+  const name = (id) => trip.travellers.find((p) => p.id === id)?.name || 'someone';
+  const legs = [];
+  for (const r of rows) {
+    if (r.collection === 'trip_legs') legs.push({ ...r.data, who: r.data.traveler_ids || [] });
+    if (r.collection === 'travel_details') for (const l of r.data.legs || []) legs.push({ ...l, who: [r.data.user_id] });
+  }
+  legs.sort((a, b) => String(a.depart_at).localeCompare(String(b.depart_at)));
+  const stays = rows.filter((r) => r.collection === 'trip_accommodations').map((r) => r.data);
+  const events = rows.filter((r) => r.collection === 'itinerary_events').map((r) => r.data);
+  const ideas = rows.filter((r) => r.collection === 'brainstorm_ideas').map((r) => r.data);
+  const out = [`${trip.cover_emoji ? `${trip.cover_emoji} ` : ''}${trip.name}${trip.destination ? `, ${trip.destination}` : ''}`];
+  if (trip.start_date && trip.end_date) {
+    const nights = nightsBetween(trip.start_date, trip.end_date).length;
+    const away = today && today < trip.start_date ? Math.round((Date.parse(trip.start_date) - Date.parse(today)) / 864e5) : null;
+    out.push(`${trip.start_date} to ${trip.end_date}, ${nights} night${nights === 1 ? '' : 's'}${away !== null ? `, starts in ${away} day${away === 1 ? '' : 's'}` : today && today <= trip.end_date ? ', under way' : ''}`);
+  }
+  out.push(`Travellers: ${trip.travellers.map((p) => p.name).join(', ')}${trip.observers.length ? ` · following: ${trip.observers.map((p) => p.name).join(', ')}` : ''}`);
+  out.push('', 'Getting there and back:');
+  for (const p of trip.travellers) {
+    const mine = legs.filter((l) => l.who.includes(p.id));
+    if (!mine.length) { out.push(`- ${p.name}: no travel added yet`); continue; }
+    const first = mine[0];
+    const last = mine[mine.length - 1];
+    const leg = (l) => `${l.transport || 'travel'}${l.number ? ` ${l.number}` : ''} ${l.from || '?'} → ${l.to || '?'}`;
+    out.push(`- ${p.name}: arrives with ${leg(first)} at ${String(first.arrive_at || first.depart_at).replace('T', ' ')}${mine.length > 1 ? `; leaves with ${leg(last)} at ${String(last.depart_at).replace('T', ' ')}` : '; no return added yet'}`);
+  }
+  if (trip.start_date && trip.end_date) {
+    const covered = new Set();
+    for (const s of stays) if (s.check_in && s.check_out) for (const n of nightsBetween(s.check_in, s.check_out)) covered.add(n);
+    const open = nightsBetween(trip.start_date, trip.end_date).filter((n) => !covered.has(n));
+    out.push('', stays.length ? `Stays: ${stays.map((s) => `${s.name} (${s.check_in} to ${s.check_out})`).join('; ')}` : 'Stays: none yet');
+    if (open.length) out.push(`Nights with no stay: ${open.join(', ')}`);
+    const days = [];
+    for (let d = trip.start_date; d <= trip.end_date; d = shiftDate(d, 1)) days.push(d);
+    const byDay = days.map((d) => [d, events.filter((e) => e.date === d).sort((x, y) => String(x.time || '').localeCompare(String(y.time || '')))]);
+    out.push('', 'By day:');
+    for (const [d, evs] of byDay) out.push(`- ${d}: ${evs.length ? evs.map((e) => `${e.time ? `${e.time} ` : ''}${e.title}`).join(', ') : 'nothing planned'}`);
+  } else {
+    out.push('', `Stays: ${stays.length || 'none'} · itinerary events: ${events.length}`);
+  }
+  if (ideas.length) {
+    const top = [...ideas].sort((a, b) => (b.liked_by || []).length - (a.liked_by || []).length);
+    out.push('', `Ideas waiting for a decision: ${top.map((i) => `${i.title} (${(i.liked_by || []).length})`).join(', ')}`);
+  }
+  return out.join('\n');
+}
+
 function shiftDate(d, days) {
   const t = new Date(`${d}T12:00:00Z`);
   t.setUTCDate(t.getUTCDate() + days);
@@ -408,6 +591,51 @@ export const actions = [
         const trip = (await loadTrips(tx)).find((t) => t.id === a.trip_id);
         if (!trip) return `No trip with id ${a.trip_id} that you can see.`;
         return detailText(trip, await tripDetail(tx, trip.id));
+      });
+    },
+  },
+  {
+    name: 'wander_trip_summary',
+    title: 'A Wander trip at a glance',
+    description: "A trip in short: when each traveller arrives and leaves, the nights with no stay booked, what's planned each day, and the ideas still waiting on a decision. For every record and its id, use wander_trip.",
+    inputSchema: { type: 'object', properties: { trip_id: tripId }, required: ['trip_id'] },
+    async run(ctx, a) {
+      return ctx.as(async (tx) => {
+        const trip = (await loadTrips(tx)).find((t) => t.id === a.trip_id);
+        if (!trip) return `No trip with id ${a.trip_id} that you can see.`;
+        return summaryText(trip, await tripDetail(tx, trip.id), { today: todayIn(ctx.tz, ctx.now()) });
+      });
+    },
+  },
+  {
+    name: 'wander_change',
+    title: 'Change or remove something in Wander',
+    description: "Draft a change to one record on a trip (travel, a stay, an itinerary event or an idea, its id from wander_trip), or to the trip itself (its trip id), or its removal. Changes and removals show in the trip's History, where they can be undone. A trip can only be removed once it's empty.",
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'The record id from wander_trip, or a trip id.' },
+        changes: {
+          type: 'object',
+          description: 'Fields to change, in the shape the add tools take: travel (number, from, to, depart_at, arrive_at, depart_tz, arrive_tz, transport, notes), a stay (name, address, check_in, check_in_time, check_out, check_out_time, notes), an event (date, title, time, end_time, location, notes, type), an idea (title, note, date, time, category) or a trip (name, destination, start_date, end_date, timezone, cover_emoji). An empty string clears a field.',
+        },
+        travelers: { type: 'array', items: { type: 'string' }, description: 'For travel or a stay: who it is for now, by first name or "me".' },
+        remove: { type: 'boolean', description: 'Remove it instead.' },
+      },
+      required: ['id'],
+    },
+    async prepare(ctx, a) {
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(String(a.id || ''))) return { error: 'id must be a record id from wander_trip, or a trip id.' };
+      return ctx.as(async (tx) => {
+        const [item] = await tx`select collection, id, data, trip_id from wander.docs
+                                where id = ${a.id} and collection in ('trips', 'trip_legs', 'trip_accommodations', 'itinerary_events', 'brainstorm_ideas')`;
+        if (!item) return { error: 'Nothing in Wander with that id that you can see. Use wander_trip for the ids.' };
+        const trips = await loadTrips(tx);
+        const trip = trips.find((t) => t.id === (item.collection === 'trips' ? item.id : item.trip_id));
+        let empty = false;
+        if (item.collection === 'trips' && a.remove === true) empty = !(await tripDetail(tx, item.id)).length;
+        return planChange(a, { item, trip, uid: ctx.person.uid, empty });
       });
     },
   },
@@ -575,6 +803,7 @@ async function commitTrip(ctx, plan, key) {
 /** Write a confirmed Wander plan. `key` is the draft's own id, so a second commit adds nothing. */
 export async function commitWander(ctx, plan, key) {
   if (plan.kind === 'trip') return commitTrip(ctx, plan, key);
+  if (plan.kind === 'item-change' || plan.kind === 'item-remove') return commitChange(ctx, plan, key);
   return ctx.as(async (tx) => {
     const [me] = await tx`select coalesce(data ->> 'full_name', data ->> 'display_name') as name from wander.docs where collection = 'profiles' and id = ${ctx.person.uid}`;
     const { record, activity } = commitRows(plan, { key, uid: ctx.person.uid, actorName: me?.name || ctx.person.name, now: ctx.now() });

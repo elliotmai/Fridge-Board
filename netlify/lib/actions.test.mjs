@@ -150,3 +150,102 @@ test('a new trip drafts as Wander makes one, with named friends as travellers', 
   assert.equal(rows[1].data.role, 'owner');
   assert.deepEqual(rows[2].data, { trip_id: 'k'.repeat(20), user_id: NATE, role: 'member', created_at: { $ts: 5 } });
 });
+
+import { changeActivity, planChange, summaryText } from './actions/wander.mjs';
+import { mealChange, mealLine, mealsList } from './actions/kitchen.mjs';
+import { choresText } from './actions/farm.mjs';
+import { busyOf, freeSlots, zonedInstant } from './actions/calendar.mjs';
+import { decisionsText } from './actions/decisions.mjs';
+import { decisionFrom } from './brainMcp.mjs';
+
+test('a change to a Wander record lists old → new and logs an undo of just those fields', () => {
+  const item = { collection: 'itinerary_events', id: 'e1', data: { trip_id: 't1', date: '2027-03-13', title: 'Tram 28', time: '10:00' } };
+  const out = planChange({ id: 'e1', changes: { time: '11:30', title: 'Tram 28 to Alfama' } }, { item, trip, uid: ELI });
+  assert.deepEqual(out.plan.patch, { time: '11:30', title: 'Tram 28 to Alfama' });
+  assert.deepEqual(out.plan.prev, { time: '10:00', title: 'Tram 28' });
+  assert.match(out.summary, /time: 10:00 → 11:30/);
+  const act = changeActivity(out.plan, { key: 'k'.repeat(20), uid: ELI, actorName: 'Eli', now: 9 });
+  assert.deepEqual(act.data.undo, { ops: [{ op: 'update', collection: 'itinerary_events', docId: 'e1', data: { time: '10:00', title: 'Tram 28' } }] });
+  assert.equal(act.data.action, 'update');
+
+  assert.match(planChange({ id: 'e1', changes: { colour: 'red' } }, { item, trip, uid: ELI }).error, /isn't something the chat can change/);
+  assert.match(planChange({ id: 'e1', changes: { time: '25:00' } }, { item, trip, uid: ELI }).error, /isn't valid/);
+  assert.match(planChange({ id: 'e1', changes: { title: '' } }, { item, trip, uid: ELI }).error, /can't be cleared/);
+  assert.match(planChange({ id: 'e1', changes: { time: '10:00' } }, { item, trip, uid: ELI }).error, /changes nothing/);
+  assert.match(planChange({ id: 'e1', changes: { time: '11:00' } }, { item, trip, uid: OBI }).error, /don't travel/);
+});
+
+test('removing a record logs a set-back undo; a trip is only removed when empty', () => {
+  const item = { collection: 'trip_accommodations', id: 's1', data: { trip_id: 't1', name: 'Memmo', check_in: '2027-03-12', check_out: '2027-03-19' } };
+  const out = planChange({ id: 's1', remove: true }, { item, trip, uid: ELI });
+  const act = changeActivity(out.plan, { key: 'k'.repeat(20), uid: ELI, now: 1 });
+  assert.deepEqual(act.data.undo.ops[0], { op: 'set', collection: 'trip_accommodations', docId: 's1', data: item.data });
+  const t = { collection: 'trips', id: 't1', data: { name: 'Lisbon' } };
+  assert.match(planChange({ id: 't1', remove: true }, { item: t, trip, uid: ELI }).error, /still has travel/);
+  assert.equal(planChange({ id: 't1', remove: true }, { item: t, trip, uid: ELI, empty: true }).plan.kind, 'item-remove');
+  const legItem = { collection: 'trip_legs', id: 'l1', data: { trip_id: 't1', traveler_ids: [ELI], depart_at: '2027-03-12T07:05' } };
+  assert.deepEqual(planChange({ id: 'l1', travelers: ['me', 'Nate'] }, { item: legItem, trip, uid: ELI }).plan.patch, { traveler_ids: [ELI, NATE] });
+});
+
+test('a trip summary shows arrivals, nights with no stay and empty days', () => {
+  const t = { ...trip, start_date: '2027-03-12', end_date: '2027-03-15' };
+  const out = summaryText(t, [
+    { collection: 'trip_legs', data: { transport: 'flight', number: 'AA1', from: 'DFW', to: 'LIS', depart_at: '2027-03-11T18:00', arrive_at: '2027-03-12T09:00', traveler_ids: [ELI] } },
+    { collection: 'trip_accommodations', data: { name: 'Memmo', check_in: '2027-03-12', check_out: '2027-03-14' } },
+    { collection: 'itinerary_events', data: { date: '2027-03-13', title: 'Tram 28', time: '10:00' } },
+    { collection: 'brainstorm_ideas', data: { title: 'Fado', liked_by: [ELI, NATE] } },
+  ], { today: '2027-03-01' });
+  assert.match(out, /3 nights, starts in 11 days/);
+  assert.match(out, /Eli Mai: arrives with flight AA1 DFW → LIS at 2027-03-12 09:00; no return added yet/);
+  assert.match(out, /Nate: no travel added yet/);
+  assert.match(out, /Nights with no stay: 2027-03-14/);
+  assert.match(out, /2027-03-12: nothing planned/);
+  assert.match(out, /2027-03-13: 10:00 Tram 28/);
+  assert.match(out, /Fado \(2\)/);
+});
+
+test('meals: in day and sitting order, and a change says what it does', () => {
+  const ms = mealsList([{ id: 'b', date: '2026-12-02', mealType: 'dinner', recipeName: 'Chili' }, { id: 'a', date: '2026-12-02', mealType: 'lunch', recipeName: 'Soup' }]);
+  assert.deepEqual(ms.map((m) => m.id), ['a', 'b']);
+  assert.match(mealLine({ ...ms[1], servings: 4 }), /2026-12-02 Wed dinner: Chili \(serves 4\) · id b/);
+  const c = mealChange({ date: '2026-12-02', mealType: 'dinner', servings: 4, status: 'planned' }, { date: '2026-12-03', servings: 6 });
+  assert.deepEqual(c.patch, { date: '2026-12-03', servings: 6 });
+  assert.match(c.said.join('; '), /move it from 2026-12-02 to 2026-12-03; serve 6 instead of 4/);
+  assert.equal(mealChange({ date: '2026-12-02', mealType: 'dinner' }, { date: '2026-12-02' }), null);
+});
+
+test('chores by time of day', () => {
+  const t = choresText([{ id: 'c1', title: 'Let the hens out', slot: 'morning', done: true }, { id: 'c2', title: 'Close the coop', slot: 'evening' }]);
+  assert.match(t, /1 of 2 chores still to do/);
+  assert.match(t, /Morning:\n- \[x\] Let the hens out · id c1/);
+  assert.match(t, /Evening:\n- \[ \] Close the coop · id c2/);
+});
+
+test('free time together: waking hours, clear of both calendars', () => {
+  const tz = 'America/Chicago';
+  assert.equal(new Date(zonedInstant('2026-12-01', '08:00', tz)).toISOString(), '2026-12-01T14:00:00.000Z');
+  assert.equal(new Date(zonedInstant('2027-07-01', '08:00', tz)).toISOString(), '2027-07-01T13:00:00.000Z');
+  const busy = [
+    ...busyOf([{ start: '2026-12-01T09:00:00-06:00', end: '2026-12-01T17:00:00-06:00' }], { tz }),
+    ...busyOf([{ start: '2026-12-01T18:00:00-06:00', end: '2026-12-01T19:30:00-06:00' }, { allDay: true, start: '2026-12-02', end: '2026-12-03' }], { tz }),
+  ];
+  const slots = freeSlots(busy, { from: '2026-12-01', days: 2, tz, minutes: 60, now: Date.parse('2026-12-01T06:00:00Z') });
+  assert.deepEqual(slots.map(([s, e]) => [new Date(s).toISOString(), new Date(e).toISOString()]), [
+    ['2026-12-01T14:00:00.000Z', '2026-12-01T15:00:00.000Z'],
+    ['2026-12-01T23:00:00.000Z', '2026-12-02T00:00:00.000Z'],
+    ['2026-12-02T01:30:00.000Z', '2026-12-02T04:00:00.000Z'],
+    ['2026-12-02T14:00:00.000Z', '2026-12-03T04:00:00.000Z'],
+  ]);
+  const allDay = busyOf([{ allDay: true, start: '2026-12-02', end: '2026-12-03' }], { tz, allDay: true });
+  assert.equal(freeSlots(allDay, { from: '2026-12-02', days: 1, tz, now: 0 }).length, 0);
+});
+
+test('decisions: recorded ones first, then the moments; decide files under decision.<topic>', () => {
+  assert.equal(decisionsText([], []), 'No decisions recorded yet.');
+  assert.match(decisionsText([{ title: 'Two more goats', body: 'In spring', subject: 'decision.goats', at: '2026-11-30T00:00:00Z', who: 'Eli' }], []), /Two more goats \(2026-11-30, Eli\)/);
+  const d = decisionFrom({ decision: 'Lisbon in March', topic: 'Lisbon Trip!' });
+  assert.equal(d.subject, 'decision.lisbon-trip');
+  assert.equal(d.p.event.type, 'decision');
+  assert.deepEqual(d.p.knowledge[0], { subject: 'decision.lisbon-trip', title: 'Lisbon in March', body: 'Lisbon in March', source_url: undefined });
+  assert.match(decisionFrom({ decision: 'x' }).error, /topic/);
+});

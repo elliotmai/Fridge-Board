@@ -13,15 +13,18 @@
  * own role and claims, in other apps with a Hive pass for them.
  */
 import { createHash } from 'node:crypto';
-import { passHeader } from '../hiveUser.mjs';
+import { asUser, passHeader } from '../hiveUser.mjs';
 import { urls } from '../shared.mjs';
 import { actions as kitchenActions, commitKitchen } from './kitchen.mjs';
-import { actorDb, asPerson, personFor, Unconfigured } from './person.mjs';
+import { actorDb, asPerson, personById, personFor, Unconfigured } from './person.mjs';
+import { actions as farmActions, commitFarm } from './farm.mjs';
+import { actions as calendarActions } from './calendar.mjs';
+import { actions as decisionActions } from './decisions.mjs';
 import { actions as wanderActions, commitWander } from './wander.mjs';
 
-export const ACTIONS = [...wanderActions, ...kitchenActions];
+export const ACTIONS = [...wanderActions, ...kitchenActions, ...farmActions, ...calendarActions, ...decisionActions];
 const BY_NAME = new Map(ACTIONS.map((a) => [a.name, a]));
-const COMMIT = { trip: commitWander, travel: commitWander, stay: commitWander, event: commitWander, idea: commitWander, recipe: commitKitchen, shopping: commitKitchen };
+const COMMIT = { trip: commitWander, 'item-change': commitWander, 'item-remove': commitWander, travel: commitWander, stay: commitWander, event: commitWander, idea: commitWander, recipe: commitKitchen, shopping: commitKitchen, 'meal-add': commitKitchen, 'meal-change': commitKitchen, 'meal-remove': commitKitchen, 'shopping-tick': commitKitchen, chores: commitFarm };
 
 const DRAFT_NOTE = 'This is only a draft: nothing is saved yet. Show the person exactly what it would do, and call confirm with the draft id only after they say yes. If they want changes, draft again.';
 
@@ -58,22 +61,35 @@ const text = (t, isError = false) => ({ content: [{ type: 'text', text: t }], ..
 export const draftKey = (id) => createHash('sha256').update(`hive-draft:${id}`).digest('hex').slice(0, 20);
 
 /** The context a tool runs in, for one person. */
-export function contextFor(person, { db = () => actorDb(), fetchImpl = fetch, now = () => Date.now(), tz = 'America/Chicago' } = {}) {
+export function contextFor(person, { db = () => actorDb(), fetchImpl = fetch, now = () => Date.now(), tz = 'America/Chicago', lookup = personById } = {}) {
+  const BASES = { kitchenhub: urls.kitchenhub, galaxyfarm: urls.galaxyfarm, ourden: urls.ourden };
+  // The household's old site-wide token, only where an app hasn't learned passes.
+  const TOKENS = { galaxyfarm: 'GALAXYFARM_TOKEN' };
   return {
     person,
     tz,
     now,
     as: (fn) => asPerson(db(), person, fn),
-    async fetchApp(app, path, { method = 'GET', body } = {}) {
-      const base = { kitchenhub: urls.kitchenhub }[app];
+    /** Another household member, to call an app for them (the shared calendar). */
+    personById: (uid) => lookup(uid),
+    /** Call an app's board API as the person (or `as`, someone else in the household). */
+    async fetchApp(app, path, { method = 'GET', body, as = person } = {}) {
+      const base = BASES[app];
       if (!base) throw new Error(`No way to reach ${app}`);
-      const res = await fetchImpl(`${base()}${path}`, {
-        method,
-        headers: { ...passHeader(person, app), 'content-type': 'application/json' },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(7000),
-      });
-      return { status: res.status, body: await res.json().catch(() => null) };
+      const call = async (headers) => {
+        const res = await fetchImpl(`${base()}${path}`, {
+          method,
+          headers: { ...headers, 'content-type': 'application/json' },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          signal: AbortSignal.timeout(9000),
+        });
+        return { status: res.status, body: await res.json().catch(() => null) };
+      };
+      if (TOKENS[app]) {
+        // asUser retries a refused pass with the token; it expects a Response-like status.
+        return asUser(as, app, TOKENS[app], call);
+      }
+      return call(passHeader(as, app));
     },
   };
 }
