@@ -324,7 +324,8 @@ KitchenHub. They live in `netlify/lib/actions/`, one file per app:
 - **KitchenHub:** `kitchen_read_recipe_page`, `kitchen_add_recipe`,
   `kitchen_find_recipes`, `kitchen_meal_plan`, `kitchen_plan_meal`,
   `kitchen_change_meal`, `kitchen_pantry`, `kitchen_shopping_list`,
-  `kitchen_add_shopping`, `kitchen_tick_shopping` (writes go through
+  `kitchen_add_shopping`, `kitchen_tick_shopping`, `kitchen_add_inventory`
+  (a grocery receipt put away; writes go through
   KitchenHub's board API, `docs/BOARD_API.md` there; reads are queries as the
   person).
 - **GalaxyFarm:** `farm_chores`, `farm_tick_chores` (its board API, as the

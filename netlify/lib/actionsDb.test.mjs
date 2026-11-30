@@ -252,3 +252,50 @@ test('a meal is planned, and shopping ticked off, through KitchenHub as the pers
   await callAction('confirm', { draft_id: draftId(t.content[0].text) }, { person: eli, context: ctx });
   assert.deepEqual(calls.slice(-2).map((x) => [x.path, x.body]), [['/api/board/shopping/item%3Aa1', { bought: true }], ['/api/board/shopping/meal%3Abeef', { bought: true }]]);
 });
+
+test('a receipt is drafted, then put away through KitchenHub once', { skip }, async () => {
+  await ready;
+  process.env.HIVE_SIGNING_KEY ||= makeKeys().signingKey;
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    calls.push({ path: new URL(url).pathname, body });
+    const lines = [
+      { name: 'whole milk', receipt: 'GV WHL MLK GAL', action: 'top-up', itemId: 'i1', itemName: 'Milk', quantity: 1, unit: 'gallons', location: 'Inside Fridge', price: 3.48, note: '' },
+      { name: 'frozen peas', receipt: 'GV PEAS', action: 'new', itemId: null, itemName: null, quantity: 2, unit: 'bags', location: 'Inside Freezer', price: null, note: '' },
+      { name: 'sea salt', receipt: 'SEA SALT', action: 'staple', itemId: 'i2', itemName: 'Kosher Salt', quantity: 1, unit: 'boxes', location: 'Spice Cabinet', price: null, note: 'the receipt says 1 oz; counted as 1 boxes' },
+    ];
+    return Response.json({ lines, shopping: [{ id: 'item:a1', name: 'milk' }], ...(body.dryRun ? {} : { written: 3 }) });
+  };
+  const eli = person(ELI, 'Eli');
+  const ctx = (p) => contextFor(p, { db: () => actor, fetchImpl });
+  const d = await callAction('kitchen_add_inventory', {
+    store: 'Walmart',
+    items: [
+      { name: 'whole milk', quantity: 1, unit: 'gallons', price: 3.48, item_id: 'i1', receipt: 'GV WHL MLK GAL' },
+      { name: 'frozen peas', quantity: 2, unit: 'bags', receipt: 'GV PEAS' },
+      { name: 'sea salt', unit: 'oz', receipt: 'SEA SALT' },
+    ],
+  }, { person: eli, context: ctx });
+  const t = d.content[0].text;
+  assert.match(t, /Put away in KitchenHub from Walmart \(3 items\)/);
+  assert.match(t, /GV WHL MLK GAL → Milk: \+1 gallons \(Inside Fridge\) · \$3\.48/);
+  assert.match(t, /GV PEAS → new: frozen peas, 2 bags, in Inside Freezer/);
+  assert.match(t, /Kosher Salt \(always have\)/);
+  assert.match(t, /Tick off the shopping list: milk/);
+  assert.match(t, /Check: Kosher Salt: the receipt says 1 oz/);
+  assert.equal(calls[0].body.dryRun, true);
+  assert.equal(calls[0].body.items[0].itemId, 'i1');
+
+  const c = await callAction('confirm', { draft_id: draftId(t) }, { person: eli, context: ctx });
+  assert.match(c.content[0].text, /Put away 3 items in KitchenHub: Milk, frozen peas, Kosher Salt\. Ticked off the shopping list: milk/);
+  const sent = calls.at(-1).body;
+  assert.match(sent.key, /^[0-9a-f]{20}$/);
+  assert.deepEqual(sent.shoppingIds, ['item:a1']);
+  assert.equal(sent.store, 'Walmart');
+  assert.equal(sent.dryRun, undefined);
+  // Confirming again saves nothing more.
+  const n = calls.length;
+  await callAction('confirm', { draft_id: draftId(t) }, { person: eli, context: ctx });
+  assert.equal(calls.length, n);
+});
