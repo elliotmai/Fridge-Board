@@ -795,7 +795,7 @@ function EmailPage({ ctx }) {
       <PageHead title="Email to drafts" intro="Order and booking emails become drafts: groceries to put away in KitchenHub, flights and hotels for Wander. Nothing changes until you approve it." />
       <div className={`set-state ${tone}`} role="status">
         <Dot tone={tone} />
-        <span className="set-text"><b>{title}</b><small>{detail}</small></span>
+        <span className="set-text"><b>{title}</b><small>{detail}</small>{gmail && g.gmailAddress && <small>Reading {g.gmailAddress}</small>}</span>
         {state !== undefined && g !== undefined && (
           !gmail ? <button className="pill strong" disabled={busy || !g?.connected && g?.failed} onClick={connect}>{busy ? 'Opening Google…' : g?.connected ? 'Add Gmail' : 'Connect Gmail'}</button>
           : on ? <button className="pill" disabled={busy} onClick={check}>{busy ? 'Starting…' : 'Check now'}</button>
