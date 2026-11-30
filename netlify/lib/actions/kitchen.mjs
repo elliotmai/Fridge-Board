@@ -1,7 +1,8 @@
 /*
  * KitchenHub through the chatbot: read a recipe page or a reel, add a recipe,
- * find recipes; read, plan, move and remove meals; check the pantry; read the
- * shopping list, add to it, tick things off and remove them.
+ * find recipes; read, plan, move and remove meals; check the pantry; put a shop
+ * away from a receipt; read the shopping list, add to it, tick things off and
+ * remove them.
  *
  * Adding goes through KitchenHub's own board API as the person (a Hive pass),
  * so recipes are parsed and built by KitchenHub's import code, not a copy of
@@ -105,6 +106,25 @@ export function recipeSummary(r, duplicateOf) {
   if (r.sourceUrl) lines.push(`From ${r.sourceUrl}`);
   if (r.imageUrl) lines.push('With the page\'s photo as its cover');
   return { summary: lines.filter(Boolean).join('\n'), warnings: duplicateOf ? [`The library already has "${duplicateOf.name}".`] : [] };
+}
+
+const amountOf = (q, unit) => `${q}${unit ? ` ${unit}` : ''}`;
+
+/** The draft card for putting a shop away. */
+export function inventorySummary(lines, shopping = [], store) {
+  const from = (l) => (l.receipt ? `${l.receipt} → ` : '');
+  const price = (l) => (typeof l.price === 'number' && Number.isFinite(l.price) ? ` · $${l.price.toFixed(2)}` : '');
+  const where = (l) => (l.location ? ` (${l.location})` : '');
+  const row = (l) => {
+    if (l.action === 'top-up') return `- ${from(l)}${l.itemName}: +${amountOf(l.quantity, l.unit)}${where(l)}${price(l)}`;
+    if (l.action === 'staple') return `- ${from(l)}${l.itemName} (always have): +${amountOf(l.quantity, l.unit)}${where(l)}${price(l)}`;
+    return `- ${from(l)}new: ${l.name}, ${amountOf(l.quantity, l.unit)}, in ${l.location}${price(l)}`;
+  };
+  return [
+    `Put away in KitchenHub${store ? ` from ${store}` : ''} (${lines.length} item${lines.length === 1 ? '' : 's'}):`,
+    ...lines.map(row),
+    ...(shopping.length ? ['', `Tick off the shopping list: ${shopping.map((s) => s.name).join(', ')}`] : []),
+  ].join('\n');
 }
 
 export const actions = [
@@ -296,7 +316,7 @@ export const actions = [
   {
     name: 'kitchen_pantry',
     title: "What's in the kitchen",
-    description: "Check the household's KitchenHub inventory (fridge, freezer, pantry): whether there's something, how much, where, and when it expires. With expiring_within_days, what needs using up.",
+    description: "Check the household's KitchenHub inventory (fridge, freezer, pantry): whether there's something, how much, where, and when it expires. With expiring_within_days, what needs using up. Ids are for kitchen_add_inventory's item_id.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -316,7 +336,7 @@ export const actions = [
       const until = days === null ? null : addDays(today, days);
       const limit = Number.isInteger(a.limit) ? Math.min(Math.max(a.limit, 1), 100) : 40;
       const rows = await ctx.as((tx) => tx`
-        select data ->> 'name' as name, data ->> 'quantity' as quantity, data ->> 'unit' as unit,
+        select split_part(path, '/', 2) as id, data ->> 'name' as name, data ->> 'quantity' as quantity, data ->> 'unit' as unit,
                coalesce(data ->> 'locationName', data ->> 'locationType') as place,
                left(coalesce(data ->> 'expiresAt', data ->> 'expirationDate'), 10) as expires,
                coalesce((data ->> 'alwaysHave')::boolean, false) as always
@@ -331,8 +351,71 @@ export const actions = [
       return rows.map((r) => {
         const amount = [r.quantity && r.quantity !== '0' ? r.quantity : null, r.unit].filter(Boolean).join(' ');
         const exp = r.expires ? (r.expires < today ? ` · expired ${r.expires}` : ` · use by ${r.expires}`) : '';
-        return `- ${r.name}${amount ? `, ${amount}` : ''}${r.place ? ` (${r.place})` : ''}${exp}${r.always ? ' · always kept' : ''}`;
+        return `- ${r.name}${amount ? `, ${amount}` : ''}${r.place ? ` (${r.place})` : ''}${exp}${r.always ? ' · always kept' : ''} · id ${r.id}`;
       }).join('\n');
+    },
+  },
+  {
+    name: 'kitchen_add_inventory',
+    title: 'Put groceries away in KitchenHub',
+    description: `Draft adding what was bought to the KitchenHub inventory, usually from a photo of a grocery receipt. KitchenHub tops up food the kitchen already keeps (where it lives, as a new batch with its own expiry), notes the purchase on an "always have" staple, puts anything new where it keeps best (fridge, freezer or pantry), and ticks matching typed items off the shopping list.
+
+For a receipt:
+- Read every line. Write each as the plain food it is ("GV WHL MLK GAL" is whole milk, 1 gallon; "BNLS SKNLS CHKN BRST 2.31 lb" is chicken breast, 2.31 lb), and keep the receipt's own text in receipt.
+- Food and drink only: leave out bags, foil, paper goods, soap, cleaning things, tax, deposits, coupons and totals.
+- Lines for the same thing bought more than once become one item with the count as quantity. Weighed items take the weight and its unit; everything else the number of packages.
+- Call kitchen_pantry first and pass item_id when the kitchen already keeps the food under another name ("2% milk" topping up "Milk"). Leave it out for something new.
+- Ask about a line you can't make out instead of guessing.`,
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 80,
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', maxLength: 120, description: 'The plain food name, like "whole milk" or "frozen peas".' },
+              quantity: { type: 'number', minimum: 0.01, maximum: 1000, default: 1, description: 'How many packages, or the weight for something weighed.' },
+              unit: { type: 'string', maxLength: 20, description: 'Like gallons, lbs, oz, cans, bags, boxes, jars. Empty for a count of things.' },
+              price: { type: 'number', minimum: 0, description: 'What this line cost.' },
+              item_id: { type: 'string', maxLength: 80, description: 'The inventory item to top up, from kitchen_pantry.' },
+              location: { type: 'string', maxLength: 60, description: 'Where a new item goes: a storage location name, or fridge, freezer or pantry. Default: where it keeps best.' },
+              receipt: { type: 'string', maxLength: 120, description: 'The line as the receipt prints it.' },
+            },
+            required: ['name'],
+          },
+        },
+        store: { type: 'string', maxLength: 80, description: 'The shop, from the top of the receipt.' },
+      },
+      required: ['items'],
+    },
+    async prepare(ctx, a) {
+      const items = listOf(a.items).filter((i) => i && typeof i === 'object').slice(0, 80).map((i) => ({
+        name: clip(i.name, 120),
+        quantity: i.quantity === undefined || i.quantity === null ? undefined : Number(i.quantity),
+        unit: clip(i.unit, 20) || undefined,
+        price: i.price === undefined || i.price === null ? undefined : Number(i.price),
+        itemId: clip(i.item_id, 80) || undefined,
+        location: clip(i.location, 60) || undefined,
+        receipt: clip(i.receipt, 120) || undefined,
+      }));
+      if (!items.length) return { error: 'items needs at least one thing that was bought.' };
+      const store = clip(a.store, 80) || undefined;
+      const r = await kitchen(ctx, '/inventory', { items, store, dryRun: true });
+      if (r.status === 400) return { error: `KitchenHub refused it: ${r.body?.error}` };
+      if (r.status !== 200) return { error: `KitchenHub didn't answer (${r.status}).` };
+      const lines = r.body?.lines || [];
+      const shopping = r.body?.shopping || [];
+      const errors = lines.filter((l) => l.error).map((l) => l.error);
+      if (errors.length) return { error: `${errors.join('\n')}\nFix those lines (or leave them out) and draft again.` };
+      return {
+        plan: { kind: 'inventory', items, store, shoppingIds: shopping.map((s) => s.id), label: `${lines.length} thing${lines.length === 1 ? '' : 's'} put away` },
+        summary: inventorySummary(lines, shopping, store),
+        warnings: lines.filter((l) => l.note).map((l) => `${l.itemName || l.name}: ${l.note}.`),
+      };
     },
   },
   {
@@ -433,6 +516,14 @@ export async function commitKitchen(ctx, plan, key) {
     }
     const verb = { bought: 'Ticked off', unbought: 'Put back on the list', remove: 'Removed' }[plan.action];
     return `${verb}: ${done.join(', ')}.`;
+  }
+  if (plan.kind === 'inventory') {
+    const r = await kitchen(ctx, '/inventory', { items: plan.items, store: plan.store, shoppingIds: plan.shoppingIds, key });
+    if (r.status !== 200) throw new Error(r.body?.error || `KitchenHub answered ${r.status}`);
+    const { lines = [], shopping = [], written } = r.body;
+    if (!written) return 'That shop was already put away.';
+    const ticked = shopping.length ? ` Ticked off the shopping list: ${shopping.map((x) => x.name).join(', ')}.` : '';
+    return `Put away ${written} item${written === 1 ? '' : 's'} in KitchenHub: ${lines.map((l) => l.itemName || l.name).join(', ')}.${ticked} To undo, set the amounts back in KitchenHub.`;
   }
   throw new Error('Not a KitchenHub draft');
 }
