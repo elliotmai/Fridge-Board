@@ -1,0 +1,132 @@
+/*
+ * Hive notifications: one place every app sends a phone notification from.
+ *
+ * Hive pushes through ntfy (https://ntfy.sh, the public server). Each person
+ * has their own topic, and their phone's ntfy app subscribes to it. A
+ * household notification goes to every person in the household (never its
+ * screens); a personal one only to that person.
+ *
+ * Topics are the secret. On the public server anyone who knows a topic can
+ * read it, so a topic is never stored, logged, reported or put in a chat. It
+ * is worked out on the server: an HMAC of the person's Hive id under
+ * NTFY_TOPIC_SECRET (or, until that is set, HIVE_SIGNING_KEY with its own
+ * label, so the two never match). Only the person themself sees theirs, in
+ * Hive's Account sheet, to subscribe with. Change NTFY_TOPIC_SECRET and every
+ * topic changes, so everyone subscribes again.
+ *
+ * Apps never call ntfy themselves: Hive's page and server call notify() here,
+ * and other apps call POST /api/notify (netlify/functions/notify.mjs).
+ *
+ * Environment: NTFY_TOPIC_SECRET (optional, see above), NTFY_SERVER
+ * (default https://ntfy.sh), NTFY_TOKEN (optional ntfy access token).
+ */
+import { createHmac } from 'node:crypto';
+import { env } from './shared.mjs';
+import { householdMembers } from './household.mjs';
+
+export const server = () => env('NTFY_SERVER', 'https://ntfy.sh').replace(/\/$/, '');
+
+const LABEL = 'hive-ntfy-topic:v1:';
+
+/** The secret topics are made from, or null when Hive has neither setting. */
+export function topicSecret() {
+  return env('NTFY_TOPIC_SECRET') || env('HIVE_SIGNING_KEY') || null;
+}
+
+/** This person's ntfy topic: `hive-` and 32 characters nobody can guess. Throws without a secret. */
+export function topicFor(uid, secret = topicSecret()) {
+  if (!uid || typeof uid !== 'string') throw new Error('no person');
+  if (!secret) throw Object.assign(new Error('Notifications are not set up on Hive'), { unconfigured: true });
+  return `hive-${createHmac('sha256', secret).update(LABEL + uid).digest('base64url').slice(0, 32)}`;
+}
+
+const TAG = /^[a-z0-9_]{1,40}$/;
+const clip = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : undefined);
+
+/**
+ * A notification as ntfy takes it, from what a caller sent: a message is
+ * required; title, an https click link, up to five emoji tags and a priority
+ * (1 to 5) are optional. Throws a readable reason when it can't be sent.
+ */
+export function shape(n) {
+  if (!n || typeof n !== 'object') throw new NotifyError('Send a notification object');
+  const message = clip(n.message, 1000);
+  if (!message) throw new NotifyError('A notification needs a message');
+  const out = { message };
+  const title = clip(n.title, 120);
+  if (title) out.title = title;
+  if (n.click !== undefined) {
+    let u;
+    try { u = new URL(String(n.click)); } catch { throw new NotifyError('click must be a link'); }
+    if (u.protocol !== 'https:') throw new NotifyError('click must be an https link');
+    out.click = u.href;
+  }
+  if (n.tags !== undefined) {
+    if (!Array.isArray(n.tags) || n.tags.length > 5 || !n.tags.every((t) => typeof t === 'string' && TAG.test(t))) {
+      throw new NotifyError('tags must be up to five short words (a-z, 0-9, _)');
+    }
+    if (n.tags.length) out.tags = n.tags;
+  }
+  if (n.priority !== undefined) {
+    if (!Number.isInteger(n.priority) || n.priority < 1 || n.priority > 5) throw new NotifyError('priority must be 1 to 5');
+    out.priority = n.priority;
+  }
+  return out;
+}
+
+export class NotifyError extends Error {
+  constructor(message, status = 400) { super(message); this.status = status; }
+}
+
+/** Publish one notification to one topic. Resolves true when ntfy took it. Never logs the topic. */
+export async function publish(topic, note, { f = fetch } = {}) {
+  const token = env('NTFY_TOKEN');
+  try {
+    const res = await f(`${server()}/`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ topic, ...note }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) console.warn('[notify] ntfy answered', res.status);
+    return res.ok;
+  } catch (e) {
+    console.warn('[notify] ntfy could not be reached:', e.message);
+    return false;
+  }
+}
+
+/**
+ * Send a notification. Exactly one of:
+ *   { user: <Hive uid> }        that person only
+ *   { household: <household id> }  every person in it (never its screens)
+ * and optionally `except: <uid>` to leave one person out (who did the thing).
+ *
+ *   await notify({ household: hid, except: me }, { title: 'Shopping', message: 'Eli added milk' });
+ *
+ * Resolves { sent, failed }: how many people's phones ntfy took it for, and
+ * how many it didn't. Throws NotifyError for a bad notification or target.
+ */
+export async function notify(to, note, { members = householdMembers, f = fetch, secret = topicSecret() } = {}) {
+  const body = shape(note);
+  if (!secret) throw new NotifyError('Notifications are not set up on Hive', 503);
+  let ids;
+  if (to?.user && !to.household) ids = [to.user];
+  else if (to?.household && !to.user) ids = (await members(to.household)).map((m) => m.id);
+  else throw new NotifyError('Say who it is for: one person, or a household');
+  ids = [...new Set(ids)].filter((id) => id && id !== to.except);
+  const results = await Promise.all(ids.map((id) => publish(topicFor(id, secret), body, { f })));
+  const sent = results.filter(Boolean).length;
+  return { sent, failed: results.length - sent };
+}
+
+/**
+ * How this person subscribes on their phone: their topic and the links the
+ * ntfy app and web app open. Only ever for the person themself.
+ */
+export function subscription(uid, secret = topicSecret()) {
+  const topic = topicFor(uid, secret);
+  const base = server();
+  const host = new URL(base).host;
+  return { topic, server: base, web: `${base}/${topic}`, app: `ntfy://${host}/${topic}` };
+}

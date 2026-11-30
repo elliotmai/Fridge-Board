@@ -11,6 +11,7 @@
  * See supabase/migrations/20261128000000_brain.sql.
  */
 import { createHash } from 'node:crypto';
+import { notify, topicSecret } from './notify.mjs';
 
 export const MAX_BODY_BYTES = 64 * 1024;
 export const KEY = /^hb_[0-9a-f]{48}$/;
@@ -65,7 +66,38 @@ export async function handleMessage(req, call) {
   if (error) return error;
   const str = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : undefined);
   if (!str(p.body, 4000)) return { status: 400, body: { error: 'A message needs a body' } };
-  return brainRpc(call, 'key_send', { key_hash: hashKey(key), p: { to: str(p.to, 100), body: str(p.body, 4000), reply_to: str(p.reply_to, 36), from: str(p.from, 300) } });
+  const r = await brainRpc(call, 'key_send', { key_hash: hashKey(key), p: { to: str(p.to, 100), body: str(p.body, 4000), reply_to: str(p.reply_to, 36), from: str(p.from, 300) } });
+  if (r.status === 200) await notifyMessage(call, r.body?.id);
+  return r;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Tell a housemate's phone a message is waiting (Hive notifications,
+ * netlify/lib/notify.mjs). Only who it's from: the message itself stays in
+ * the brain, off ntfy's public server. Only while it is unread, and with
+ * `from`, only for a message that person sent. Never fails the send; does
+ * nothing until notifications are set up.
+ */
+export async function notifyMessage(call, id, { send = notify, from } = {}) {
+  if (!topicSecret() || !UUID.test(String(id || ''))) return false;
+  try {
+    const read = async (path, schema) => (await (await call(path, { headers: { 'accept-profile': schema } })).json().catch(() => null)) || [];
+    const [m] = await read(`/rest/v1/messages?select=to_user,from_user&id=eq.${id}&read_at=is.null`, 'brain');
+    if (!m?.to_user || (from && m.from_user !== from)) return false;
+    const [p] = await read(`/rest/v1/profiles?select=display_name&id=eq.${encodeURIComponent(m.from_user)}`, 'core');
+    const name = p?.display_name?.trim() || 'A housemate';
+    await send({ user: m.to_user }, {
+      title: `Message from ${name}`,
+      message: 'There’s a new message for you in Hive Brain. Open Brain in Hive, or ask your Claude to check your inbox.',
+      tags: ['speech_balloon'],
+    });
+    return true;
+  } catch (e) {
+    console.warn('[brain] message notification failed:', e.message);
+    return false;
+  }
 }
 
 /** POST /api/brain/inbox { all?, limit? }: messages for the key's person, marked read. */

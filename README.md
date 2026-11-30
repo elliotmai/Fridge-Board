@@ -184,6 +184,31 @@ looking** turns it on.
 - A light in the corner shows whenever the camera is on, with **Off for an
   hour**. The camera stops when the board is hidden.
 
+## Phone notifications
+
+Every app sends phone notifications through Hive, never to ntfy directly
+(`netlify/lib/notify.mjs`, `netlify/functions/notify.mjs`). Hive publishes to
+the public ntfy.sh server, one topic per person; a household notification goes
+to everyone in the household (never its screens), a personal one to that
+person only.
+
+- **Topics are secrets.** Anyone who knows one can read it, so topics are
+  never stored or logged: each is an HMAC of the person's Hive id under
+  `NTFY_TOPIC_SECRET` (falling back to `HIVE_SIGNING_KEY` with its own label).
+  Each person sees only their own, under Account, Phone notifications, with
+  an Open in ntfy link and a test button. Changing the secret changes every
+  topic, so everyone subscribes again.
+- **Hive itself** calls `notify(to, note)`: `to` is `{ user }` or
+  `{ household, except? }`; `note` is `{ message, title?, click?, tags?, priority? }`.
+  Brain messages tell the recipient's phone who wrote, not what.
+- **Other apps** POST `/api/notify` from their server with their key in
+  `x-hive-notify-key` (`HIVE_NOTIFY_KEYS` on Hive is `app=key,…`; the app keeps
+  its own as `HIVE_NOTIFY_KEY`), naming the person by Hive id or confirmed
+  email: `{ to: { email, household?: true }, title, message, click }`. With
+  `household: true` it goes to everyone else in that person's household.
+- Keep notification text short and free of private details: the public
+  server holds messages for a few hours.
+
 ## Roadmap
 
 1. **Home screen** with folders, dock, widgets and the board as an app. *(done)*
