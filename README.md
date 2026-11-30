@@ -283,6 +283,37 @@ log says "refused a pass" when that happens). Delete each once it isn't needed.
 | `LEARNLEAF_TOKEN` | Token from LearnLeaf's `scripts/make-api-token.mjs` (add its hash to `apiTokenHashes`) |
 | `WANDER_TOKEN` | Wander → Account → Connected apps |
 | `HOME_LAT`, `HOME_LON`, `HOME_TZ` | Optional. Only used if GalaxyFarm has no location set. |
+| `HIVE_ACTOR_DATABASE_URL` | The chatbot's tools (below): Supabase's transaction pooler as `hive_actor` (`postgres://hive_actor.<ref>:<password>@<pooler host>:6543/postgres`). Unset, the tools say so and nothing else changes. |
+
+### The chatbot: the apps through the Brain connector
+
+The Hive Brain connector (`/api/brain/mcp`, `netlify/lib/brainMcp.mjs`) also
+offers tools that read and change the household's apps, so a Claude chat can
+take a flight confirmation email and add it to Wander, or a reel and add it to
+KitchenHub. They live in `netlify/lib/actions/`, one file per app:
+
+- **Wander:** `wander_trips`, `wander_trip`, `wander_add_travel`,
+  `wander_add_stay`, `wander_add_event`, `wander_add_idea`.
+- **KitchenHub:** `kitchen_read_recipe_page`, `kitchen_add_recipe`,
+  `kitchen_add_shopping`, `kitchen_find_recipes` (adding goes through
+  KitchenHub's board API, `docs/BOARD_API.md` there).
+
+How it stays safe:
+
+- **As the person.** The brain key names the caller. In the database the
+  tools log in as `hive_actor`, which can only become `authenticated`, and take
+  the person's claims for one transaction (`actions/person.mjs`), so row
+  security and each app's own guard decide. Other apps get a Hive pass.
+- **Drafts first.** A tool that changes something only drafts it in
+  `brain.drafts` and answers with what it would do. Claude shows that, and
+  calls `confirm` with the draft id once the person says yes. A draft saves
+  once; each app write is keyed by the draft, so a retry adds nothing twice.
+  Wander changes land in the trip's History with an undo.
+- **Setup:** migration `20261130000000_hive_actor.sql`, then in the SQL editor
+  `alter role hive_actor password '…'` and the address above as
+  `HIVE_ACTOR_DATABASE_URL`. `netlify/lib/actionsDb.test.mjs` runs the tools
+  against a local database with every migration loaded when
+  `HIVE_TEST_DATABASE_URL` is set.
 
 ## Rules the board follows
 
