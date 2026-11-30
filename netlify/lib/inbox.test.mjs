@@ -110,3 +110,13 @@ test('only Hive itself can start a run', () => {
   assert.equal(keyOk(undefined, secret), false);
   assert.equal(keyOk(runKey(secret), ''), false);
 });
+
+test('the background run is served where kickInbox posts, as a literal Netlify can read', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { RUN_PATH } = await import('./inboxKick.mjs');
+  const { config } = await import('../functions/inbox-run.mjs');
+  assert.equal(config.path, RUN_PATH);
+  assert.equal(config.background, true);
+  const src = await readFile(new URL('../functions/inbox-run.mjs', import.meta.url), 'utf8');
+  assert.match(src, /export const config = \{ path: '[^']+', background: true \}/);
+});
