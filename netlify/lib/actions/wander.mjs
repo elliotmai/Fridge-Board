@@ -1,0 +1,463 @@
+/*
+ * Wander through the chatbot: read your trips, add flights and other travel,
+ * stays, itinerary events and ideas.
+ *
+ * Records keep exactly the shape Wander's own screens write (wander.docs, one
+ * row per document; tripplan/src/lib/travel.js, ItineraryTab.jsx, IdeasTab.jsx),
+ * and every addition is logged to the trip's History with an undo, as the
+ * app's own changes are (tripplan/src/lib/activity.js). Everything runs as the
+ * person (./person.mjs), so wander.guard decides what they may change.
+ */
+import { clip, isDate, isLocalDateTime, isTime, isTimeZone, listOf, todayIn } from './util.mjs';
+
+export const TRANSPORTS = ['flight', 'train', 'bus', 'car', 'ferry', 'subway', 'taxi', 'walk', 'other'];
+export const EVENT_TYPES = ['activity', 'food', 'transport', 'accommodation', 'note'];
+
+const ts = (now) => ({ $ts: now });
+
+/* ---------------------------------------------------------------- reads -- */
+
+async function loadTrips(tx) {
+  // Row security leaves only the trips this person travels on or follows.
+  const trips = await tx`select id, data from wander.docs where collection = 'trips'`;
+  if (!trips.length) return [];
+  const ids = trips.map((t) => t.id);
+  const people = await tx`select collection, data ->> 'trip_id' as trip_id, data ->> 'user_id' as user_id
+                          from wander.docs where collection in ('trip_members', 'trip_observers') and data ->> 'trip_id' = any(${ids})`;
+  const uids = [...new Set([...people.map((p) => p.user_id), ...trips.map((t) => t.data.created_by)].filter(Boolean))];
+  const names = uids.length
+    ? await tx`select id, coalesce(data ->> 'full_name', data ->> 'display_name', data ->> 'name', split_part(data ->> 'email', '@', 1)) as name
+               from wander.docs where collection = 'profiles' and id = any(${uids})`
+    : [];
+  const nameOf = Object.fromEntries(names.map((n) => [n.id, n.name]));
+  return trips.map((t) => {
+    const mine = people.filter((p) => p.trip_id === t.id);
+    const travellers = [...new Set([t.data.created_by, ...mine.filter((p) => p.collection === 'trip_members').map((p) => p.user_id)].filter(Boolean))];
+    return {
+      id: t.id,
+      ...t.data,
+      travellers: travellers.map((id) => ({ id, name: nameOf[id] || 'Someone' })),
+      observers: mine.filter((p) => p.collection === 'trip_observers').map((p) => ({ id: p.user_id, name: nameOf[p.user_id] || 'Someone' })),
+    };
+  });
+}
+
+/** Trips, soonest first; past ones only when asked. */
+export function tripsList(trips, { query, includePast = false, today }) {
+  const q = (query || '').trim().toLowerCase();
+  return trips
+    .filter((t) => !q || `${t.name} ${t.destination}`.toLowerCase().includes(q))
+    .filter((t) => includePast || !t.end_date || t.end_date >= today)
+    .sort((a, b) => String(a.start_date || '9999').localeCompare(String(b.start_date || '9999')));
+}
+
+const tripLine = (t, uid) => {
+  const when = t.start_date ? `${t.start_date}${t.end_date ? ` to ${t.end_date}` : ''}` : 'dates not set';
+  const role = t.travellers.some((p) => p.id === uid) ? 'you travel' : 'you follow it';
+  return `- ${t.cover_emoji ? `${t.cover_emoji} ` : ''}${t.name}${t.destination ? `, ${t.destination}` : ''} · ${when}${t.timezone ? ` · ${t.timezone}` : ''} · ${role}\n  id ${t.id} · travellers: ${t.travellers.map((p) => p.name).join(', ') || 'none'}`;
+};
+
+async function tripDetail(tx, tripId) {
+  const rows = await tx`select collection, id, data from wander.docs
+                        where trip_id = ${tripId} and collection in ('trip_legs', 'travel_details', 'trip_accommodations', 'itinerary_events', 'brainstorm_ideas')`;
+  return rows;
+}
+
+export function detailText(trip, rows) {
+  const name = (id) => trip.travellers.find((p) => p.id === id)?.name || 'someone';
+  const legs = [];
+  for (const r of rows) {
+    if (r.collection === 'trip_legs') legs.push({ ...r.data, who: (r.data.traveler_ids || []).map(name) });
+    if (r.collection === 'travel_details') for (const l of r.data.legs || []) legs.push({ ...l, who: [name(r.data.user_id)] });
+  }
+  legs.sort((a, b) => String(a.depart_at).localeCompare(String(b.depart_at)));
+  const stays = rows.filter((r) => r.collection === 'trip_accommodations').map((r) => r.data)
+    .sort((a, b) => String(a.check_in).localeCompare(String(b.check_in)));
+  const events = rows.filter((r) => r.collection === 'itinerary_events').map((r) => r.data)
+    .sort((a, b) => `${a.date} ${a.time || ''}`.localeCompare(`${b.date} ${b.time || ''}`));
+  const ideas = rows.filter((r) => r.collection === 'brainstorm_ideas').map((r) => r.data);
+  const out = [tripLine(trip, null).replace(/ · you follow it/, ''), ''];
+  out.push(legs.length ? 'Travel:' : 'Travel: none yet');
+  for (const l of legs) {
+    out.push(`- ${l.transport || 'travel'} ${l.number || ''} ${l.from || '?'} → ${l.to || '?'}, departs ${l.depart_at || '?'} ${l.depart_tz || ''}, arrives ${l.arrive_at || '?'} ${l.arrive_tz || ''} · ${l.who.join(', ')}`.replace(/\s+/g, ' '));
+  }
+  out.push(stays.length ? 'Stays:' : 'Stays: none yet');
+  for (const s of stays) out.push(`- ${s.name || 'Stay'}${s.address ? `, ${s.address}` : ''} · ${s.check_in || '?'} to ${s.check_out || '?'}`);
+  out.push(events.length ? 'Itinerary:' : 'Itinerary: empty');
+  for (const e of events) out.push(`- ${e.date}${e.time ? ` ${e.time}` : ''} · ${e.title}${e.location ? ` @ ${e.location}` : ''} (${e.type || 'activity'})`);
+  if (ideas.length) out.push(`Ideas: ${ideas.map((i) => i.title).join('; ')}`);
+  return out.join('\n');
+}
+
+/* --------------------------------------------------------- write plans -- */
+
+/** The trip a write names, if this person travels on it; else { error }. */
+export function travellerTrip(trips, tripId, uid) {
+  const trip = trips.find((t) => t.id === tripId);
+  if (!trip) return { error: `No trip with id ${tripId} that you can see. Call wander_trips for the ids.` };
+  if (!trip.travellers.some((p) => p.id === uid)) return { error: `You follow "${trip.name}" but don't travel on it, so you can't add to it.` };
+  return { trip };
+}
+
+/** Names ("me", "Nate", "Eli Mai") → traveller ids on the trip; else { error }. */
+export function resolveTravellers(trip, names, uid) {
+  const want = listOf(names).map((n) => String(n).trim()).filter(Boolean);
+  if (!want.length) return { ids: [uid] };
+  const ids = [];
+  for (const n of want) {
+    const low = n.toLowerCase();
+    if (['me', 'myself', 'i'].includes(low)) { ids.push(uid); continue; }
+    const hits = trip.travellers.filter((p) => {
+      const full = String(p.name || '').toLowerCase();
+      return full === low || full.split(/\s+/)[0] === low;
+    });
+    if (hits.length !== 1) {
+      return { error: `${hits.length ? 'More than one' : 'No'} traveller on "${trip.name}" matches "${n}". Travellers: ${trip.travellers.map((p) => p.name).join(', ')}.` };
+    }
+    ids.push(hits[0].id);
+  }
+  return { ids: [...new Set(ids)] };
+}
+
+export function planTravel(a, { trips, uid, existing = [] }) {
+  const { trip, error } = travellerTrip(trips, a.trip_id, uid);
+  if (error) return { error };
+  const who = resolveTravellers(trip, a.travelers, uid);
+  if (who.error) return who;
+  const transport = TRANSPORTS.includes(a.transport) ? a.transport : 'flight';
+  for (const [k, v] of [['depart_at', a.depart_at], ['arrive_at', a.arrive_at]]) {
+    if (v && !isLocalDateTime(v)) return { error: `${k} must be the local wall-clock time as YYYY-MM-DDTHH:mm, like 2027-03-12T07:05.` };
+  }
+  if (!a.depart_at) return { error: 'depart_at is needed (local time at the departure airport, YYYY-MM-DDTHH:mm).' };
+  for (const [k, v] of [['depart_tz', a.depart_tz], ['arrive_tz', a.arrive_tz]]) {
+    if (v && !isTimeZone(v)) return { error: `${k} must be an IANA time zone such as America/Chicago or Europe/Lisbon.` };
+  }
+  const data = {
+    trip_id: trip.id,
+    traveler_ids: who.ids,
+    transport,
+    number: clip(a.number, 40),
+    from: clip(a.from, 80),
+    to: clip(a.to, 80),
+    depart_at: a.depart_at,
+    arrive_at: a.arrive_at || '',
+    depart_tz: a.depart_tz || '',
+    arrive_tz: a.arrive_tz || '',
+    notes: clip(a.notes, 1000),
+  };
+  const warnings = [];
+  const dup = existing.find((l) => l.number && l.number.replace(/\s/g, '').toUpperCase() === data.number.replace(/\s/g, '').toUpperCase()
+    && String(l.depart_at).slice(0, 10) === data.depart_at.slice(0, 10));
+  if (dup) warnings.push(`"${trip.name}" already has ${data.number} on ${data.depart_at.slice(0, 10)}; this would add it a second time.`);
+  if (trip.start_date && data.depart_at.slice(0, 10) < shiftDate(trip.start_date, -3)) warnings.push(`It departs before the trip starts (${trip.start_date}).`);
+  if (trip.end_date && data.depart_at.slice(0, 10) > shiftDate(trip.end_date, 3)) warnings.push(`It departs after the trip ends (${trip.end_date}).`);
+  const names = who.ids.map((id) => trip.travellers.find((p) => p.id === id)?.name || 'someone');
+  const label = `${transport === 'flight' ? 'Flight' : transport[0].toUpperCase() + transport.slice(1)}${data.number ? ` ${data.number}` : ''}`;
+  return {
+    plan: { kind: 'travel', trip_id: trip.id, trip_name: trip.name, data, label },
+    summary: [
+      `Add to Wander, "${trip.name}", travel for ${names.join(', ')}:`,
+      `${label}: ${data.from || '?'} → ${data.to || '?'}`,
+      `Departs ${data.depart_at.replace('T', ' ')}${data.depart_tz ? ` (${data.depart_tz})` : ''}`,
+      data.arrive_at ? `Arrives ${data.arrive_at.replace('T', ' ')}${data.arrive_tz ? ` (${data.arrive_tz})` : ''}` : 'Arrival time not given',
+      ...(data.notes ? [`Notes: ${data.notes}`] : []),
+    ].join('\n'),
+    warnings,
+  };
+}
+
+export function planStay(a, { trips, uid }) {
+  const { trip, error } = travellerTrip(trips, a.trip_id, uid);
+  if (error) return { error };
+  const who = resolveTravellers(trip, a.travelers, uid);
+  if (who.error) return who;
+  if (!clip(a.name, 200)) return { error: 'A stay needs a name (the hotel or place).' };
+  for (const k of ['check_in', 'check_out']) if (a[k] && !isDate(a[k])) return { error: `${k} must be YYYY-MM-DD.` };
+  for (const k of ['check_in_time', 'check_out_time']) if (a[k] && !isTime(a[k])) return { error: `${k} must be HH:MM (24-hour).` };
+  if (!a.check_in || !a.check_out) return { error: 'A stay needs check_in and check_out dates.' };
+  if (a.check_out < a.check_in) return { error: 'check_out is before check_in.' };
+  const data = {
+    trip_id: trip.id,
+    traveler_ids: who.ids,
+    name: clip(a.name, 200),
+    address: clip(a.address, 300),
+    check_in: a.check_in,
+    check_in_time: a.check_in_time || '',
+    check_out: a.check_out,
+    check_out_time: a.check_out_time || '',
+    notes: clip(a.notes, 1000),
+  };
+  const names = who.ids.map((id) => trip.travellers.find((p) => p.id === id)?.name || 'someone');
+  return {
+    plan: { kind: 'stay', trip_id: trip.id, trip_name: trip.name, data, label: data.name },
+    summary: [
+      `Add to Wander, "${trip.name}", a stay for ${names.join(', ')}:`,
+      `${data.name}${data.address ? `, ${data.address}` : ''}`,
+      `Check in ${data.check_in}${data.check_in_time ? ` ${data.check_in_time}` : ''}, check out ${data.check_out}${data.check_out_time ? ` ${data.check_out_time}` : ''}`,
+      ...(data.notes ? [`Notes: ${data.notes}`] : []),
+    ].join('\n'),
+    warnings: [],
+  };
+}
+
+export function planEvent(a, { trips, uid }) {
+  const { trip, error } = travellerTrip(trips, a.trip_id, uid);
+  if (error) return { error };
+  if (!clip(a.title, 200)) return { error: 'An event needs a title.' };
+  if (!isDate(a.date)) return { error: 'date must be YYYY-MM-DD.' };
+  for (const k of ['time', 'end_time']) if (a[k] && !isTime(a[k])) return { error: `${k} must be HH:MM (24-hour).` };
+  let assigned = ['__all__'];
+  if (listOf(a.for).length) {
+    const who = resolveTravellers(trip, a.for, uid);
+    if (who.error) return who;
+    assigned = who.ids;
+  }
+  const data = {
+    trip_id: trip.id,
+    date: a.date,
+    title: clip(a.title, 200),
+    time: a.time || null,
+    end_time: a.end_time || null,
+    location: clip(a.location, 300) || null,
+    notes: clip(a.notes, 2000) || null,
+    type: EVENT_TYPES.includes(a.type) ? a.type : 'activity',
+    assigned_to: assigned,
+    timezone: trip.timezone || null,
+  };
+  const warnings = [];
+  if (trip.start_date && trip.end_date && (a.date < trip.start_date || a.date > trip.end_date)) {
+    warnings.push(`${a.date} is outside the trip (${trip.start_date} to ${trip.end_date}).`);
+  }
+  return {
+    plan: { kind: 'event', trip_id: trip.id, trip_name: trip.name, data, label: data.title },
+    summary: [
+      `Add to the "${trip.name}" itinerary:`,
+      `${data.date}${data.time ? ` ${data.time}${data.end_time ? `–${data.end_time}` : ''}` : ''} · ${data.title} (${data.type})`,
+      ...(data.location ? [`At ${data.location}`] : []),
+      ...(data.notes ? [`Notes: ${data.notes}`] : []),
+    ].join('\n'),
+    warnings,
+  };
+}
+
+export function planIdea(a, { trips, uid }) {
+  const trip = trips.find((t) => t.id === a.trip_id);
+  if (!trip) return { error: `No trip with id ${a.trip_id} that you can see. Call wander_trips for the ids.` };
+  if (!clip(a.title, 200)) return { error: 'An idea needs a title.' };
+  if (a.date && !isDate(a.date)) return { error: 'date must be YYYY-MM-DD.' };
+  if (a.time && !isTime(a.time)) return { error: 'time must be HH:MM (24-hour).' };
+  const links = listOf(a.links).map((l) => clip(l, 500)).filter((l) => /^https?:\/\//.test(l)).slice(0, 10);
+  const data = {
+    trip_id: trip.id,
+    title: clip(a.title, 200),
+    note: clip(a.note, 2000),
+    links,
+    url: '',
+    category: EVENT_TYPES.includes(a.category) ? a.category : 'activity',
+    date: a.date || '',
+    time: a.time || '',
+  };
+  return {
+    plan: { kind: 'idea', trip_id: trip.id, trip_name: trip.name, data, label: data.title },
+    summary: [
+      `Float an idea on "${trip.name}" for the group to upvote:`,
+      `${data.title} (${data.category})${data.date ? ` · ${data.date}${data.time ? ` ${data.time}` : ''}` : ''}`,
+      ...(data.note ? [data.note] : []),
+      ...links,
+    ].join('\n'),
+    warnings: [],
+  };
+}
+
+function shiftDate(d, days) {
+  const t = new Date(`${d}T12:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + days);
+  return t.toISOString().slice(0, 10);
+}
+
+/* --------------------------------------------------------------- commit -- */
+
+const COLLECTION = { travel: 'trip_legs', stay: 'trip_accommodations', event: 'itinerary_events', idea: 'brainstorm_ideas' };
+const ACTIVITY = {
+  travel: (p) => ({ entity: 'trip', summary: `Added ${p.label} ${p.data.from || ''} → ${p.data.to || ''}`.replace(/\s+/g, ' ').trim() }),
+  stay: (p) => ({ entity: 'trip', summary: `Added the stay “${p.label}”` }),
+  event: (p) => ({ entity: 'event', summary: `Added event “${p.label}”` }),
+  idea: (p) => ({ entity: 'idea', summary: `Floated the idea “${p.label}”` }),
+};
+
+/** The rows a confirmed plan writes: the record and its History entry. */
+export function commitRows(plan, { key, uid, actorName, now }) {
+  const collection = COLLECTION[plan.kind];
+  const data = { ...plan.data, created_by: uid, created_at: ts(now), ...(plan.kind === 'idea' ? { liked_by: [uid] } : {}) };
+  const act = ACTIVITY[plan.kind](plan);
+  const activity = {
+    trip_id: plan.trip_id,
+    actor_id: uid,
+    actor_name: actorName || 'Someone',
+    action: 'create',
+    entity: act.entity,
+    summary: `${act.summary} (via Hive chat)`,
+    details: [],
+    undo: { ops: [{ op: 'delete', collection, docId: key }] },
+    undone: false,
+    created_at: ts(now),
+  };
+  return { record: { collection, id: key, data }, activity: { collection: 'trip_activity', id: `${key}a`, data: activity } };
+}
+
+/* -------------------------------------------------------------- actions -- */
+
+const tripId = { type: 'string', description: 'The trip id, from wander_trips.' };
+const travelers = {
+  type: 'array', items: { type: 'string' }, maxItems: 20,
+  description: 'Who is travelling, by first name as Wander shows them, or "me". Leave out for just the person asking.',
+};
+
+export const actions = [
+  {
+    name: 'wander_trips',
+    title: 'Your Wander trips',
+    description: 'List the Wander trips this person travels on or follows: names, destinations, dates, time zone, travellers and ids. Call it before adding anything to a trip, and to find which trip a booking belongs to (match its dates and destination).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', maxLength: 100, description: 'Only trips whose name or destination contains this.' },
+        include_past: { type: 'boolean', default: false, description: 'Include trips that have ended.' },
+      },
+    },
+    async run(ctx, a) {
+      const trips = await ctx.as(loadTrips);
+      const list = tripsList(trips, { query: a.query, includePast: a.include_past === true, today: todayIn(ctx.tz) });
+      if (!list.length) return a.query ? `No Wander trips match "${a.query}".` : 'No upcoming Wander trips. (include_past shows ended ones.)';
+      return `${list.length} Wander trip${list.length > 1 ? 's' : ''}:\n${list.map((t) => tripLine(t, ctx.person.uid)).join('\n')}`;
+    },
+  },
+  {
+    name: 'wander_trip',
+    title: 'One Wander trip in full',
+    description: "One trip's travel (flights, trains…) for every traveller, stays, the itinerary by day and the ideas. Use it to answer questions like when someone lands, and to check a booking isn't already there.",
+    inputSchema: { type: 'object', properties: { trip_id: tripId }, required: ['trip_id'] },
+    async run(ctx, a) {
+      return ctx.as(async (tx) => {
+        const trip = (await loadTrips(tx)).find((t) => t.id === a.trip_id);
+        if (!trip) return `No trip with id ${a.trip_id} that you can see.`;
+        return detailText(trip, await tripDetail(tx, trip.id));
+      });
+    },
+  },
+  {
+    name: 'wander_add_travel',
+    title: 'Add a flight or other travel to a Wander trip',
+    description: 'Draft a flight, train, bus, ferry or car leg on a trip, for one or more travellers. For a booking with several legs (outbound, connection, return), draft each leg separately. Times are the local wall-clock time where each leg departs and arrives, with that place\'s IANA time zone. Put the airline and the booking reference in notes only if the person wants them kept.',
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        trip_id: tripId,
+        travelers,
+        transport: { type: 'string', enum: TRANSPORTS, default: 'flight' },
+        number: { type: 'string', maxLength: 40, description: 'Flight or train number, like AA1234 or ICE 607.' },
+        from: { type: 'string', maxLength: 80, description: 'Where it departs: airport code (DFW) or station.' },
+        to: { type: 'string', maxLength: 80, description: 'Where it arrives.' },
+        depart_at: { type: 'string', description: 'Local departure time, YYYY-MM-DDTHH:mm.' },
+        depart_tz: { type: 'string', description: 'IANA time zone of the departure, like America/Chicago.' },
+        arrive_at: { type: 'string', description: 'Local arrival time, YYYY-MM-DDTHH:mm.' },
+        arrive_tz: { type: 'string', description: 'IANA time zone of the arrival, like Europe/Lisbon.' },
+        notes: { type: 'string', maxLength: 1000 },
+      },
+      required: ['trip_id', 'depart_at'],
+    },
+    async prepare(ctx, a) {
+      return ctx.as(async (tx) => {
+        const trips = await loadTrips(tx);
+        const rows = trips.some((t) => t.id === a.trip_id) ? await tripDetail(tx, a.trip_id) : [];
+        const existing = rows.flatMap((r) => (r.collection === 'trip_legs' ? [r.data] : r.collection === 'travel_details' ? r.data.legs || [] : []));
+        return planTravel(a, { trips, uid: ctx.person.uid, existing });
+      });
+    },
+  },
+  {
+    name: 'wander_add_stay',
+    title: 'Add a stay to a Wander trip',
+    description: 'Draft a hotel, rental or other place to stay on a trip, with its dates.',
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        trip_id: tripId,
+        travelers,
+        name: { type: 'string', maxLength: 200 },
+        address: { type: 'string', maxLength: 300 },
+        check_in: { type: 'string', description: 'YYYY-MM-DD' },
+        check_in_time: { type: 'string', description: 'HH:MM, 24-hour' },
+        check_out: { type: 'string', description: 'YYYY-MM-DD' },
+        check_out_time: { type: 'string', description: 'HH:MM, 24-hour' },
+        notes: { type: 'string', maxLength: 1000 },
+      },
+      required: ['trip_id', 'name', 'check_in', 'check_out'],
+    },
+    async prepare(ctx, a) {
+      return ctx.as(async (tx) => planStay(a, { trips: await loadTrips(tx), uid: ctx.person.uid }));
+    },
+  },
+  {
+    name: 'wander_add_event',
+    title: 'Add an event to a Wander itinerary',
+    description: "Draft one thing to do on a day of the trip. For a day plan, draft one event per stop. Use the trip's local times.",
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        trip_id: tripId,
+        date: { type: 'string', description: 'YYYY-MM-DD' },
+        title: { type: 'string', maxLength: 200 },
+        time: { type: 'string', description: 'Start, HH:MM 24-hour' },
+        end_time: { type: 'string', description: 'End, HH:MM 24-hour' },
+        location: { type: 'string', maxLength: 300 },
+        notes: { type: 'string', maxLength: 2000 },
+        type: { type: 'string', enum: EVENT_TYPES, default: 'activity' },
+        for: { type: 'array', items: { type: 'string' }, description: 'Only these travellers (first names). Leave out for everyone.' },
+      },
+      required: ['trip_id', 'date', 'title'],
+    },
+    async prepare(ctx, a) {
+      return ctx.as(async (tx) => planEvent(a, { trips: await loadTrips(tx), uid: ctx.person.uid }));
+    },
+  },
+  {
+    name: 'wander_add_idea',
+    title: 'Float an idea on a Wander trip',
+    description: "Draft an idea on the trip's Ideas board for the group to upvote, when it isn't decided yet.",
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        trip_id: tripId,
+        title: { type: 'string', maxLength: 200 },
+        note: { type: 'string', maxLength: 2000 },
+        links: { type: 'array', items: { type: 'string' }, maxItems: 10 },
+        category: { type: 'string', enum: EVENT_TYPES, default: 'activity' },
+        date: { type: 'string', description: 'YYYY-MM-DD, if it is for a day' },
+        time: { type: 'string', description: 'HH:MM, 24-hour' },
+      },
+      required: ['trip_id', 'title'],
+    },
+    async prepare(ctx, a) {
+      return ctx.as(async (tx) => planIdea(a, { trips: await loadTrips(tx), uid: ctx.person.uid }));
+    },
+  },
+];
+
+/** Write a confirmed Wander plan. `key` is the draft's own id, so a second commit adds nothing. */
+export async function commitWander(ctx, plan, key) {
+  return ctx.as(async (tx) => {
+    const [me] = await tx`select coalesce(data ->> 'full_name', data ->> 'display_name') as name from wander.docs where collection = 'profiles' and id = ${ctx.person.uid}`;
+    const { record, activity } = commitRows(plan, { key, uid: ctx.person.uid, actorName: me?.name || ctx.person.name, now: ctx.now() });
+    const done = await tx`insert into wander.docs (collection, id, data) values (${record.collection}, ${record.id}, ${tx.json(record.data)})
+                          on conflict (collection, id) do nothing returning id`;
+    if (!done.length) return `Already added: ${plan.label} on "${plan.trip_name}".`;
+    await tx`insert into wander.docs (collection, id, data) values (${activity.collection}, ${activity.id}, ${tx.json(activity.data)})
+             on conflict (collection, id) do nothing`;
+    return `Added to Wander: ${plan.label} on "${plan.trip_name}". It shows in the trip's History, where it can be undone.`;
+  });
+}

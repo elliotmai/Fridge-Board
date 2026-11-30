@@ -166,7 +166,9 @@ test('MCP: initialize, list tools, report, search, read, activity', async () => 
   assert.equal((await mcp(b, access_token, { jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
 
   const list = await (await mcp(b, access_token, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).json();
-  assert.deepEqual(list.result.tools.map((t) => t.name), ['report', 'search', 'read', 'activity', 'inbox', 'message']);
+  assert.deepEqual(list.result.tools.map((t) => t.name), ['report', 'search', 'read', 'activity', 'inbox', 'message',
+    'wander_trips', 'wander_trip', 'wander_add_travel', 'wander_add_stay', 'wander_add_event', 'wander_add_idea',
+    'kitchen_read_recipe_page', 'kitchen_add_recipe', 'kitchen_add_shopping', 'kitchen_find_recipes', 'confirm']);
 
   const rep = await (await mcp(b, access_token, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'report', arguments: {
     summary: 'Planning the garden beds', event: 'start', chat_title: 'Plan the garden', next_owner: 'YOU', next_line: 'Order cedar',
