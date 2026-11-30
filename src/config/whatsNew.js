@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.11.30.2',
+    date: 'November 2026',
+    items: [
+      'Email to drafts: Hive can read your order and booking emails and turn them into drafts. Groceries go to KitchenHub, and flights and hotels go to Wander. You approve each one in Settings, then Email to drafts. Your phone tells you when one is waiting.',
+    ],
+  },
+  {
     version: '2026.11.30.1',
     date: 'November 2026',
     items: [

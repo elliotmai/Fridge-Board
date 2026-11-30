@@ -137,6 +137,15 @@ export function Hive() {
     connectGoogle({ back: asked.back }).catch(() => setSheet('account'));
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // `?open=email`: the phone notification for new drafts from email.
+  useEffect(() => {
+    if (!ready || new URLSearchParams(location.search).get('open') !== 'email') return;
+    const url = new URL(location.href);
+    url.searchParams.delete('open');
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    setSheet(accountsOn && user && !user.screen ? 'email' : 'settings');
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // `?join=CODE`: a household invite link. Keep the code for the Account
   // sheet (it survives signing in or creating an account) and open it.
   useEffect(() => {
@@ -248,7 +257,7 @@ export function Hive() {
 
   // "Connect Google" and the like, from a widget or the board: Hive → Account.
   useEffect(() => {
-    const on = () => { if (viewRef.current) leaveApp(); setFolder(null); setSheet(accountsOn ? 'google' : 'settings'); };
+    const on = (e) => { if (viewRef.current) leaveApp(); setFolder(null); setSheet(accountsOn ? (e?.detail?.page === 'email' ? 'email' : 'google') : 'settings'); };
     window.addEventListener(OPEN_ACCOUNT, on);
     return () => window.removeEventListener(OPEN_ACCOUNT, on);
   }, [leaveApp]);
@@ -401,7 +410,7 @@ export function Hive() {
         <ClockScreen data={data} now={now} sig={sig} rest={look.rest} custom={layout.custom}
           onOpenWidget={openWidget} onClose={stopResting} />
       )}
-      {!view && (sheet === 'settings' || sheet === 'account' || sheet === 'google') && (
+      {!view && (sheet === 'settings' || sheet === 'account' || sheet === 'google' || sheet === 'email') && (
         <Settings start={sheet === 'settings' ? null : sheet} user={user} recovering={recovering} account={account} onClose={() => setSheet(null)}
           settings={{ ...s, idle }} setSettings={(f) => setSettings(f({ ...s, idle }))}
           onLook={() => setSheet('look')} onEdit={() => { setSheet(null); setEditing(true); }}

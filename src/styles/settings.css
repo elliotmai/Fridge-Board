@@ -164,3 +164,9 @@ button.set-me:hover { background: color-mix(in srgb, var(--surface) 92%, var(--i
 }
 
 @media (prefers-reduced-motion: reduce) { .set-body > * { animation: none; } }
+
+/* Email to drafts: a draft's summary keeps its lines. */
+.set-draft { align-items: flex-start; flex-wrap: wrap; }
+.set-draft .set-text { flex: 1 1 280px; }
+.set-draft-body { display: block; margin-top: var(--s2); white-space: pre-wrap; font-size: var(--t-sm); line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+.set-draft .row-actions { margin-left: auto; align-self: flex-end; }

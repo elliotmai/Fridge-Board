@@ -299,3 +299,110 @@ test('a receipt is drafted, then put away through KitchenHub once', { skip }, as
   await callAction('confirm', { draft_id: draftId(t) }, { person: eli, context: ctx });
   assert.equal(calls.length, n);
 });
+
+test('an emailed receipt becomes an inbox draft, listed for approval, approved once, never read twice', { skip }, async () => {
+  await ready;
+  process.env.HIVE_SIGNING_KEY ||= makeKeys().signingKey;
+  const { runFor, pendingDrafts, myWatch, setWatch } = await import('./inbox.mjs');
+  const { handle } = await import('../functions/inbox.mjs');
+  await admin`delete from brain.inbox_seen where user_id = ${ELI}`;
+  await admin`delete from brain.inbox_watch where user_id = ${ELI}`;
+  const eli = person(ELI, 'Eli');
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const u = new URL(url);
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    calls.push({ path: u.pathname, body });
+    if (u.pathname.endsWith('/google/mail')) return Response.json({ messages: [{ id: 'gm1', from: 'Walmart', subject: 'Your pickup is complete', date: '2026-11-30T17:00:00Z', text: 'Whole milk' }] });
+    const lines = [{ name: 'whole milk', receipt: 'GV WHL MLK', action: 'new', quantity: 1, unit: 'gallons', location: 'Fridge', price: null, note: '' }];
+    return Response.json({ lines, shopping: [], ...(body?.dryRun ? {} : { written: 1 }) });
+  };
+  const ctx = contextFor(eli, { db: () => actor, fetchImpl });
+  const script = [
+    { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'kitchen_add_inventory', input: { store: 'Walmart', items: [{ name: 'whole milk', unit: 'gallons', receipt: 'GV WHL MLK' }] } }] },
+    { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Walmart pickup: 1 grocery to put away' }] },
+  ];
+  const claude = { beta: { messages: { create: async () => script.shift() } } };
+  const sent = [];
+  const out = await runFor({ since: new Date().toISOString() }, { person: eli, claude, context: () => ctx, send: async (to, n) => sent.push([to, n]) });
+  assert.deepEqual([out.read, out.drafted], [1, 1]);
+  assert.equal(sent[0][0].user, ELI);
+  assert.match(sent[0][1].message, /Walmart pickup: 1 grocery/);
+
+  const [d] = await admin`select id, source, source_ref, expires_at > now() + interval '6 days' as week from brain.drafts where user_id = ${ELI} and source = 'inbox' order by created_at desc limit 1`;
+  assert.deepEqual([d.source, d.source_ref, d.week], ['inbox', 'gm1', true]);
+  assert.equal((await admin`select outcome from brain.inbox_seen where user_id = ${ELI} and message_id = 'gm1'`)[0].outcome, 'drafted');
+  assert.equal((await pendingDrafts(ctx)).filter((x) => x.id === d.id).length, 1);
+  // Others can't see it.
+  assert.equal((await pendingDrafts(contextFor(person(NATE, 'Nate'), { db: () => actor, fetchImpl }))).filter((x) => x.id === d.id).length, 0);
+
+  // A second run reads nothing new.
+  const again = await runFor({ since: new Date().toISOString() }, { person: eli, claude: { beta: { messages: { create: async () => assert.fail('read twice') } } }, context: () => ctx, send: async () => assert.fail('notified twice') });
+  assert.equal(again.read, 0);
+
+  // The page: switch on, list, approve.
+  const req = (method, path, body) => new Request(`http://x${path}`, { method, headers: { authorization: 'Bearer t' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const opts = { verify: async () => eli, context: () => ctx };
+  await setWatch(ctx, true);
+  assert.equal((await myWatch(ctx)).enabled, true);
+  const list = await (await handle(req('GET', '/api/inbox'), {}, opts)).json();
+  assert.ok(list.drafts.some((x) => x.id === d.id));
+  const ok = await handle(req('POST', `/api/inbox/drafts/${d.id}`, { action: 'approve' }), { id: d.id }, opts);
+  assert.equal(ok.status, 200);
+  assert.match((await ok.json()).message, /Put away 1 item/);
+  assert.equal(calls.filter((c) => c.path.endsWith('/inventory') && c.body && !c.body.dryRun).length, 1);
+  assert.equal((await handle(req('POST', `/api/inbox/drafts/${d.id}`, { action: 'dismiss' }), { id: d.id }, opts)).status, 404);
+  assert.equal((await pendingDrafts(ctx)).filter((x) => x.id === d.id).length, 0);
+});
+
+test('an emailed booking with no trip drafts the trip; approving it lets the email be read again', { skip }, async () => {
+  await ready;
+  const { afterApprove, dismissDraft, pendingDrafts } = await import('./inbox.mjs');
+  const eli = person(ELI, 'Eli');
+  const ctx = contextFor(eli, { db: () => actor });
+  const r = await callAction('wander_create_trip', { name: 'Lisbon', destination: 'Lisbon, Portugal', start_date: '2027-04-01', end_date: '2027-04-08' }, { person: eli, context: () => ctx, from: { source: 'inbox', ref: 'gm2' } });
+  const id = draftId(r.content[0].text);
+  assert.ok(id, r.content[0].text);
+  await ctx.as((tx) => tx`insert into brain.inbox_seen (message_id, outcome, draft_ids) values ('gm2', 'drafted', ${[id]}::uuid[])`);
+  const c = await callAction('confirm', { draft_id: id }, { person: eli, context: () => ctx, onCommit: afterApprove });
+  assert.match(c.content[0].text, /Created the Wander trip/);
+  assert.equal((await admin`select count(*)::int as n from brain.inbox_seen where user_id = ${ELI} and message_id = 'gm2'`)[0].n, 0);
+  // Dismissing: a draft that's dismissed can't be confirmed.
+  const r2 = await callAction('wander_create_trip', { name: 'Porto', destination: 'Porto' }, { person: eli, context: () => ctx, from: { source: 'inbox', ref: 'gm3' } });
+  const id2 = draftId(r2.content[0].text);
+  assert.equal(await dismissDraft(ctx, id2), true);
+  assert.equal((await pendingDrafts(ctx)).some((x) => x.id === id2), false);
+  assert.match((await callAction('confirm', { draft_id: id2 }, { person: eli, context: () => ctx })).content[0].text, /dismissed/);
+  await admin`delete from wander.docs where collection = 'trips' and data ->> 'name' in ('Lisbon', 'Porto') and data ->> 'created_by' = ${ELI}`;
+});
+
+test('an email that failed (Claude busy) is tried again, three tries in all; one being read is left alone', { skip }, async () => {
+  await ready;
+  const { runFor } = await import('./inbox.mjs');
+  await admin`delete from brain.inbox_seen where user_id = ${ELI}`;
+  const eli = person(ELI, 'Eli');
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body || '{}');
+    return Response.json({ messages: (body.skip || []).includes('gm9') ? [] : [{ id: 'gm9', from: 'Delta', subject: 'Your flight', date: '2026-11-30T17:00:00Z', text: 'DL 1' }] });
+  };
+  const ctx = contextFor(eli, { db: () => actor, fetchImpl });
+  const busy = { beta: { messages: { create: async () => { throw new Error('529 overloaded'); } } } };
+  const opts = { person: eli, claude: busy, context: () => ctx, send: async () => {} };
+  const err = console.error; console.error = () => {};
+  try {
+    for (let i = 1; i <= 3; i += 1) {
+      assert.equal((await runFor({ since: new Date().toISOString() }, opts)).read, 1, `try ${i}`);
+      const [row] = await admin`select outcome, tries from brain.inbox_seen where user_id = ${ELI} and message_id = 'gm9'`;
+      assert.deepEqual([row.outcome, row.tries], ['failed', i]);
+    }
+    // Three tries: left alone after that.
+    assert.equal((await runFor({ since: new Date().toISOString() }, opts)).read, 0);
+    // A fresh claim by another run isn't taken over.
+    await admin`update brain.inbox_seen set outcome = 'pending', tries = 1 where user_id = ${ELI} and message_id = 'gm9'`;
+    const [claimed] = await ctx.as((tx) => tx`insert into brain.inbox_seen (message_id, outcome) values ('gm9', 'pending')
+      on conflict (user_id, message_id) do update set tries = brain.inbox_seen.tries + 1
+        where brain.inbox_seen.outcome = 'pending' and brain.inbox_seen.seen_at < now() - interval '20 minutes'
+      returning message_id`);
+    assert.equal(claimed, undefined);
+  } finally { console.error = err; }
+});
