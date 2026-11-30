@@ -292,8 +292,8 @@ offers tools that read and change the household's apps, so a Claude chat can
 take a flight confirmation email and add it to Wander, or a reel and add it to
 KitchenHub. They live in `netlify/lib/actions/`, one file per app:
 
-- **Wander:** `wander_trips`, `wander_trip`, `wander_add_travel`,
-  `wander_add_stay`, `wander_add_event`, `wander_add_idea`.
+- **Wander:** `wander_trips`, `wander_trip`, `wander_create_trip`,
+  `wander_add_travel`, `wander_add_stay`, `wander_add_event`, `wander_add_idea`.
 - **KitchenHub:** `kitchen_read_recipe_page`, `kitchen_add_recipe`,
   `kitchen_add_shopping`, `kitchen_find_recipes` (adding goes through
   KitchenHub's board API, `docs/BOARD_API.md` there).

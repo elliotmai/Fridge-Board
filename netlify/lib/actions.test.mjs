@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { claimsFor } from './actions/person.mjs';
 import { draftKey, draftText, ACTION_TOOLS } from './actions/index.mjs';
 import { isDate, isLocalDateTime, isTime, isTimeZone, listOf, todayIn } from './actions/util.mjs';
-import { commitRows, detailText, planEvent, planIdea, planStay, planTravel, resolveTravellers, tripsList } from './actions/wander.mjs';
+import { commitRows, detailText, planEvent, planIdea, planStay, planTravel, planTrip, resolveTravellers, tripRows, tripsList } from './actions/wander.mjs';
 import { recipeSummary } from './actions/kitchen.mjs';
 
 const ELI = 'u-eli', NATE = 'u-nate', OBI = 'u-obi';
@@ -130,4 +130,23 @@ test('drafts: a stable key per draft, and the text tells Claude to wait for a ye
   const writeTool = ACTION_TOOLS.find((x) => x.name === 'wander_add_travel');
   assert.match(writeTool.description, /only a draft/);
   assert.equal(ACTION_TOOLS.at(-1).name, 'confirm');
+});
+
+test('a new trip drafts as Wander makes one, with named friends as travellers', () => {
+  const people = [{ id: NATE, name: 'Nate' }, { id: OBI, name: 'Obi Wan' }];
+  const out = planTrip({ name: 'Austin', destination: 'Austin, TX', start_date: '2026-12-05', end_date: '2026-12-07', travelers: ['me', 'nate', 'Obi'] }, { uid: ELI, people, trips });
+  assert.equal(out.error, undefined);
+  assert.deepEqual(out.plan.member_ids, [NATE, OBI]);
+  assert.equal(out.plan.data.timezone, 'America/Chicago');
+  assert.match(out.summary, /Travellers: you \(owner\), Nate, Obi Wan/);
+  assert.match(planTrip({ name: 'X', destination: 'Y', travelers: ['Zed'] }, { uid: ELI, people, trips }).error, /No Wander friend called "Zed".*Nate, Obi Wan/);
+  assert.match(planTrip({ name: 'X', destination: 'Y', start_date: '2026-12-07', end_date: '2026-12-05' }, { uid: ELI }).error, /before start_date/);
+  assert.match(planTrip({ name: 'X', destination: 'Y', timezone: 'CST' }, { uid: ELI }).error, /IANA/);
+  assert.match(planTrip({ name: 'lisbon', destination: 'Lisbon', start_date: '2027-03-12' }, { uid: ELI, trips }).warnings[0], /already have a trip called "Lisbon"/);
+
+  const rows = tripRows(out.plan, { key: 'k'.repeat(20), uid: ELI, actorName: 'Eli', now: 5 });
+  assert.deepEqual(rows.map((r) => `${r.collection}/${r.id}`), ['trips/' + 'k'.repeat(20), `trip_members/${'k'.repeat(20)}m0`, `trip_members/${'k'.repeat(20)}m1`, `trip_members/${'k'.repeat(20)}m2`, `trip_activity/${'k'.repeat(20)}a`]);
+  assert.equal(rows[0].data.created_by, ELI);
+  assert.equal(rows[1].data.role, 'owner');
+  assert.deepEqual(rows[2].data, { trip_id: 'k'.repeat(20), user_id: NATE, role: 'member', created_at: { $ts: 5 } });
 });

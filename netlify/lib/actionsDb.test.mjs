@@ -30,7 +30,7 @@ async function setup() {
   // hive_actor logs in with its password over TCP, as on the site.
   const [{ db }] = await admin`select current_database() as db`;
   actor = postgres({ host: process.env.HIVE_TEST_ACTOR_HOST || '127.0.0.1', port: 5432, database: db, username: 'hive_actor', password: 'test-only-password', prepare: false, onnotice: () => {} });
-  await admin`delete from wander.docs where trip_id = 'chat-t1' or (collection = 'profiles' and id like 'c0c0c0c0-%')`;
+  await admin`delete from wander.docs where trip_id = 'chat-t1' or data ->> 'created_by' like 'c0c0c0c0-%' or data ->> 'trip_id' in (select id from wander.docs where collection = 'trips' and data ->> 'created_by' like 'c0c0c0c0-%') or (collection = 'profiles' and id like 'c0c0c0c0-%')`;
   await admin`delete from brain.drafts where user_id::text like 'c0c0c0c0-%'`;
   await admin`delete from kitchen.docs where household_id = ${HOME}`;
   await admin`delete from core.households where id = ${HOME}`;
@@ -142,4 +142,23 @@ test('a recipe is checked by KitchenHub on draft, then saved once with the draft
   assert.equal(calls.length, 2);
   assert.match(calls[1].body.key, /^[0-9a-f]{20}$/);
   assert.equal(calls[1].body.dryRun, undefined);
+});
+
+test('a trip is created by the person, with a friend on it, once', { skip }, async () => {
+  await admin`insert into wander.docs (collection, id, data) values ('friendships', 'chat-f1', ${admin.json({ users: [ELI, EVE], status: 'accepted' })}) on conflict do nothing`;
+  const eli = person(ELI, 'Eli');
+  // Eve is a friend; Nate travels with Eli already; Zed is nobody.
+  assert.match((await run(eli, 'wander_create_trip', { name: 'Austin', destination: 'Austin, TX', travelers: ['Zed'] })).text, /No Wander friend called "Zed"/);
+  const d = await run(eli, 'wander_create_trip', { name: 'Austin', destination: 'Austin, TX', start_date: '2026-12-05', end_date: '2026-12-07', travelers: ['Eve', 'Nate'] });
+  const id = draftId(d.text);
+  assert.ok(id, d.text);
+  const c = await run(eli, 'confirm', { draft_id: id });
+  const tripKey = /trip id is ([0-9a-f]{20})/.exec(c.text)?.[1];
+  assert.ok(tripKey, c.text);
+  const members = await admin`select data ->> 'user_id' as u, data ->> 'role' as r from wander.docs where collection = 'trip_members' and data ->> 'trip_id' = ${tripKey} order by id`;
+  assert.deepEqual(members.map((m) => [m.u, m.r]), [[ELI, 'owner'], [EVE, 'member'], [NATE, 'member']]);
+  assert.match((await run(person(EVE, 'Eve'), 'wander_trips', {})).text, /Austin/);
+  assert.match((await run(eli, 'confirm', { draft_id: id })).text, /Created the Wander trip/);
+  assert.equal((await admin`select count(*)::int as n from wander.docs where collection = 'trips' and data ->> 'name' = 'Austin' and data ->> 'created_by' = ${ELI}`)[0].n, 1);
+  await admin`delete from wander.docs where id = 'chat-f1'`;
 });
