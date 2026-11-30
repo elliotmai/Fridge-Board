@@ -30,7 +30,7 @@ async function setup() {
   // hive_actor logs in with its password over TCP, as on the site.
   const [{ db }] = await admin`select current_database() as db`;
   actor = postgres({ host: process.env.HIVE_TEST_ACTOR_HOST || '127.0.0.1', port: 5432, database: db, username: 'hive_actor', password: 'test-only-password', prepare: false, onnotice: () => {} });
-  await admin`delete from wander.docs where trip_id = 'chat-t1' or data ->> 'created_by' like 'c0c0c0c0-%' or data ->> 'trip_id' in (select id from wander.docs where collection = 'trips' and data ->> 'created_by' like 'c0c0c0c0-%') or (collection = 'profiles' and id like 'c0c0c0c0-%')`;
+  await admin`delete from wander.docs where id in ('chat-e1', 'chat-s1') or trip_id = 'chat-t1' or data ->> 'created_by' like 'c0c0c0c0-%' or data ->> 'trip_id' in (select id from wander.docs where collection = 'trips' and data ->> 'created_by' like 'c0c0c0c0-%') or (collection = 'profiles' and id like 'c0c0c0c0-%')`;
   await admin`delete from brain.drafts where user_id::text like 'c0c0c0c0-%'`;
   await admin`delete from kitchen.docs where household_id = ${HOME}`;
   await admin`delete from core.households where id = ${HOME}`;
@@ -161,4 +161,94 @@ test('a trip is created by the person, with a friend on it, once', { skip }, asy
   assert.match((await run(eli, 'confirm', { draft_id: id })).text, /Created the Wander trip/);
   assert.equal((await admin`select count(*)::int as n from wander.docs where collection = 'trips' and data ->> 'name' = 'Austin' and data ->> 'created_by' = ${ELI}`)[0].n, 1);
   await admin`delete from wander.docs where id = 'chat-f1'`;
+});
+
+test('a trip event is changed and a stay removed, each with an undo in History', { skip }, async () => {
+  await ready;
+  await admin`insert into wander.docs (collection, id, data) values
+    ('itinerary_events', 'chat-e1', ${admin.json({ trip_id: 'chat-t1', date: '2027-03-13', title: 'Tram 28', time: '10:00' })}),
+    ('trip_accommodations', 'chat-s1', ${admin.json({ trip_id: 'chat-t1', name: 'Memmo', check_in: '2027-03-12', check_out: '2027-03-19', traveler_ids: [ELI] })})
+    on conflict do nothing`;
+  const eli = person(ELI, 'Eli');
+  assert.match((await run(eli, 'wander_trip', { trip_id: 'chat-t1' })).text, /Tram 28 \(activity\) · id chat-e1/);
+  const d = await run(eli, 'wander_change', { id: 'chat-e1', changes: { time: '11:30' } });
+  assert.match(d.text, /time: 10:00 → 11:30/);
+  assert.match((await run(eli, 'confirm', { draft_id: draftId(d.text) })).text, /Changed "Tram 28"/);
+  assert.equal((await admin`select data ->> 'time' as t from wander.docs where id = 'chat-e1'`)[0].t, '11:30');
+  const r = await run(eli, 'wander_change', { id: 'chat-s1', remove: true });
+  assert.match((await run(eli, 'confirm', { draft_id: draftId(r.text) })).text, /Removed the stay "Memmo"/);
+  assert.equal((await admin`select count(*)::int as n from wander.docs where id = 'chat-s1'`)[0].n, 0);
+  const log = await admin`select data from wander.docs where collection = 'trip_activity' and data ->> 'summary' like '%Memmo%'`;
+  assert.equal(log[0].data.undo.ops[0].op, 'set');
+  // An observer can't.
+  assert.match((await run(person(OBI, 'Obi'), 'wander_change', { id: 'chat-e1', changes: { time: '12:00' } })).text, /don't travel/);
+  assert.match((await run(eli, 'wander_trip_summary', { trip_id: 'chat-t1' })).text, /Nights with no stay: 2027-03-12/);
+});
+
+test('the meal plan and the pantry, for the household only', { skip }, async () => {
+  await ready;
+  await admin`insert into kitchen.docs (household_id, path, data) values
+    (${HOME}, 'mealPlanEntries/m1', ${admin.json({ date: '2027-01-05', mealType: 'dinner', recipeName: 'Beef Chili', servings: 4, status: 'planned' })}),
+    (${HOME}, 'inventory/i1', ${admin.json({ name: 'Whole milk', quantity: 1, unit: 'gal', locationName: 'Fridge', expiresAt: '2027-01-03T00:00:00Z' })})
+    on conflict do nothing`;
+  const nate = person(NATE, 'Nate');
+  assert.match((await run(nate, 'kitchen_meal_plan', { from: '2027-01-01', to: '2027-01-07' })).text, /2027-01-05 Tue dinner: Beef Chili \(serves 4\) · id m1/);
+  assert.match((await run(nate, 'kitchen_pantry', { query: 'milk' })).text, /Whole milk, 1 gal \(Fridge\)/);
+  assert.match((await run(nate, 'kitchen_pantry', { location: 'freezer' })).text, /inventory is empty|no/);
+  assert.match((await run(person(EVE, 'Eve'), 'kitchen_pantry', { query: 'milk' })).text, /has no "milk"/);
+  assert.match((await run(person(EVE, 'Eve'), 'kitchen_meal_plan', { from: '2027-01-01', to: '2027-01-07' })).text, /Nothing planned/);
+});
+
+test('decisions read as the person; free time together uses both calendars', { skip }, async () => {
+  await ready;
+  assert.match((await run(person(ELI, 'Eli'), 'decisions', {})).text, /Decided|No decisions|Decision moments/);
+  await admin`insert into den.couples (id, data) values ('chat-den', '{}') on conflict do nothing`;
+  await admin`insert into den.members (couple_id, user_id) values ('chat-den', ${ELI}), ('chat-den', ${NATE}) on conflict do nothing`;
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push(init.headers.authorization);
+    const mine = calls.length === 1;
+    return Response.json({ events: mine ? [{ start: '2026-12-01T09:00:00-06:00', end: '2026-12-01T17:00:00-06:00', title: 'Work' }] : [{ start: '2026-12-01T18:00:00-06:00', end: '2026-12-01T21:00:00-06:00', title: 'Secret plans' }] });
+  };
+  process.env.HIVE_SIGNING_KEY ||= makeKeys().signingKey;
+  const lookup = async (uid) => ({ uid, email: 'nate@example.com', email_verified: true, name: 'Nate' });
+  const out = await callAction('calendar_free_together', { days: 1, minutes: 60 }, {
+    person: person(ELI, 'Eli'),
+    context: (p) => contextFor(p, { db: () => actor, fetchImpl, lookup, now: () => Date.parse('2026-12-01T06:00:00Z') }),
+  });
+  const t = out.content[0].text;
+  assert.match(t, /you and nate are both free/i);
+  assert.match(t, /Tue 1 Dec, 08:00–09:00/);
+  assert.match(t, /Tue 1 Dec, 17:00–18:00/);
+  assert.match(t, /21:00–22:00/);
+  assert.doesNotMatch(t, /Secret plans/);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((c) => /^Hive /.test(c)));
+  await admin`delete from den.couples where id = 'chat-den'`;
+});
+
+test('a meal is planned, and shopping ticked off, through KitchenHub as the person', { skip }, async () => {
+  await ready;
+  process.env.HIVE_SIGNING_KEY ||= makeKeys().signingKey;
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    calls.push({ path: new URL(url).pathname, method: init.method, body });
+    if (url.endsWith('/meals')) return Response.json({ meal: { id: body.dryRun ? null : `hive_${body.key}`, date: body.date, mealType: 'dinner', recipeName: 'Beef Chili', servings: 4, recipeId: 'r2' }, shopping: 1, created: true });
+    if (init.method === 'GET') return Response.json({ shopping: [{ id: 'item:a1', name: 'Eggs', qty: '', section: 'Dairy & Eggs', bought: false }, { id: 'meal:beef', name: 'beef', section: 'Meat', why: 'Chili', bought: false }] });
+    return Response.json({ ok: true });
+  };
+  const eli = person(ELI, 'Eli');
+  const ctx = (p) => contextFor(p, { db: () => actor, fetchImpl });
+  const d = await callAction('kitchen_plan_meal', { date: '2027-01-05', recipe_id: 'r2' }, { person: eli, context: ctx });
+  assert.match(d.content[0].text, /Plan in KitchenHub: Beef Chili, dinner on 2027-01-05/);
+  assert.match(d.content[0].text, /Check: 2027-01-05 already has Beef Chili for dinner/);
+  const c = await callAction('confirm', { draft_id: draftId(d.content[0].text) }, { person: eli, context: ctx });
+  assert.match(c.content[0].text, /Planned: Beef Chili/);
+  assert.match(calls.at(-1).body.key, /^[0-9a-f]{20}$/);
+
+  assert.match((await callAction('kitchen_tick_shopping', { ids: ['meal:beef'], action: 'remove' }, { person: eli, context: ctx })).content[0].text, /comes from a meal/);
+  const t = await callAction('kitchen_tick_shopping', { ids: ['item:a1', 'meal:beef'] }, { person: eli, context: ctx });
+  await callAction('confirm', { draft_id: draftId(t.content[0].text) }, { person: eli, context: ctx });
+  assert.deepEqual(calls.slice(-2).map((x) => [x.path, x.body]), [['/api/board/shopping/item%3Aa1', { bought: true }], ['/api/board/shopping/meal%3Abeef', { bought: true }]]);
 });

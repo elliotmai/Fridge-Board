@@ -75,7 +75,7 @@ export async function asUser(user, app, tokenEnv, run) {
   const refused = (status) => status === 400 || status === 401 || status === 403;
   try {
     const out = await run(headers);
-    if (retry && out instanceof Response && refused(out.status)) {
+    if (retry && (out instanceof Response || Number.isInteger(out?.status)) && refused(out.status)) {
       console.warn(`[hive] ${app} refused a pass; used ${tokenEnv} instead`);
       return retry();
     }

@@ -317,11 +317,24 @@ offers tools that read and change the household's apps, so a Claude chat can
 take a flight confirmation email and add it to Wander, or a reel and add it to
 KitchenHub. They live in `netlify/lib/actions/`, one file per app:
 
-- **Wander:** `wander_trips`, `wander_trip`, `wander_create_trip`,
-  `wander_add_travel`, `wander_add_stay`, `wander_add_event`, `wander_add_idea`.
+- **Wander:** `wander_trips`, `wander_trip`, `wander_trip_summary`,
+  `wander_create_trip`, `wander_add_travel`, `wander_add_stay`,
+  `wander_add_event`, `wander_add_idea`, and `wander_change` (edit or remove
+  any of those, logged to the trip's History with an undo).
 - **KitchenHub:** `kitchen_read_recipe_page`, `kitchen_add_recipe`,
-  `kitchen_add_shopping`, `kitchen_find_recipes` (adding goes through
-  KitchenHub's board API, `docs/BOARD_API.md` there).
+  `kitchen_find_recipes`, `kitchen_meal_plan`, `kitchen_plan_meal`,
+  `kitchen_change_meal`, `kitchen_pantry`, `kitchen_shopping_list`,
+  `kitchen_add_shopping`, `kitchen_tick_shopping` (writes go through
+  KitchenHub's board API, `docs/BOARD_API.md` there; reads are queries as the
+  person).
+- **GalaxyFarm:** `farm_chores`, `farm_tick_chores` (its board API, as the
+  fridge board ticks them).
+- **Calendar** (`calendar.mjs`): `calendar_events`, and
+  `calendar_free_together`, which reads your Google Calendar and your Our Den
+  partner's (or a named housemate's) through Our Den's Google link and uses
+  only their busy times.
+- **Decisions:** `decisions` reads them from the brain; `decide` (in
+  `brainMcp.mjs`) records one under `decision.<topic>`.
 
 How it stays safe:
 
