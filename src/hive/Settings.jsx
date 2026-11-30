@@ -16,6 +16,7 @@ import {
  *
  * Pages: account (sign in, your name), household (people, invites, event
  * partners), screen (household screens and what of yours they show), google,
+ * email (order and booking emails become drafts to approve),
  * notify (phone notifications through ntfy), brain (Hive Brain keys) and
  * device (home screen, idle, theme). `start` opens straight to one of them.
  */
@@ -23,7 +24,7 @@ export function Settings({ start = null, user, recovering, account, settings, se
   const wide = useWide();
   const signedIn = Boolean(user && !user.screen);
   const pages = visiblePages(account, user);
-  const fix = (p) => (p && pages.includes(p) ? p : p === 'google' || p === 'household' ? (pages.includes('account') ? 'account' : null) : null);
+  const fix = (p) => (p && pages.includes(p) ? p : p === 'google' || p === 'email' || p === 'household' ? (pages.includes('account') ? 'account' : null) : null);
   const [page, setPage] = useState(() => fix(recovering ? 'account' : start || (signedIn && pendingJoinCode() ? 'household' : null)));
   const valid = page && pages.includes(page) ? page : null;
   const shown = valid || (wide ? pages[0] : null);
@@ -79,7 +80,7 @@ function visiblePages(account, user) {
   if (!account?.on) return ['device'];
   if (!user) return ['account', 'screen', 'device'];
   if (user.screen) return ['account', 'device'];
-  return ['account', 'household', 'screen', 'google', 'notify', 'brain', 'device'];
+  return ['account', 'household', 'screen', 'google', 'email', 'notify', 'brain', 'device'];
 }
 
 function useWide() {
@@ -133,6 +134,7 @@ const I = {
   screen: <><rect x="3.5" y="4.5" width="17" height="12" rx="2" /><path d="M9 20h6M12 16.5V20" /></>,
   calendar: <><rect x="4" y="5.5" width="16" height="14.5" rx="2.5" /><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" /><path d="M9 14.5l2 2 4-4" /></>,
   bell: <><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2h-14z" /><path d="M10 20.5a2 2 0 0 0 4 0" /></>,
+  mail: <><rect x="3.5" y="5.5" width="17" height="13" rx="2.5" /><path d="M4 7.5l8 6 8-6" /></>,
   key: <><circle cx="8" cy="15" r="4" /><path d="M11 12l8.5-8.5M16 7l2.5 2.5M14 9l2 2" /></>,
   home: <><path d="M3.5 11L12 4l8.5 7" /><path d="M5.5 9.5V20h13V9.5" /><path d="M10 20v-5h4v5" /></>,
 };
@@ -221,6 +223,7 @@ function SettingsList({ ctx, pages, current, onPick }) {
         <Group top label="Connected">
           <Row icon="calendar" title="Google Calendar & Tasks" current={current === 'google'} onClick={pick('google')}
             value={<span className="set-status"><Dot tone={gState.tone} /><span className="set-status-text">{gState.short}</span></span>} />
+          <Row icon="mail" title="Email to drafts" sub="Orders and bookings, ready to approve" current={current === 'email'} onClick={pick('email')} />
           <Row icon="bell" title="Phone notifications" sub="With the free ntfy app" current={current === 'notify'} onClick={pick('notify')} />
           <Row icon="key" title="Brain keys" current={current === 'brain'} onClick={pick('brain')}
             value={keys === undefined ? null : keys.length ? `${keys.length}` : 'None'} />
@@ -252,6 +255,7 @@ function Page({ id, ctx }) {
   if (id === 'household') return <HouseholdPage ctx={ctx} />;
   if (id === 'screen') return <ScreenPage ctx={ctx} />;
   if (id === 'google') return <GooglePage ctx={ctx} />;
+  if (id === 'email') return <EmailPage ctx={ctx} />;
   if (id === 'notify') return <NotifyPage />;
   if (id === 'brain') return <BrainPage ctx={ctx} />;
   if (id === 'device') return <DevicePage ctx={ctx} />;
@@ -709,7 +713,7 @@ function GooglePage({ ctx }) {
           <small>{s === undefined ? 'One moment.' : s.failed ? `Couldn’t check: ${s.reason}` : s.connected ? (sum.tone === 'ok' ? 'Calendar and tasks are coming through.' : 'Google is holding something back. See below.') : 'Nothing from Google shows yet.'}</small>
         </span>
         <button className={`pill ${s?.connected && sum.tone === 'ok' ? '' : 'strong'}`} disabled={busy || s === undefined}
-          onClick={() => run(() => connectGoogle(), (e) => (e.code === 'signed_out' ? e.message : authMessage(e)))}>
+          onClick={() => run(() => connectGoogle({ gmail: s?.gmail === true }), (e) => (e.code === 'signed_out' ? e.message : authMessage(e)))}>
           {busy ? 'Opening Google…' : s?.connected ? 'Reconnect' : 'Connect Google'}
         </button>
       </div>
@@ -721,6 +725,115 @@ function GooglePage({ ctx }) {
             <Row key={n} title={n} sub={v === true || v === undefined ? null : v}
               value={<span className="set-status"><Dot tone={v === true || v === undefined ? 'ok' : 'warn'} />{v === true || v === undefined ? 'Working' : 'Not shared'}</span>} />
           ))}
+        </Group>
+      )}
+    </>
+  );
+}
+
+/* -------------------------------------------------------------- email -- */
+
+const when = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const today = new Date().toDateString() === d.toDateString();
+  return today ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    : d.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+};
+const TOOL_APP = { kitchen_add_inventory: 'KitchenHub', wander_add_travel: 'Wander', wander_add_stay: 'Wander', wander_create_trip: 'Wander', wander_change: 'Wander' };
+
+/**
+ * Email to drafts (netlify/lib/inbox.mjs): every half hour Hive reads new
+ * order, receipt and booking emails in this person's Gmail (read only) and
+ * turns them into drafts: groceries to put away in KitchenHub, flights and
+ * hotels for Wander. Nothing changes in an app until it's approved here.
+ */
+function EmailPage({ ctx }) {
+  const { google: g } = ctx;
+  const [state, setState] = useState(undefined); // { watch, drafts }; null when Hive couldn't answer
+  const [why, setWhy] = useState('');
+  const [done, setDone] = useState({}); // draft id → { ok, text }
+  const [working, setWorking] = useState(null);
+  const { busy, run, setMsg, Msg } = useRun();
+  const load = useCallback(async () => {
+    const r = await callApi('/api/inbox');
+    if (r.ok) setState(r.data); else { setState(null); setWhy(r.data?.error || 'Hive couldn’t be reached. Try again in a moment.'); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const gmail = g?.connected && g.gmail === true;
+  const w = state?.watch;
+  const on = Boolean(gmail && w?.enabled);
+  const tone = state === undefined || g === undefined ? 'wait' : on ? (w.last_error ? 'warn' : 'ok') : 'off';
+  const title = state === undefined || g === undefined ? 'Checking…' : on ? 'On' : gmail ? 'Paused' : 'Off';
+  const detail = state === undefined || g === undefined ? 'One moment.'
+    : on ? (w.last_error ? `The last check didn’t finish: ${w.last_error}` : w.last_run_at ? `Checks every half hour. Last checked ${when(w.last_run_at)}.` : 'Checks every half hour. The first check is on its way.')
+    : gmail ? 'Gmail is connected, but Hive isn’t reading it.'
+    : 'Hive needs to read your Gmail first. It only ever reads; it never sends, deletes or marks anything.';
+
+  const connect = () => run(() => connectGoogle({ gmail: true }), (e) => (e.code === 'signed_out' ? e.message : authMessage(e)));
+  const flip = (enabled) => run(async () => {
+    const r = await callApi('/api/inbox', { method: 'POST', body: { enabled } });
+    if (!r.ok) throw new Error(r.data?.error || 'Hive couldn’t change it. Try again.');
+    setState((st) => ({ ...st, watch: r.data.watch }));
+  }, (e) => e.message);
+  const check = () => run(async () => {
+    const r = await callApi('/api/inbox/check', { method: 'POST' });
+    if (!r.ok || !r.data?.started) throw new Error(r.data?.error || 'Hive couldn’t start a check. Try again in a minute.');
+    setMsg({ text: 'Checking now. New drafts show up here, and on your phone, in a minute or two.', bad: false });
+  }, (e) => e.message);
+  const act = async (id, action) => {
+    setWorking(id);
+    const r = await callApi(`/api/inbox/drafts/${id}`, { method: 'POST', body: { action } });
+    setWorking(null);
+    setDone((d) => ({ ...d, [id]: r.ok ? { ok: true, text: action === 'dismiss' ? 'Dismissed.' : r.data.message } : { ok: false, text: r.data?.error || 'Hive couldn’t be reached. Try again.' } }));
+  };
+
+  const drafts = state?.drafts || [];
+  return (
+    <>
+      <PageHead title="Email to drafts" intro="Order and booking emails become drafts: groceries to put away in KitchenHub, flights and hotels for Wander. Nothing changes until you approve it." />
+      <div className={`set-state ${tone}`} role="status">
+        <Dot tone={tone} />
+        <span className="set-text"><b>{title}</b><small>{detail}</small></span>
+        {state !== undefined && g !== undefined && (
+          !gmail ? <button className="pill strong" disabled={busy || !g?.connected && g?.failed} onClick={connect}>{busy ? 'Opening Google…' : g?.connected ? 'Add Gmail' : 'Connect Gmail'}</button>
+          : on ? <button className="pill" disabled={busy} onClick={check}>{busy ? 'Starting…' : 'Check now'}</button>
+          : <button className="pill strong" disabled={busy || state === null} onClick={() => flip(true)}>Switch on</button>
+        )}
+      </div>
+      <Msg />
+      {state === null && <p className="auth-msg bad" role="alert">{why}</p>}
+      {state && (
+        <Group label="Waiting for you" foot={drafts.length ? 'Drafts from email wait a week, then drop off.' : null}>
+          {drafts.length === 0 && <Row title="Nothing waiting" sub={on ? 'New drafts land here, and your phone lets you know.' : 'Switch it on and drafts land here.'} />}
+          {drafts.map((d) => {
+            const out = done[d.id];
+            return (
+              <div className="set-item set-draft" key={d.id}>
+                <span className="set-text">
+                  <b>{TOOL_APP[d.tool] || 'Hive'}</b>
+                  <small>From an email, {when(d.created_at)}</small>
+                  <span className="set-draft-body">{d.summary}</span>
+                  {out && <span className={`auth-msg ${out.ok ? '' : 'bad'}`} role={out.ok ? 'status' : 'alert'}>{out.text}</span>}
+                </span>
+                {!out?.ok && (
+                  <span className="row-actions">
+                    <button className="pill" disabled={working === d.id} onClick={() => act(d.id, 'dismiss')}>Dismiss</button>
+                    <button className="pill strong" disabled={working === d.id} onClick={() => act(d.id, 'approve')}>{working === d.id ? 'Working…' : 'Approve'}</button>
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </Group>
+      )}
+      {on && (
+        <Group label="Reading">
+          <label className="set-item">
+            <span className="set-text"><b>Read my order and booking emails</b><small>Only receipts, orders and bookings from the last ten days.</small></span>
+            <input type="checkbox" className="switch-input" role="switch" checked disabled={busy} onChange={() => flip(false)} />
+          </label>
         </Group>
       )}
     </>

@@ -48,7 +48,7 @@ test('the grant must be for our client, with Calendar (read only) and Tasks', as
 
 test('connecting stores the refresh token in den.google_tokens exactly as Our Den does', async () => {
   const { f, calls } = fakeFetch();
-  assert.deepEqual(await connect('user-1', { refreshToken: RT, accessToken: AT }, { f }), { connected: true });
+  assert.deepEqual(await connect('user-1', { refreshToken: RT, accessToken: AT }, { f }), { connected: true, gmail: false });
   const store = calls.find((c) => c.method === 'POST' && c.url.includes('/rest/v1/'));
   assert.equal(store.url, 'https://fcjiummxpacwriwopcho.supabase.co/rest/v1/google_tokens?on_conflict=user_id');
   assert.equal(store.headers['content-profile'], 'den');
@@ -98,10 +98,21 @@ test('the function connects the signed-in person, and reports status', async () 
   const res = await handle(req('POST', { body: { refreshToken: RT, accessToken: AT } }), { verify, f });
   assert.equal(res.status, 200);
   const text = await res.text();
-  assert.deepEqual(JSON.parse(text), { connected: true });
+  assert.deepEqual(JSON.parse(text), { connected: true, gmail: false });
   assert.ok(!text.includes(RT) && !text.includes(AT), 'tokens never come back');
-  assert.equal(JSON.parse(calls.at(-1).body).user_id, 'user-1');
+  assert.equal(JSON.parse(calls.find((c) => c.url.includes('/google_tokens')).body).user_id, 'user-1');
+  // No Gmail in this grant: the inbox watcher is switched off, if there was one.
+  const off = calls.find((c) => c.url.includes('/inbox_watch'));
+  assert.equal(off.method, 'PATCH');
+  assert.deepEqual(JSON.parse(off.body), { enabled: false });
+});
 
+test('a grant with read-only Gmail switches on Email to drafts', async () => {
+  const { f } = fakeFetch({ info: { aud: GOOGLE_CLIENT_ID, scope: `${SCOPE} https://www.googleapis.com/auth/gmail.readonly` } });
+  const on = [];
+  const out = await connect('user-1', { refreshToken: RT, accessToken: AT }, { f, watch: async (uid) => on.push(uid), unwatch: async () => assert.fail('not off') });
+  assert.deepEqual(out, { connected: true, gmail: true });
+  assert.deepEqual(on, ['user-1']);
 });
 
 test('status comes from Our Den checking with Google, as the signed-in person', async () => {

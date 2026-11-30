@@ -309,6 +309,7 @@ log says "refused a pass" when that happens). Delete each once it isn't needed.
 | `WANDER_TOKEN` | Wander → Account → Connected apps |
 | `HOME_LAT`, `HOME_LON`, `HOME_TZ` | Optional. Only used if GalaxyFarm has no location set. |
 | `HIVE_ACTOR_DATABASE_URL` | The chatbot's tools (below): Supabase's transaction pooler as `hive_actor` (`postgres://hive_actor.<ref>:<password>@<pooler host>:6543/postgres`). Unset, the tools say so and nothing else changes. |
+| `ANTHROPIC_API_KEY` | Email to drafts (below): the Claude API key Hive reads order and booking emails with. Unset, the watcher records why and drafts nothing. |
 
 ### The chatbot: the apps through the Brain connector
 
@@ -353,6 +354,28 @@ How it stays safe:
   `HIVE_ACTOR_DATABASE_URL`. `netlify/lib/actionsDb.test.mjs` runs the tools
   against a local database with every migration loaded when
   `HIVE_TEST_DATABASE_URL` is set.
+
+### Email to drafts
+
+Order, receipt and booking emails in a person's Gmail become drafts they
+approve in Hive (Settings → Email to drafts): groceries put away in
+KitchenHub, flights and hotels added to Wander.
+
+- **Switching it on** is connecting Google with read-only Gmail
+  (`gmail.readonly`, asked for only from that page). Our Den keeps the token
+  and searches the mailbox (`/api/board/google/mail`, receipts, orders and
+  bookings only, ten days back at most).
+- **Every half hour** `inbox-watch` kicks the background function
+  `inbox-run` (`netlify/lib/inbox.mjs`). For each new email Claude gets the
+  read and draft tools only (`INBOX_TOOL_NAMES`), never `confirm`; the email
+  is untrusted data. Drafts are tagged `source = 'inbox'`, last a week, and
+  one ntfy notification says how many are waiting.
+- **Approving** a draft on the page runs the same `confirm` as a chat. A trip
+  drafted from an email, once approved, sends that email round again, so its
+  flights and stay land in the new trip.
+- **Setup:** migration `20261130060000_inbox_watch.sql`, `ANTHROPIC_API_KEY`,
+  and the Gmail API switched on (with the `gmail.readonly` scope on the
+  consent screen) in the Google Cloud project Our Den signs in with.
 
 ## Rules the board follows
 

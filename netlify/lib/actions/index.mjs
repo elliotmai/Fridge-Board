@@ -73,7 +73,7 @@ export function contextFor(person, { db = () => actorDb(), fetchImpl = fetch, no
     /** Another household member, to call an app for them (the shared calendar). */
     personById: (uid) => lookup(uid),
     /** Call an app's board API as the person (or `as`, someone else in the household). */
-    async fetchApp(app, path, { method = 'GET', body, as = person } = {}) {
+    async fetchApp(app, path, { method = 'GET', body, as = person, timeoutMs = 9000 } = {}) {
       const base = BASES[app];
       if (!base) throw new Error(`No way to reach ${app}`);
       const call = async (headers) => {
@@ -81,7 +81,7 @@ export function contextFor(person, { db = () => actorDb(), fetchImpl = fetch, no
           method,
           headers: { ...headers, 'content-type': 'application/json' },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-          signal: AbortSignal.timeout(9000),
+          signal: AbortSignal.timeout(timeoutMs),
         });
         return { status: res.status, body: await res.json().catch(() => null) };
       };
@@ -105,10 +105,18 @@ export function draftText(draft, { summary, warnings = [] }) {
   ].join('\n');
 }
 
-async function saveDraft(ctx, tool, out) {
-  const [d] = await ctx.as((tx) => tx`insert into brain.drafts (tool, plan, summary)
-    values (${tool}, ${tx.json(out.plan)}, ${[out.summary, ...(out.warnings || []).map((w) => `Check: ${w}`)].join('\n').slice(0, 8000)})
-    returning id`);
+/**
+ * Keep a draft. `from` marks one made from an email by the inbox watcher
+ * ({ source: 'inbox', ref: <message id> }): it waits a week for the person to
+ * approve it in Hive, where a chat's draft lasts a day.
+ */
+async function saveDraft(ctx, tool, out, from = null) {
+  const summary = [out.summary, ...(out.warnings || []).map((w) => `Check: ${w}`)].join('\n').slice(0, 8000);
+  const [d] = from?.source === 'inbox'
+    ? await ctx.as((tx) => tx`insert into brain.drafts (tool, plan, summary, source, source_ref, expires_at)
+        values (${tool}, ${tx.json(out.plan)}, ${summary}, 'inbox', ${String(from.ref || '').slice(0, 100) || null}, now() + interval '7 days')
+        returning id`)
+    : await ctx.as((tx) => tx`insert into brain.drafts (tool, plan, summary) values (${tool}, ${tx.json(out.plan)}, ${summary}) returning id`);
   return d;
 }
 
@@ -118,10 +126,11 @@ async function saveDraft(ctx, tool, out) {
  */
 async function claimDraft(ctx, id) {
   return ctx.as(async (tx) => {
-    const [d] = await tx`select id, tool, plan, committed_at, result, expires_at < now() as lapsed from brain.drafts where id = ${id}`;
+    const [d] = await tx`select id, tool, plan, committed_at, dismissed_at, result, source, source_ref, expires_at < now() as lapsed from brain.drafts where id = ${id}`;
     if (!d) return { error: 'No draft with that id for you.' };
     if (d.committed_at) return { done: d.result || 'That draft was already saved.' };
     if (d.lapsed) return { error: 'That draft has lapsed (drafts last a day). Draft it again.' };
+    if (d.dismissed_at) return { error: 'That draft was dismissed. Draft it again.' };
     const [won] = await tx`update brain.drafts set committed_at = now() where id = ${id} and committed_at is null returning id`;
     if (!won) return { done: 'That draft is being saved already.' };
     return { draft: d };
@@ -140,7 +149,7 @@ async function releaseDraft(ctx, id) {
  * Run an action tool for the caller of a brain key. Returns an MCP tool
  * result. `person` can be given (tests, Ask Hive); else it comes from the key.
  */
-export async function callAction(name, a, { call, h, person, context = contextFor }) {
+export async function callAction(name, a, { call, h, person, context = contextFor, from = null, onCommit = null }) {
   a = a && typeof a === 'object' ? a : {};
   try {
     person = person || (await personFor(call, h));
@@ -160,6 +169,7 @@ export async function callAction(name, a, { call, h, person, context = contextFo
       try {
         const result = await commit(ctx, c.draft.plan, draftKey(c.draft.id));
         await finishDraft(ctx, c.draft.id, result);
+        if (onCommit) await onCommit(ctx, c.draft).catch((e) => console.warn('[actions] after confirm:', e.message));
         return text(result);
       } catch (e) {
         await releaseDraft(ctx, c.draft.id).catch(() => {});
@@ -174,7 +184,7 @@ export async function callAction(name, a, { call, h, person, context = contextFo
     }
     const out = await action.prepare(ctx, a);
     if (out.error) return text(out.error, true);
-    const draft = await saveDraft(ctx, name, out);
+    const draft = await saveDraft(ctx, name, out, from);
     return text(draftText(draft, out));
   } catch (e) {
     if (e instanceof Unconfigured) return text(e.message, true);

@@ -23,7 +23,8 @@
  *
  * Tokens are never logged. Every outside call takes `f` (fetch) for the tests.
  */
-import { GOOGLE_CLIENT_ID, GOOGLE_SCOPES } from '../../src/config/google.js';
+import { GMAIL_SCOPE, GOOGLE_CLIENT_ID, GOOGLE_SCOPES } from '../../src/config/google.js';
+import { disableWatch, enableWatch } from './inbox.mjs';
 import { SUPABASE_URL } from '../../src/config/supabase.js';
 
 const TOKENINFO = 'https://oauth2.googleapis.com/tokeninfo';
@@ -107,10 +108,19 @@ export async function linkStatus(userId, headers, { f = fetch, ourden = 'https:/
   return { connected, checked: false, ...(connected ? {} : { reason: 'Google isn’t connected yet' }) };
 }
 
-/** The whole POST: check the grant with Google, then keep the refresh token. */
-export async function connect(userId, body, { f = fetch, clientId } = {}) {
+/**
+ * The whole POST: check the grant with Google, then keep the refresh token.
+ * When Google also granted read-only Gmail (Email to drafts), the inbox
+ * watcher is switched on for this person (netlify/lib/inbox.mjs); without
+ * it, the watcher is switched off, since the new token can't read mail.
+ */
+export async function connect(userId, body, { f = fetch, clientId, watch = enableWatch, unwatch = disableWatch } = {}) {
   const { refreshToken, accessToken } = tokensFrom(body);
-  await checkGrant(accessToken, { f, ...(clientId ? { clientId } : {}) });
+  const { scopes } = await checkGrant(accessToken, { f, ...(clientId ? { clientId } : {}) });
   await storeRefreshToken(userId, refreshToken, { f });
-  return { connected: true };
+  const gmail = scopes.includes(GMAIL_SCOPE);
+  // A reconnect without Gmail replaces the token Gmail was granted on, so the watcher stops.
+  if (gmail) await watch(userId, { f });
+  else await unwatch(userId, { f }).catch(() => {});
+  return { connected: true, gmail };
 }
