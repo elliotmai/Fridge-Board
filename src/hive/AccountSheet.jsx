@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { forgetJoinCode, joinLink, pendingJoinCode } from './joinCode';
 import { connectGoogle, GOOGLE_CHANGED, googleStatus, takeGoogleResult } from './googleConnect';
+import { callApi } from '@/data/api';
 import {
   authMessage, brainKeys, makeBrainKey, revokeBrainKey, createAccount, createHousehold, eventPartners, householdMessage, makeEventPartner, removeEventPartner, removeMember, inviteCode, newInviteCode, joinHousehold, myHousehold,
   pairAsScreen, removeScreen, screenCode, setScreenShare, showCode, resendConfirmation, resetPassword, setMyName, setNewPassword, signInWithEmail, signInWithGoogle, signOut,
@@ -156,6 +157,7 @@ function SignedIn({ user }) {
       )}
       <Msg />
       <GoogleRow />
+      <PhoneNotifications />
       <Household key={round} />
       <ShareOnScreen user={user} />
       <BrainKeys />
@@ -217,6 +219,60 @@ function BrainKeys() {
         <button className="pill wide" onClick={() => setAdding(true)}>Make a brain key</button>
       )}
       <Msg />
+    </>
+  );
+}
+
+/**
+ * Phone notifications through the free ntfy app (netlify/lib/notify.mjs).
+ * The topic is this person's alone and works like a password on ntfy's
+ * public server, so it is only shown here, to them, and only when asked.
+ */
+function PhoneNotifications() {
+  const [open, setOpen] = useState(false);
+  const [sub, setSub] = useState(undefined); // undefined: not loaded; null: not available
+  const [why, setWhy] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [tested, setTested] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const show = async () => {
+    setOpen(true);
+    if (sub) return;
+    const r = await callApi('/api/notify/me');
+    if (r.ok) setSub(r.data); else { setSub(null); setWhy(r.data?.error || 'Hive couldn’t be reached. Try again in a moment.'); }
+  };
+  const copy = async () => { try { await navigator.clipboard.writeText(sub.topic); setCopied(true); } catch { setCopied(false); } };
+  const test = async () => {
+    setBusy(true);
+    const r = await callApi('/api/notify/test', { method: 'POST' });
+    setBusy(false);
+    setTested(r.ok && r.data?.sent ? { ok: true, text: 'Sent. It should be on your phone in a few seconds.' }
+      : { ok: false, text: r.data?.error || 'ntfy didn’t take it. Try again in a minute.' });
+  };
+  return (
+    <>
+      <div className="set-row">
+        <span><b>Phone notifications</b><small>Messages, reminders and household news on your phone, with the free ntfy app.</small></span>
+        <button className="pill" onClick={() => (open ? setOpen(false) : show())} aria-expanded={open}>{open ? 'Hide' : 'Set up'}</button>
+      </div>
+      {open && sub === undefined && <p className="sheet-note">Loading…</p>}
+      {open && sub === null && <p className="auth-msg bad" role="alert">{why}</p>}
+      {open && sub && (
+        <>
+          <ol className="sheet-note" style={{ paddingLeft: '1.2em', margin: '0.25em 0' }}>
+            <li>Install ntfy on your phone: <a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noreferrer">iPhone</a> or <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noreferrer">Android</a>.</li>
+            <li>On that phone, tap <b>Open in ntfy</b> and then Subscribe. Or in ntfy tap +, paste your topic, and Subscribe.</li>
+            <li>Send yourself a test.</li>
+          </ol>
+          <div className="row-actions">
+            <a className="pill strong" href={sub.app} style={{ textDecoration: 'none' }}>Open in ntfy</a>
+            <button className="pill" onClick={copy}>{copied ? 'Copied' : 'Copy your topic'}</button>
+            <button className="pill" disabled={busy} onClick={test}>{busy ? 'Sending…' : 'Send a test'}</button>
+          </div>
+          {tested && <p className={`auth-msg ${tested.ok ? '' : 'bad'}`} role={tested.ok ? 'status' : 'alert'}>{tested.text}</p>}
+          <small className="sheet-note">Your topic works like a password: anyone who has it can read your notifications. Keep it to yourself, and don&rsquo;t paste it into chats. Notifications only say what happened; the details stay in Hive.</small>
+        </>
+      )}
     </>
   );
 }
