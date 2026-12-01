@@ -3,8 +3,18 @@
  * done (or back), through the same board API the fridge board uses
  * (GalaxyFarm apps/web/app/api/board/v1; Hive's netlify/functions/act.mjs).
  * The tick is the kiosk's own write, so it reaches every farm screen.
+ *
+ * The breeding groups go through the board API's group routes
+ * (GalaxyFarm apps/web/lib/board-groups.ts), which only an owner or member
+ * of the farm gets into: who is coming in which group, adding an owner and
+ * their cattle, starting a group, putting our own cows in, and logging heats
+ * and breedings. Each draft asks GalaxyFarm for a dry run, so what the person
+ * sees is exactly what it will do; the confirm sends the same write with the
+ * draft's key, and GalaxyFarm makes the same ids from it, so a retry adds
+ * nothing twice.
  */
-import { listOf } from './util.mjs';
+import { clip, isDate, isLocalDateTime, listOf, todayIn } from './util.mjs';
+import { zonedInstant } from './calendar.mjs';
 
 const SLOTS = ['owed', 'morning', 'midday', 'evening', 'night'];
 const SLOT_NAME = { owed: 'Left from before', morning: 'Morning', midday: 'Midday', evening: 'Evening', night: 'Night' };
@@ -27,6 +37,259 @@ export function choresText(chores) {
     for (const c of here) out.push(`- [${c.done ? 'x' : ' '}] ${c.title}${c.detail ? ` (${c.detail})` : ''} · id ${c.id}`);
   }
   return out.join('\n');
+}
+
+
+/* ------------------------------------------------------------------ groups */
+
+const SERVICES = { full: 'Everything here', own_cidr: 'They do CIDRs', own_cidr_lutalyse: 'They do CIDRs and Lutalyse' };
+const TAG_COLORS = ['yellow', 'white', 'orange', 'green', 'blue', 'red', 'pink', 'purple', 'black', 'other'];
+
+const refusal = (r) =>
+  r.status === 401 ? "GalaxyFarm didn't let Hive in for you"
+    : r.status === 403 ? 'Only an owner or member of the farm can do that in GalaxyFarm'
+      : r.status === 404 ? "GalaxyFarm doesn't have breeding groups through Hive yet"
+        : r.body?.detail || r.body?.error || `GalaxyFarm didn't answer (${r.status})`;
+
+async function readGroups(ctx) {
+  const r = await ctx.fetchApp('galaxyfarm', '/api/board/v1/groups');
+  if (r.status !== 200) throw new Error(refusal(r));
+  return r.body || { groups: [], customers: [] };
+}
+
+const cowList = (cows) => (cows.length ? cows.map((c) => `${c.tag}${c.status === 'expected' ? '' : ` (${c.status})`}`).join(', ') : 'none listed');
+
+/** The open groups, who is coming, and the customers to pick an owner from. */
+export function groupsText(data) {
+  const groups = data.groups || [];
+  if (!groups.length) return 'No open breeding groups in GalaxyFarm. farm_new_group starts one.';
+  const out = [];
+  for (const g of groups) {
+    const when = g.phase === 'before' ? `starts ${g.startsOn} (in ${-g.day} day${g.day === -1 ? '' : 's'})` : `started ${g.startsOn}, day ${g.day} (${g.phase.replace('_', ' ')})`;
+    out.push(`${g.name}${g.current ? ' [current]' : ''}: ${when}, ${g.headCount} head · id ${g.id}`);
+    if (g.ours.length) out.push(`- Ours: ${cowList(g.ours)}`);
+    for (const o of g.owners) {
+      const days = `drop-off ${o.droppedOffOn}${o.pickUpOn ? `, pick-up ${o.pickUpOn}` : ''}${o.pickedUpOn ? `, went home ${o.pickedUpOn}` : ''}`;
+      out.push(`- ${o.owner} (${o.cows.length} head, ${o.service}; ${days}): ${cowList(o.cows)} · owner id ${o.ownerId}`);
+    }
+    if (!g.ours.length && !g.owners.length) out.push('- Nobody added yet.');
+  }
+  out.push('', 'Cows marked expected are coming but not on the place yet.');
+  const customers = data.customers || [];
+  if (customers.length) out.push('', `Customers on file: ${customers.map((c) => `${c.name} (id ${c.id})`).join(', ')}`);
+  return out.join('\n');
+}
+
+/**
+ * The group a request means: by id, by name, or (said nothing) the next one
+ * to start, else the one underway.
+ */
+export function pickGroup(groups, want, today) {
+  const w = clip(want, 120).toLowerCase();
+  if (w) {
+    const hit = groups.filter((g) => g.id.toLowerCase() === w || g.name.toLowerCase() === w);
+    const loose = hit.length ? hit : groups.filter((g) => g.name.toLowerCase().includes(w));
+    if (loose.length === 1) return { group: loose[0] };
+    if (!loose.length) return { error: `No open group matches "${want}". Open groups: ${groups.map((g) => g.name).join(', ') || 'none'}.` };
+    return { error: `More than one group matches "${want}": ${loose.map((g) => g.name).join(', ')}. Say which.` };
+  }
+  if (!groups.length) return { error: 'There is no open breeding group. Start one with farm_new_group first.' };
+  const next = groups.filter((g) => g.startsOn >= today).sort((a, b) => (a.startsOn < b.startsOn ? -1 : 1))[0];
+  return { group: next || groups.find((g) => g.current) || groups[0] };
+}
+
+async function dryRun(ctx, path, body) {
+  const r = await ctx.fetchApp('galaxyfarm', path, { method: 'POST', body: { ...body, dryRun: true } });
+  if (r.status !== 200) return { error: refusal(r) };
+  return { out: r.body };
+}
+
+/** The draft for an owner and their cattle, from GalaxyFarm's dry run. */
+export function ownerSummary(out) {
+  const lines = [
+    `Add to ${out.group.name}: ${out.owner.name}${out.owner.new ? ' (new customer)' : ''}`,
+    `- ${out.dropOff.new ? 'Drop-off' : 'Adding to their drop-off of'} ${out.dropOff.droppedOffOn}${out.dropOff.pickUpOn ? `, pick-up ${out.dropOff.pickUpOn}` : ''}; ${out.dropOff.service}`,
+  ];
+  if (out.added.length) lines.push(`- Coming (${out.added.length}): ${out.added.map((a) => `${a.tag}${a.returning ? ' (back again)' : ''}`).join(', ')}`);
+  lines.push(`- ${out.owner.name} will have ${out.headCount} head in the group, marked expected until they arrive.`);
+  return lines.join('\n');
+}
+
+function ownerBody(a) {
+  const body = {};
+  if (clip(a.owner_id, 40)) body.ownerId = clip(a.owner_id, 40);
+  else body.ownerName = clip(a.owner, 120);
+  if (clip(a.phone, 40)) body.phone = clip(a.phone, 40);
+  const tags = listOf(a.tags).map((t) => clip(String(t), 40)).filter(Boolean);
+  if (tags.length) body.tags = tags;
+  if (a.head !== undefined) body.head = Number(a.head);
+  for (const [k, v] of [['droppedOffOn', a.dropped_off_on], ['pickUpOn', a.pick_up_on]]) if (v) body[k] = v;
+  if (a.service) body.service = a.service;
+  if (typeof a.owner_pulls_cidrs === 'boolean') body.ownerPullsCidrs = a.owner_pulls_cidrs;
+  if (a.tag_color) body.tagColor = a.tag_color;
+  if (clip(a.notes, 2000)) body.notes = clip(a.notes, 2000);
+  return body;
+}
+
+const groupProp = { type: 'string', maxLength: 120, description: 'The group, by name or id from farm_groups. Leave out for the next group to start.' };
+
+const groupActions = [
+  {
+    name: 'farm_groups',
+    title: 'Farm breeding groups',
+    description: "GalaxyFarm's open breeding groups (ZNT): when each starts, which owners are bringing which cattle, our own cows in it, with ids, plus the customers on file.",
+    inputSchema: { type: 'object', properties: {} },
+    async run(ctx) {
+      return groupsText(await readGroups(ctx));
+    },
+  },
+  {
+    name: 'farm_group_add_owner',
+    title: 'Add an owner and cattle to a breeding group',
+    description: "Draft adding who is coming in a breeding group: an owner (a customer on file by owner_id, or by name; a new customer is made if nobody matches) and the cattle they're bringing, by tags and/or a head count (head counts every cow, tagged or not; untagged ones get stand-in names until tagged). The cows are marked expected until they arrive. Adding the same owner again adds to their drop-off.",
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        group: groupProp,
+        owner: { type: 'string', maxLength: 120, description: "The owner's name, as on file or new." },
+        owner_id: { type: 'string', maxLength: 40, description: 'A customer id from farm_groups, instead of owner.' },
+        phone: { type: 'string', maxLength: 40, description: 'For a new customer, or to tell two of the same name apart.' },
+        tags: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 200, description: 'Ear tags of the cows coming, if known.' },
+        head: { type: 'integer', minimum: 0, maximum: 200, description: 'How many head in all, tagged or not.' },
+        dropped_off_on: { type: 'string', description: 'YYYY-MM-DD. Defaults to the group start day.' },
+        pick_up_on: { type: 'string', description: 'YYYY-MM-DD, if they said.' },
+        service: { type: 'string', enum: Object.keys(SERVICES), description: 'full: the farm does everything (default). own_cidr: they put CIDRs in. own_cidr_lutalyse: they do CIDRs and Lutalyse.' },
+        owner_pulls_cidrs: { type: 'boolean', description: 'With own_cidr: they pull the CIDRs too.' },
+        tag_color: { type: 'string', enum: TAG_COLORS, description: 'Colour of the tags given, if all one colour.' },
+        notes: { type: 'string', maxLength: 2000 },
+      },
+    },
+    async prepare(ctx, a) {
+      if (!clip(a.owner, 120) && !clip(a.owner_id, 40)) return { error: 'Say whose cattle they are (owner or owner_id).' };
+      if (!listOf(a.tags).length && !(Number(a.head) > 0)) return { error: 'Give the tags of the cows coming or how many head.' };
+      for (const d of [a.dropped_off_on, a.pick_up_on]) if (d !== undefined && !isDate(d)) return { error: 'Give days as YYYY-MM-DD.' };
+      const data = await readGroups(ctx);
+      const pick = pickGroup(data.groups || [], a.group, todayIn(ctx.tz, ctx.now()));
+      if (pick.error) return pick;
+      const path = `/api/board/v1/groups/${encodeURIComponent(pick.group.id)}/owners`;
+      const body = ownerBody(a);
+      const dry = await dryRun(ctx, path, body);
+      if (dry.error) return dry;
+      if (!dry.out.added.length) return { error: `Nothing to add: ${dry.out.owner.name} already has ${dry.out.already.join(', ')} in ${dry.out.group.name}.` };
+      const warnings = [];
+      if (dry.out.already.length) warnings.push(`Already in the group, left as is: ${dry.out.already.join(', ')}.`);
+      if (dry.out.owner.new) warnings.push(`Nobody called ${dry.out.owner.name} is on file, so a new customer is made. If they are on file under another name, use their owner_id from farm_groups.`);
+      return {
+        plan: { kind: 'farm-write', path, body, at: ctx.now(), what: 'owner' },
+        summary: ownerSummary(dry.out),
+        warnings,
+      };
+    },
+  },
+  {
+    name: 'farm_new_group',
+    title: 'Start a breeding group',
+    description: 'Draft starting a new breeding group in GalaxyFarm. starts_on is day 0, the day the CIDRs go in.',
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', maxLength: 120, description: 'Like "February Group".' },
+        starts_on: { type: 'string', description: 'YYYY-MM-DD: CIDRs in.' },
+        notes: { type: 'string', maxLength: 2000 },
+      },
+      required: ['name', 'starts_on'],
+    },
+    async prepare(ctx, a) {
+      if (!clip(a.name, 120)) return { error: 'Name the group.' };
+      if (!isDate(a.starts_on)) return { error: 'starts_on is YYYY-MM-DD.' };
+      const body = { name: clip(a.name, 120), startsOn: a.starts_on, ...(clip(a.notes, 2000) ? { notes: clip(a.notes, 2000) } : {}) };
+      const dry = await dryRun(ctx, '/api/board/v1/groups', body);
+      if (dry.error) return dry;
+      return {
+        plan: { kind: 'farm-write', path: '/api/board/v1/groups', body, at: ctx.now(), what: 'group' },
+        summary: `Start the breeding group "${body.name}": CIDRs in ${body.startsOn}, CIDRs out and Lutalyse a week later, breeding on heat days 9 to 11.`,
+        warnings: [],
+      };
+    },
+  },
+  {
+    name: 'farm_group_add_our_cows',
+    title: 'Put our own cows in a breeding group',
+    description: "Draft putting some of the farm's own cows in a breeding group, by ear tag (or name).",
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: { group: groupProp, tags: { type: 'array', items: { type: 'string', maxLength: 40 }, minItems: 1, maxItems: 200 } },
+      required: ['tags'],
+    },
+    async prepare(ctx, a) {
+      const tags = listOf(a.tags).map((t) => clip(String(t), 40)).filter(Boolean);
+      if (!tags.length) return { error: 'Give the tags of the cows to put in.' };
+      const data = await readGroups(ctx);
+      const pick = pickGroup(data.groups || [], a.group, todayIn(ctx.tz, ctx.now()));
+      if (pick.error) return pick;
+      const path = `/api/board/v1/groups/${encodeURIComponent(pick.group.id)}/cows`;
+      const dry = await dryRun(ctx, path, { tags });
+      if (dry.error) return dry;
+      const o = dry.out;
+      if (!o.added.length) return { error: `Nothing to add.${o.already.length ? ` Already in ${o.group.name}: ${o.already.join(', ')}.` : ''}${o.unknown.length ? ` No cow of ours tagged: ${o.unknown.join(', ')}.` : ''}` };
+      const warnings = [];
+      if (o.unknown.length) warnings.push(`No cow of ours tagged ${o.unknown.join(', ')}; left out.`);
+      if (o.already.length) warnings.push(`Already in the group: ${o.already.join(', ')}.`);
+      if (o.elsewhere.length) warnings.push(`Also in another open group: ${o.elsewhere.join(', ')}.`);
+      return { plan: { kind: 'farm-write', path, body: { tags }, at: ctx.now(), what: 'ours' }, summary: `Put in ${o.group.name}: ${o.added.join(', ')}.`, warnings };
+    },
+  },
+  {
+    name: 'farm_log_breeding',
+    title: 'Log heats or breedings',
+    description: 'Draft logging heats seen, or cows bred (AI), for cows in the breeding group being worked now, by ear tag. The planned bull is used for a breeding.',
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['heat', 'bred'] },
+        tags: { type: 'array', items: { type: 'string', maxLength: 40 }, minItems: 1, maxItems: 200 },
+        when: { type: 'string', description: 'YYYY-MM-DDTHH:mm, farm time. Leave out for now.' },
+        standing: { type: 'boolean', default: true, description: 'Heat: seen standing (true) or only a rubbed patch (false).' },
+        note: { type: 'string', maxLength: 500 },
+      },
+      required: ['kind', 'tags'],
+    },
+    async prepare(ctx, a) {
+      if (a.kind !== 'heat' && a.kind !== 'bred') return { error: 'kind is heat or bred.' };
+      const tags = listOf(a.tags).map((t) => clip(String(t), 40)).filter(Boolean);
+      if (!tags.length) return { error: 'Give the cows’ tags.' };
+      if (a.when !== undefined && !isLocalDateTime(a.when)) return { error: 'when is YYYY-MM-DDTHH:mm in farm time.' };
+      const when = new Date(a.when ? zonedInstant(a.when.slice(0, 10), a.when.slice(11), ctx.tz) : ctx.now()).toISOString();
+      const body = { kind: a.kind, tags, when, ...(a.kind === 'heat' ? { standing: a.standing !== false } : {}), ...(clip(a.note, 500) ? { note: clip(a.note, 500) } : {}) };
+      const dry = await dryRun(ctx, '/api/board/v1/breeding', body);
+      if (dry.error) return dry;
+      const o = dry.out;
+      if (!o.logged.length) return { error: `Nothing to log.${o.skipped.length ? ` Skipped: ${o.skipped.join(', ')}.` : ''}${o.unknown.length ? ` Not in ${o.group}: ${o.unknown.join(', ')}.` : ''}` };
+      const warnings = [];
+      if (o.unknown.length) warnings.push(`Not in ${o.group}: ${o.unknown.join(', ')}; left out.`);
+      if (o.skipped.length) warnings.push(`Skipped: ${o.skipped.join(', ')}.`);
+      const at = a.when ? a.when.replace('T', ' ') : 'now';
+      const what = a.kind === 'heat' ? `${body.standing ? 'Standing heat' : 'Heat patch rubbed'} at ${at}` : `Bred (AI) at ${at}`;
+      return { plan: { kind: 'farm-write', path: '/api/board/v1/breeding', body, at: ctx.now(), what: a.kind }, summary: `${o.group}: ${what} for ${o.logged.join(', ')}.`, warnings };
+    },
+  },
+];
+
+/** Save a farm group write: the drafted body again, keyed by the draft. */
+export async function commitFarmWrite(ctx, plan, key) {
+  const r = await ctx.fetchApp('galaxyfarm', plan.path, { method: 'POST', body: { ...plan.body, key, at: plan.at } });
+  if (r.status !== 200) throw new Error(refusal(r));
+  const o = r.body || {};
+  if (plan.what === 'owner') {
+    return o.saved ? `Added ${o.owner.name} to ${o.group.name}: ${o.added.map((x) => x.tag).join(', ')} (${o.headCount} head, expected until they arrive).` : `Already saved: ${o.owner?.name} has ${o.headCount} head in ${o.group?.name}.`;
+  }
+  if (plan.what === 'group') return `${o.saved ? 'Started' : 'Already started'} ${o.group.name}, CIDRs in ${o.group.startsOn}.`;
+  if (plan.what === 'ours') return o.saved ? `Put in ${o.group.name}: ${o.added.join(', ')}.` : `Already in ${o.group.name}.`;
+  return o.saved ? `Logged ${plan.what === 'heat' ? 'heat' : 'bred'} for ${o.logged.join(', ')} in ${o.group}.` : `Nothing new to log${o.skipped?.length ? `: ${o.skipped.join(', ')}` : ''}.`;
 }
 
 export const actions = [
@@ -68,6 +331,7 @@ export const actions = [
       };
     },
   },
+  ...groupActions,
 ];
 
 export async function commitFarm(ctx, plan) {

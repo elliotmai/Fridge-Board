@@ -17,14 +17,14 @@ import { asUser, passHeader } from '../hiveUser.mjs';
 import { urls } from '../shared.mjs';
 import { actions as kitchenActions, commitKitchen } from './kitchen.mjs';
 import { actorDb, asPerson, personById, personFor, Unconfigured } from './person.mjs';
-import { actions as farmActions, commitFarm } from './farm.mjs';
+import { actions as farmActions, commitFarm, commitFarmWrite } from './farm.mjs';
 import { actions as calendarActions } from './calendar.mjs';
 import { actions as decisionActions } from './decisions.mjs';
 import { actions as wanderActions, commitWander } from './wander.mjs';
 
 export const ACTIONS = [...wanderActions, ...kitchenActions, ...farmActions, ...calendarActions, ...decisionActions];
 const BY_NAME = new Map(ACTIONS.map((a) => [a.name, a]));
-const COMMIT = { trip: commitWander, 'item-change': commitWander, 'item-remove': commitWander, travel: commitWander, stay: commitWander, event: commitWander, idea: commitWander, recipe: commitKitchen, shopping: commitKitchen, 'meal-add': commitKitchen, 'meal-change': commitKitchen, 'meal-remove': commitKitchen, 'shopping-tick': commitKitchen, inventory: commitKitchen, chores: commitFarm };
+const COMMIT = { trip: commitWander, 'item-change': commitWander, 'item-remove': commitWander, travel: commitWander, stay: commitWander, event: commitWander, idea: commitWander, recipe: commitKitchen, shopping: commitKitchen, 'meal-add': commitKitchen, 'meal-change': commitKitchen, 'meal-remove': commitKitchen, 'shopping-tick': commitKitchen, inventory: commitKitchen, chores: commitFarm, 'farm-write': commitFarmWrite };
 
 const DRAFT_NOTE = 'This is only a draft: nothing is saved yet. Show the person exactly what it would do, and call confirm with the draft id only after they say yes. If they want changes, draft again.';
 
