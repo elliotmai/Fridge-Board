@@ -43,7 +43,6 @@ export function choresText(chores) {
 /* ------------------------------------------------------------------ groups */
 
 const SERVICES = { full: 'Everything here', own_cidr: 'They do CIDRs', own_cidr_lutalyse: 'They do CIDRs and Lutalyse' };
-const TAG_COLORS = ['yellow', 'white', 'orange', 'green', 'blue', 'red', 'pink', 'purple', 'black', 'other'];
 
 const refusal = (r) =>
   r.status === 401 ? "GalaxyFarm didn't let Hive in for you"
@@ -70,11 +69,14 @@ export function groupsText(data) {
     if (g.ours.length) out.push(`- Ours: ${cowList(g.ours)}`);
     for (const o of g.owners) {
       const days = `drop-off ${o.droppedOffOn}${o.pickUpOn ? `, pick-up ${o.pickUpOn}` : ''}${o.pickedUpOn ? `, went home ${o.pickedUpOn}` : ''}`;
-      out.push(`- ${o.owner} (${o.cows.length} head, ${o.service}; ${days}): ${cowList(o.cows)} · owner id ${o.ownerId}`);
+      const head = o.head ?? o.cows.length;
+      const left = head - o.cows.length;
+      const cows = o.cows.length ? `${cowList(o.cows)}${left > 0 ? `, ${left} not identified yet` : ''}` : 'not identified yet';
+      out.push(`- ${o.owner} (${head} head, ${o.service}; ${days}): ${cows} · owner id ${o.ownerId}`);
     }
     if (!g.ours.length && !g.owners.length) out.push('- Nobody added yet.');
   }
-  out.push('', 'Cows marked expected are coming but not on the place yet.');
+  out.push('', 'Cows marked expected are coming but not on the place yet. Cows not identified yet are picked from the owner\'s herd on the group screen when they arrive.');
   const customers = data.customers || [];
   if (customers.length) out.push('', `Customers on file: ${customers.map((c) => `${c.name} (id ${c.id})`).join(', ')}`);
   return out.join('\n');
@@ -110,8 +112,12 @@ export function ownerSummary(out) {
     `Add to ${out.group.name}: ${out.owner.name}${out.owner.new ? ' (new customer)' : ''}`,
     `- ${out.dropOff.new ? 'Drop-off' : 'Adding to their drop-off of'} ${out.dropOff.droppedOffOn}${out.dropOff.pickUpOn ? `, pick-up ${out.dropOff.pickUpOn}` : ''}; ${out.dropOff.service}`,
   ];
-  if (out.added.length) lines.push(`- Coming (${out.added.length}): ${out.added.map((a) => `${a.tag}${a.returning ? ' (back again)' : ''}`).join(', ')}`);
-  lines.push(`- ${out.owner.name} will have ${out.headCount} head in the group, marked expected until they arrive.`);
+  lines.push(out.headBefore === undefined || out.headBefore === out.headCount
+    ? `- Bringing ${out.headCount} head`
+    : `- Head count from ${out.headBefore} to ${out.headCount}`);
+  if (out.added.length) lines.push(`- Back again from their herd (${out.added.length}): ${out.added.map((a) => a.tag).join(', ')}`);
+  if (out.unmatched?.length) lines.push(`- Not in their herd yet: ${out.unmatched.join(', ')}. These are identified when they arrive.`);
+  lines.push('- Which cattle they brought is picked on the group screen when they arrive.');
   return lines.join('\n');
 }
 
@@ -126,7 +132,6 @@ function ownerBody(a) {
   for (const [k, v] of [['droppedOffOn', a.dropped_off_on], ['pickUpOn', a.pick_up_on]]) if (v) body[k] = v;
   if (a.service) body.service = a.service;
   if (typeof a.owner_pulls_cidrs === 'boolean') body.ownerPullsCidrs = a.owner_pulls_cidrs;
-  if (a.tag_color) body.tagColor = a.tag_color;
   if (clip(a.notes, 2000)) body.notes = clip(a.notes, 2000);
   return body;
 }
@@ -146,7 +151,7 @@ const groupActions = [
   {
     name: 'farm_group_add_owner',
     title: 'Add an owner and cattle to a breeding group',
-    description: "Draft adding who is coming in a breeding group: an owner (a customer on file by owner_id, or by name; a new customer is made if nobody matches) and the cattle they're bringing, by tags and/or a head count (head counts every cow, tagged or not; untagged ones get stand-in names until tagged). The cows are marked expected until they arrive. Adding the same owner again adds to their drop-off.",
+    description: "Draft adding who is coming in a breeding group: an owner (a customer on file by owner_id, or by name; a new customer is made if nobody matches) and how many head they're bringing. No cows are made: when they arrive, which cattle they brought is picked on the group screen. Tags of cows already in their herd can be given, and those are put on as expected. head is their total in the group, so for an owner already in it, send their new total.",
     write: true,
     inputSchema: {
       type: 'object',
@@ -155,19 +160,18 @@ const groupActions = [
         owner: { type: 'string', maxLength: 120, description: "The owner's name, as on file or new." },
         owner_id: { type: 'string', maxLength: 40, description: 'A customer id from farm_groups, instead of owner.' },
         phone: { type: 'string', maxLength: 40, description: 'For a new customer, or to tell two of the same name apart.' },
-        tags: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 200, description: 'Ear tags of the cows coming, if known.' },
-        head: { type: 'integer', minimum: 0, maximum: 200, description: 'How many head in all, tagged or not.' },
+        tags: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 200, description: 'Ear tags of cows already in their herd that are coming back, if known.' },
+        head: { type: 'integer', minimum: 0, maximum: 200, description: 'How many head they are bringing to this group in all.' },
         dropped_off_on: { type: 'string', description: 'YYYY-MM-DD. Defaults to the group start day.' },
         pick_up_on: { type: 'string', description: 'YYYY-MM-DD, if they said.' },
         service: { type: 'string', enum: Object.keys(SERVICES), description: 'full: the farm does everything (default). own_cidr: they put CIDRs in. own_cidr_lutalyse: they do CIDRs and Lutalyse.' },
         owner_pulls_cidrs: { type: 'boolean', description: 'With own_cidr: they pull the CIDRs too.' },
-        tag_color: { type: 'string', enum: TAG_COLORS, description: 'Color of the tags given, if all one color.' },
         notes: { type: 'string', maxLength: 2000 },
       },
     },
     async prepare(ctx, a) {
       if (!clip(a.owner, 120) && !clip(a.owner_id, 40)) return { error: 'Say whose cattle they are (owner or owner_id).' };
-      if (!listOf(a.tags).length && !(Number(a.head) > 0)) return { error: 'Give the tags of the cows coming or how many head.' };
+      if (!listOf(a.tags).length && !(Number(a.head) > 0)) return { error: 'Say how many head they are bringing.' };
       for (const d of [a.dropped_off_on, a.pick_up_on]) if (d !== undefined && !isDate(d)) return { error: 'Give days as YYYY-MM-DD.' };
       const data = await readGroups(ctx);
       const pick = pickGroup(data.groups || [], a.group, todayIn(ctx.tz, ctx.now()));
@@ -176,7 +180,7 @@ const groupActions = [
       const body = ownerBody(a);
       const dry = await dryRun(ctx, path, body);
       if (dry.error) return dry;
-      if (!dry.out.added.length) return { error: `Nothing to add: ${dry.out.owner.name} already has ${dry.out.already.join(', ')} in ${dry.out.group.name}.` };
+      if (!dry.out.dropOff.new && !dry.out.added.length && dry.out.headBefore === dry.out.headCount) return { error: `Nothing to change: ${dry.out.owner.name} already has ${dry.out.headCount} head in ${dry.out.group.name}.` };
       const warnings = [];
       if (dry.out.already.length) warnings.push(`Already in the group, left as is: ${dry.out.already.join(', ')}.`);
       if (dry.out.owner.new) warnings.push(`Nobody called ${dry.out.owner.name} is on file, so a new customer is made. If they are on file under another name, use their owner_id from farm_groups.`);
@@ -285,7 +289,7 @@ export async function commitFarmWrite(ctx, plan, key) {
   if (r.status !== 200) throw new Error(refusal(r));
   const o = r.body || {};
   if (plan.what === 'owner') {
-    return o.saved ? `Added ${o.owner.name} to ${o.group.name}: ${o.added.map((x) => x.tag).join(', ')} (${o.headCount} head, expected until they arrive).` : `Already saved: ${o.owner?.name} has ${o.headCount} head in ${o.group?.name}.`;
+    return o.saved ? `${o.owner.name} is bringing ${o.headCount} head to ${o.group.name}${o.added.length ? `, with ${o.added.map((x) => x.tag).join(', ')} back again` : ''}. Pick which cattle came on the group screen when they arrive.` : `Already saved: ${o.owner?.name} has ${o.headCount} head in ${o.group?.name}.`;
   }
   if (plan.what === 'group') return `${o.saved ? 'Started' : 'Already started'} ${o.group.name}, CIDRs in ${o.group.startsOn}.`;
   if (plan.what === 'ours') return o.saved ? `Put in ${o.group.name}: ${o.added.join(', ')}.` : `Already in ${o.group.name}.`;

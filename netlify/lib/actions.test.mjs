@@ -255,7 +255,7 @@ import { actions as farmActions, commitFarmWrite, groupsText, pickGroup } from '
 const GROUPS = {
   today: '2026-12-01',
   groups: [
-    { id: 'G1', name: 'December Group', startsOn: '2026-12-02', phase: 'before', day: -1, current: true, headCount: 3, ours: [{ id: 'a1', tag: 'Y12', status: 'active' }], owners: [{ dropOffId: 'd1', ownerId: 'C1', owner: 'Butch Walker', service: 'Everything here', droppedOffOn: '2026-12-02', cows: [{ id: 'a2', tag: 'B7', status: 'expected' }, { id: 'a3', tag: 'B9', status: 'boarding' }] }] },
+    { id: 'G1', name: 'December Group', startsOn: '2026-12-02', phase: 'before', day: -1, current: true, headCount: 3, ours: [{ id: 'a1', tag: 'Y12', status: 'active' }], owners: [{ dropOffId: 'd1', ownerId: 'C1', owner: 'Butch Walker', service: 'Everything here', droppedOffOn: '2026-12-02', cows: [{ id: 'a2', tag: 'B7', status: 'expected' }, { id: 'a3', tag: 'B9', status: 'boarding' }] }, { dropOffId: 'd2', ownerId: 'C2', owner: 'Edwin Ruiz', service: 'Everything here', droppedOffOn: '2026-12-02', head: 3, cows: [] }] },
     { id: 'G2', name: 'February Group', startsOn: '2027-02-03', phase: 'before', day: -64, current: false, headCount: 0, ours: [], owners: [] },
   ],
   customers: [{ id: 'C1', name: 'Butch Walker', phone: '940 555 0101' }],
@@ -266,6 +266,7 @@ test('the breeding groups read as who is coming, with ids', () => {
   assert.match(out, /December Group \[current\]: starts 2026-12-02 \(in 1 day\), 3 head · id G1/);
   assert.match(out, /- Ours: Y12 \(active\)/);
   assert.match(out, /- Butch Walker \(2 head, Everything here; drop-off 2026-12-02\): B7, B9 \(boarding\) · owner id C1/);
+  assert.match(out, /- Edwin Ruiz \(3 head, Everything here; drop-off 2026-12-02\): not identified yet · owner id C2/);
   assert.match(out, /February Group: .*\n- Nobody added yet\./);
   assert.match(out, /Customers on file: Butch Walker \(id C1\)/);
   assert.match(groupsText({ groups: [] }), /No open breeding groups/);
@@ -299,19 +300,20 @@ function farmCtx(answer) {
 
 test('adding an owner drafts from the dry run and saves the same write with the key', async () => {
   const action = farmActions.find((a) => a.name === 'farm_group_add_owner');
-  const result = (body) => ({ group: { id: 'G1', name: 'December Group' }, owner: { id: 'C9', name: 'Edwin Ruiz', new: true }, dropOff: { id: 'd9', new: true, droppedOffOn: '2026-12-02', service: 'Everything here' }, added: [{ tag: 'E1', returning: false }, { tag: 'Edwin cow 1', returning: false }], already: [], headCount: 2, saved: !body.dryRun, ok: true });
+  const result = (body) => ({ group: { id: 'G1', name: 'December Group' }, owner: { id: 'C9', name: 'Edwin Ruiz', new: true }, dropOff: { id: 'd9', new: true, droppedOffOn: '2026-12-02', service: 'Everything here' }, added: [], already: [], unmatched: ['E1'], headCount: 2, saved: !body.dryRun, ok: true });
   const { ctx, calls } = farmCtx((path, body) => ({ status: 200, body: result(body) }));
   const out = await action.prepare(ctx, { owner: 'Edwin Ruiz', tags: ['E1'], head: 2, phone: '512 555 0199' });
   assert.equal(calls[1].path, '/api/board/v1/groups/G1/owners');
   assert.deepEqual(calls[1].body, { ownerName: 'Edwin Ruiz', phone: '512 555 0199', tags: ['E1'], head: 2, dryRun: true });
   assert.match(out.summary, /Add to December Group: Edwin Ruiz \(new customer\)/);
-  assert.match(out.summary, /Coming \(2\): E1, Edwin cow 1/);
+  assert.match(out.summary, /Bringing 2 head/);
+  assert.match(out.summary, /Not in their herd yet: E1\. These are identified when they arrive/);
   assert.match(out.warnings[0], /new customer is made/);
   const saved = await commitFarmWrite(ctx, out.plan, 'k'.repeat(20));
   assert.deepEqual(calls[2].body, { ownerName: 'Edwin Ruiz', phone: '512 555 0199', tags: ['E1'], head: 2, key: 'k'.repeat(20), at: Date.parse('2026-12-01T17:00:00Z') });
-  assert.match(saved, /Added Edwin Ruiz to December Group: E1, Edwin cow 1 \(2 head/);
+  assert.match(saved, /Edwin Ruiz is bringing 2 head to December Group\. Pick which cattle came/);
 
-  assert.match((await action.prepare(ctx, { owner: 'X' })).error, /tags of the cows coming or how many head/);
+  assert.match((await action.prepare(ctx, { owner: 'X' })).error, /how many head they are bringing/);
   assert.match((await action.prepare(ctx, { head: 2 })).error, /whose cattle/);
   const refused = farmCtx(() => ({ status: 403, body: { error: 'forbidden' } }));
   assert.match((await action.prepare(refused.ctx, { owner: 'X', head: 1 })).error, /owner or member/);
