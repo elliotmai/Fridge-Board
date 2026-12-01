@@ -10,7 +10,7 @@
   background: var(--surface); border-bottom: 1px solid var(--line);
 }
 .brain .brain-top h1 { font-size: var(--t-lg); margin: 0; }
-.brain .brain-home { background: none; border: 0; color: var(--ink); font: inherit; font-size: var(--t-md); padding: var(--s2); min-height: 44px; cursor: pointer; }
+.brain .brain-home { display: inline-flex; align-items: center; gap: 2px; background: none; border: 0; color: var(--ink); font: inherit; font-size: var(--t-md); padding: var(--s2); min-height: 44px; cursor: pointer; }
 .brain .brain-tabs { display: flex; gap: var(--s1); margin-left: auto; overflow-x: auto; max-width: 100%; }
 .brain .brain-tabs button {
   font: inherit; font-size: var(--t-sm); white-space: nowrap; min-height: 40px; padding: 0 var(--s3);
@@ -182,7 +182,7 @@
 .brain .hit { fill: transparent; cursor: pointer; outline: none; }
 .brain .hit:focus-visible { stroke: rgba(255, 255, 255, .85); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .brain .moon-label { fill: #e6e9ff; pointer-events: none; paint-order: stroke; stroke: rgba(3, 5, 15, .8); stroke-width: .6px; }
-.brain .side-back { font: inherit; font-size: var(--t-sm); background: none; border: 0; color: var(--ahead); padding: var(--s1) 0; min-height: 36px; cursor: pointer; }
+.brain .side-back { display: inline-flex; align-items: center; gap: 2px; font: inherit; font-size: var(--t-sm); background: none; border: 0; color: var(--ahead); padding: var(--s1) 0; min-height: 36px; cursor: pointer; }
 .brain .brain-list .row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--s2); width: 100%; cursor: pointer; }
 .brain .brain-list .row:focus-visible { outline: 2px solid var(--ahead); outline-offset: 2px; border-radius: var(--r-xs); }
 .brain .session-card h2 { margin: var(--s1) 0; font-size: var(--t-md); line-height: 1.35; }
@@ -276,3 +276,6 @@
   .brain .telemetry { right: var(--s2); padding: 6px 10px; font-size: var(--t-xs); }
 }
 @media (prefers-reduced-motion: reduce) { .brain .comet-head, .brain .link-pulse { display: none; } }
+
+.brain .brain-home svg, .brain .side-back svg { width: 1.1em; height: 1.1em; }
+.brain .solar-tools button svg { width: 18px; height: 18px; vertical-align: middle; }
