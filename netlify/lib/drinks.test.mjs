@@ -47,7 +47,7 @@ test('push ids are 20 characters and sort by time', () => {
   assert.match(a, /^[-0-9A-Za-z_]{20}$/);
 });
 
-test('quick options: favourites first, then recent ones not already there, then types', () => {
+test('quick options: favorites first, then recent ones not already there, then types', () => {
   const o = quickOptions(
     [{ type: 'Beer', name: 'Miller Lite', quantity: 12, count: 40 }, { type: 'Wine', name: '', quantity: 5, count: 3 }, { type: 'Bogus', quantity: 1 }],
     [{ type: 'Beer', name: 'Miller Lite', quantity: 12 }, { type: 'Cocktail', name: 'Margarita', quantity: 8 }, { type: 'Spirit', name: 'Rye', quantity: 1.5 }],
@@ -103,7 +103,7 @@ test('the people list is the household, with me marked', async () => {
   assert.deepEqual((await r.json()).people, [{ id: ME, name: 'Me', me: true }, { id: PARTNER, name: 'Partner', me: false }]);
 });
 
-test('options for a member: favourites, recent and today’s count', async () => {
+test('options for a member: favorites, recent and today’s count', async () => {
   const d = deps({ rows: { distinct: [{ value: [{ type: 'Beer', name: 'Lite', quantity: 12, count: 9 }] }], recent: [{ value: { type: 'Wine', name: '', quantity: 5 } }], today: [{ key: 'a' }, { key: 'b' }] } });
   const r = await handleDrinks(get('?tz=America/Chicago'), PARTNER, d);
   const o = await r.json();

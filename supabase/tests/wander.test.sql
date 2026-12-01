@@ -12,7 +12,7 @@ $$;
 create function pg_temp.denied(q text) returns boolean language plpgsql as $$
 begin execute q; return false; exception when insufficient_privilege then return true; end $$;
 
--- Ann makes a trip, joins it, adds Bob as a traveller and Obi as an observer
+-- Ann makes a trip, joins it, adds Bob as a traveler and Obi as an observer
 select pg_temp.as_user(1);
 insert into wander.docs (collection, id, data) values
   ('profiles', 'abababab-0000-0000-0000-000000000001', '{"name": "Ann", "email": "ann@example.com"}'),
@@ -41,7 +41,7 @@ end $$;
 update wander.docs set data = '{}' where id = 'e1';
 delete from wander.docs where id = 't1';
 
--- Bob, a traveller: edits events, can't edit Ann's poll, votes as himself only
+-- Bob, a traveler: edits events, can't edit Ann's poll, votes as himself only
 select pg_temp.as_user(2);
 update wander.docs set data = data || '{"title": "Tram 28 at 9"}' where id = 'e1';
 insert into wander.docs (collection, id, data) values ('poll_votes', 'v1', '{"trip_id": "t1", "poll_id": "p1", "user_id": "abababab-0000-0000-0000-000000000002"}');

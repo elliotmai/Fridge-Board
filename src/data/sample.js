@@ -2,7 +2,7 @@ import { dayFrom, iso, nextWed } from '@/lib/dates';
 
 /**
  * Sample content shaped like each app's real records, used for any section
- * whose live feed isn't connected yet (it's labelled "Sample" on the board).
+ * whose live feed isn't connected yet (it's labeled "Sample" on the board).
  * Dates are worked out from today so the board always looks current.
  */
 export const HOME = { name: 'Home', lat: 30.628, lon: -96.334 }; // sample location

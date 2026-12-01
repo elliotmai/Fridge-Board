@@ -45,24 +45,24 @@ resizable widgets" saved people more time until iOS caught up
 ### Free placement, larger icons, dark and tinted icons (iOS 18)
 
 **What:** icons go anywhere on the grid with gaps; icons can be large without
-labels; a dark style and a tint that recolours every icon.
+labels; a dark style and a tint that recolors every icon.
 
 **Praise:** "apps can go anywhere … you can now leave open spaces in that
 grid" ([Six Colors](https://sixcolors.com/post/2024/09/ios-18-review/));
 dragging apps to any space "rather than them always flowing in from the
 top-left is a welcome change" ([Stuff](https://www.stuff.tv/features/the-new-ios-18-home-screen-feature-im-most-excited-about-is-not-the-one-youd-expect/)).
 
-**Dislikes:** tint is the most criticised part: icons "become illegible"
+**Dislikes:** tint is the most criticized part: icons "become illegible"
 ([Android Authority](https://www.androidauthority.com/ios-18-hands-on-3450497/));
 "a lot of tinted icons also look bad" ([MacStories, iOS 18](https://www.macstories.net/stories/ios-and-ipados-18-the-macstories-review/3/));
-one colour on everything turns the screen into "a game of 'hunt the icon'"
+one color on everything turns the screen into "a game of 'hunt the icon'"
 (Stuff). Widget resizing "sometimes makes them jump around, including to the
 next screen" (Six Colors).
 
 **Hive:** free gaps don't survive Hive's reflow (the same layout is 4 columns
 on a phone and 8 on the fridge), so Hive offers **page breaks** instead: start
 a page wherever you like, and it stays a page on every screen. Icon styles:
-yes, but each style keeps something of the app's own colour so icons can
+yes, but each style keeps something of the app's own color so icons can
 still be told apart (see "Icon styles" below). Resizing never jumps more than
 one page (already true of `pack`).
 
@@ -128,7 +128,7 @@ scattering after a widget move ([Apple Community](https://discussions.apple.com/
 **Hive:** keep the gesture (hold, drag, rest to make a folder), keep icons
 still (the design doc rules out jiggle: on a wall display shaking text is
 hard to read), and make the motion carry the meaning instead: the icon lifts
-under the finger, neighbours slide out of the way, and it settles into place
+under the finger, neighbors slide out of the way, and it settles into place
 when dropped.
 
 ## Apple: Apple TV (tvOS)
@@ -179,7 +179,7 @@ by a few pixels). Everything moves with transforms only.
 
 ## Android, Pixel and launchers
 
-### Material You: colour from the wallpaper
+### Material You: color from the wallpaper
 
 **What:** the system picks a palette from the wallpaper and uses it for
 widgets, the dock and controls.
@@ -192,7 +192,7 @@ Pixel Launcher has "the most refined Material You implementation"
 manually", store reviews).
 
 **Hive:** yes, as a choice: Hive's chrome (dock shelf, folders, page dots,
-tinted icons) can take its colour from the wallpaper, including a photo.
+tinted icons) can take its color from the wallpaper, including a photo.
 Turning it off returns to Hive's own neutral tones.
 
 ### Themed icons
@@ -202,8 +202,8 @@ impossible to find your favorite apps" ([Android Police](https://www.androidpoli
 
 **Hive:** Hive's glyphs are all its own line drawings, so every icon supports
 every style properly (the "not all apps support it" complaint can't happen).
-Three styles: **Colour** (default), **Dark** (dark tile, glyph in the app's
-own colour, so colour still finds the app), **Tinted** (wallpaper colour).
+Three styles: **Color** (default), **Dark** (dark tile, glyph in the app's
+own color, so color still finds the app), **Tinted** (wallpaper color).
 
 ### At a Glance
 
@@ -225,7 +225,7 @@ through to the app.
 number of icons you can place on the dock" and its gestures
 ([Android Authority](https://www.androidauthority.com/nova-launcher-885296/));
 Niagara for minimalism and one-handed reach, and a "Dots" style that reduces
-each app to its colour ([Android Authority](https://www.androidauthority.com/niagara-launcher-vs-nova-launcher-3546669/)).
+each app to its color ([Android Authority](https://www.androidauthority.com/niagara-launcher-vs-nova-launcher-3546669/)).
 
 **Hive:** grid columns and icon size already exist; add **density**
 (Comfortable / Compact rows). Widgets keep three sizes rather than free
@@ -258,10 +258,10 @@ app with your finger. Kept.
 | Feature | Phone | Tablet | Fridge |
 | --- | --- | --- | --- |
 | Smooth pages: follow the finger, flick projection, spring settle, wallpaper drift | ✓ | ✓ | ✓ |
-| Neighbours slide aside while dragging, the icon settles into its slot on drop | ✓ | ✓ | ✓ |
+| Neighbors slide aside while dragging, the icon settles into its slot on drop | ✓ | ✓ | ✓ |
 | Widget stacks (drop a widget on another), swipe or tap the rail, household-aware rotation | ✓ | ✓ | ✓ |
 | Clock screen (StandBy-like): clock plus two stacks, red night tint, burn-in shift, opens when left alone | | ✓ | ✓ |
-| Colour from wallpaper; icon styles Colour, Dark, Tinted | ✓ | ✓ | ✓ |
+| Color from wallpaper; icon styles Color, Dark, Tinted | ✓ | ✓ | ✓ |
 | At a Glance line under the clock | ✓ | ✓ | ✓ |
 | Page breaks (start a page anywhere) | ✓ | ✓ | ✓ |
 | Badges: count, dot or off; row density | ✓ | ✓ | ✓ |
@@ -286,4 +286,4 @@ that can still tick chores).
 - **Free widget resizing:** three sizes pack cleanly on every screen;
   arbitrary sizes would leave holes on some.
 - **Icon packs:** Hive draws its own icons, and Edit icon already changes any
-  app's colour and symbol.
+  app's color and symbol.

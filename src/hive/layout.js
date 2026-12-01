@@ -289,7 +289,7 @@ export function setWidgetSize(layout, key, size) {
 }
 
 /**
- * Personalise an app's icon: `patch` sets any of name, color, glyph (an empty
+ * Personalize an app's icon: `patch` sets any of name, color, glyph (an empty
  * value clears that one); `null` puts the icon back to its default.
  */
 export function setCustom(layout, appId, patch) {

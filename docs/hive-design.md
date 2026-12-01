@@ -3,18 +3,18 @@
 Hive is the household's home screen: a phone in a pocket, and a tablet on the
 fridge that people read from across the kitchen. The look follows from that:
 painted, flat and calm, like enamel signs on a barn wall, with type that reads
-at three metres.
+at three meters.
 
 Tokens live in `src/styles/tokens.css` (one file, light and dark). `board.css`
-and `hive.css` use them; nothing else should pick its own colour, size, radius
+and `hive.css` use them; nothing else should pick its own color, size, radius
 or timing.
 
 ## Principles
 
 1. **Read across the room.** The clock, tonight's dinner and counts are the
    largest things on any screen. Everything else steps down clearly.
-2. **Colour says which app.** Farm green, kitchen beet, coming-up blue, and
-   each app's own icon colour. Hive's own colour (honey) is kept for focus and
+2. **Color says which app.** Farm green, kitchen beet, coming-up blue, and
+   each app's own icon color. Hive's own color (honey) is kept for focus and
    the current selection, nowhere decorative.
 3. **Tone, not shadow.** Surfaces separate by tone (paper, surface, sunken).
    Only things that float over everything (menus, the drag ghost, sheets on a
@@ -53,7 +53,7 @@ which across a kitchen reads as Ø in "10:05".
 Weights: 400 body, 600 labels and row titles, 800 the clock and big numbers.
 Section labels are 14px/600 in `--muted`, sentence case.
 
-## Colour
+## Color
 
 | Token | Light | Dark | Role |
 | --- | --- | --- | --- |
@@ -70,13 +70,13 @@ Section labels are 14px/600 in `--muted`, sentence case.
 | `--late` | `#B3261E` | `#FF8F80` | Late, overdue, destructive |
 | `--warn` | `#7F5200` | `#E9B65C` | Not updating, use soon |
 
-`--accent` is Hive's chrome colour (the dock shelf, folder tiles, the current
-page dot, tinted icons). It is honey unless "Colour from wallpaper" is on,
+`--accent` is Hive's chrome color (the dock shelf, folder tiles, the current
+page dot, tinted icons). It is honey unless "Color from wallpaper" is on,
 when it comes from the wallpaper (each has one in `look.js`) or is picked out
 of the person's photo. It only ever tints chrome, never text.
 
-Icon styles: **Colour** (each app's own tile), **Dark** (a dark tile, the
-symbol in the app's colour, so colour still finds the app), **Tinted** (tile
+Icon styles: **Color** (each app's own tile), **Dark** (a dark tile, the
+symbol in the app's color, so color still finds the app), **Tinted** (tile
 and symbol in the accent). The clock screen is always dark, and at night dim
 red on black.
 
@@ -101,7 +101,7 @@ layout, where the whole board must fit one screen).
 | Token | Value | Use |
 | --- | --- | --- |
 | `--d-press` | 90ms | Press-in on any button |
-| `--d-quick` | 160ms | Colour and state changes, checks |
+| `--d-quick` | 160ms | Color and state changes, checks |
 | `--d-move` | 240ms | Menus, folders, sheets in |
 | `--ease-out` | cubic-bezier(.2, 0, 0, 1) | Things arriving |
 | `--ease-in` | cubic-bezier(.4, 0, 1, 1) | Things leaving |

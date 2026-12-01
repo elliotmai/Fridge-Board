@@ -112,13 +112,13 @@ test('an app with no sessions rides on the repo that ships it', () => {
 });
 
 test('zooming keeps the point under the finger still, and stays within limits', async () => {
-  const { zoomAt, centreOn } = await import('./brainModel.js');
+  const { zoomAt, centerOn } = await import('./brainModel.js');
   const v = zoomAt({ x: 0, y: 0, k: 1 }, 2, 100, 50);
   assert.deepEqual(v, { k: 2, x: -100, y: -50 });
   assert.equal(100, v.x + 100 * v.k, 'content point 100 still drawn at 100');
   assert.equal(zoomAt({ x: 0, y: 0, k: 10 }, 5, 0, 0).k, 12);
   assert.equal(zoomAt({ x: 0, y: 0, k: 1 }, 0.1, 0, 0).k, 0.6);
-  assert.deepEqual(centreOn(50, 80, 3, 400), { k: 3, x: 50, y: -40 });
+  assert.deepEqual(centerOn(50, 80, 3, 400), { k: 3, x: 50, y: -40 });
 });
 
 test('a focused planet opens up to 36 moons; active-only keeps what is running', async () => {

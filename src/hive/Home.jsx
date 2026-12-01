@@ -24,7 +24,7 @@ const SETTLE = { duration: 300, easing: 'cubic-bezier(.2, 0, 0, 1)' }; // things
 
 const buzz = (ms = 8) => { try { navigator.vibrate?.(ms); } catch { /* not allowed */ } };
 
-/** The coloured tile for one app, with its badge. Also used in folders, menus and the library. */
+/** The colored tile for one app, with its badge. Also used in folders, menus and the library. */
 export function AppIcon({ id, custom, size, badge }) {
   const look = appLook(id, custom);
   const Glyph = GLYPHS[look.glyph] ?? Fallback;
@@ -95,7 +95,7 @@ export function stackIndex(item, sel, sig) {
  * flick carries to the next one. Press and hold an icon for its menu; keep
  * dragging from there and you're rearranging. Press and hold empty space to
  * start editing. Swipe down to search, up for the App Library. Swipe up or
- * down on a stack to turn it. While editing: drag to move (neighbours slide
+ * down on a stack to turn it. While editing: drag to move (neighbors slide
  * aside; hold at the edge to change page), rest on an icon to make a folder,
  * rest a widget on a widget to make a stack (or use its stack badge, or
  * Stack with… in its menu), minus badges remove.
@@ -186,7 +186,7 @@ function HomeScreen({
   }, [setEditing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ------------------------------------------------ things sliding into place
-  // Neighbours slide aside when an icon moves (FLIP: measure, move, animate the
+  // Neighbors slide aside when an icon moves (FLIP: measure, move, animate the
   // difference with a transform), and a dropped icon settles from where the
   // finger let go.
   const rects = useRef(new Map());

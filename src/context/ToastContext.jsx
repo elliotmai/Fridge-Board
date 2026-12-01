@@ -60,7 +60,7 @@ export function ToastProvider({ children }) {
               onClick={() => dismiss(t.id)}
               className={[
                 'animate-toast-in pointer-events-auto max-w-sm rounded-sm bg-ink py-3 pl-4 pr-5 text-left font-sans text-[15px] font-semibold text-paper shadow-[var(--shadow-float)]',
-                // A coloured edge says what kind; the text stays high-contrast.
+                // A colored edge says what kind; the text stays high-contrast.
                 t.type === 'error'
                   ? 'border-l-4 border-late'
                   : t.type === 'success'

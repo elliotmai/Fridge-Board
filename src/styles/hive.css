@@ -127,7 +127,7 @@ button.day-clock:active { transform: scale(.98); }
 .folder-icon .icon { width: 100%; height: auto; aspect-ratio: 1; border-radius: 28%; box-shadow: none; }
 .folder-icon .icon svg { width: 64%; height: 64%; }
 
-/* Icon styles. Each keeps the app's own symbol; Dark keeps its colour on the symbol, so colour still finds the app. */
+/* Icon styles. Each keeps the app's own symbol; Dark keeps its color on the symbol, so color still finds the app. */
 .hive[data-icons="dark"] .icon:not(.folder-icon), .hive[data-icons="dark"] ~ .hive-layer .icon:not(.folder-icon) {
   background: #1b201c; color: color-mix(in srgb, var(--c) 52%, #fff); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1), 0 1px 1px rgba(0, 0, 0, .2);
 }
@@ -401,7 +401,7 @@ p.w-note { text-decoration: none; }
 .spot-row.active { background: color-mix(in srgb, var(--honey) 14%, transparent); box-shadow: inset 3px 0 0 var(--honey); }
 .spot-empty { color: var(--muted); margin: var(--s6) var(--s1) 0; }
 
-/* ---------- opening and closing an app: fades through a paper-coloured cover (Launch.jsx) ---------- */
+/* ---------- opening and closing an app: fades through a paper-colored cover (Launch.jsx) ---------- */
 .app-veil { position: fixed; inset: 0; z-index: 40; pointer-events: none; background: var(--bg); opacity: 0; will-change: opacity; display: grid; place-items: center; }
 .app-veil.with-tile { pointer-events: auto; } /* while an app opens, taps don't reach the home screen under the cover */
 /* The app's tile and name, still, on the cover while it loads. */
@@ -464,7 +464,7 @@ p.w-note { text-decoration: none; }
 /* An app in the frame can't see the screen's safe areas (env() is 0 inside an
    iframe), so Hive keeps it out of them: clear of the iPhone's home indicator
    (an app's bottom tabs would sit under it, and fight the swipe home) and, turned
-   sideways, the notch. The bar's colour fills the inset; it's 0 elsewhere. */
+   sideways, the notch. The bar's color fills the inset; it's 0 elsewhere. */
 .frame { flex: 1; min-height: 0; width: auto; border: 0; background: var(--surface); margin: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
 .frame-missing { flex: 1; display: grid; place-content: center; justify-items: center; gap: 10px; text-align: center; padding: var(--s5); color: var(--muted); }
 .frame-missing h2 { color: var(--ink); font-size: var(--t-lg); font-weight: 800; margin: var(--s2) 0 0; }
@@ -611,7 +611,7 @@ div.add-row:hover { background: none; }
 .rest .w-clock { display: none; } /* the clock screen already says the time */
 /* Landscape: the clock beside the stacks. Portrait (the tall fridge): above them. */
 @media (orientation: landscape) {
-  /* The clock and the stacks share the screen, both centred top to bottom. */
+  /* The clock and the stacks share the screen, both centered top to bottom. */
   .rest.with-stacks .rest-shift { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: center; }
   .rest.with-stacks .rest-clock b { font-size: min(16vw, 34vh); }
   .rest.with-stacks .rest-stacks { height: min(100%, 86vh); }

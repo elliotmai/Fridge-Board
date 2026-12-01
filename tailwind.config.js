@@ -1,5 +1,5 @@
 /** @type {import('tailwindcss').Config} */
-// Colours and radii point at the design tokens in src/styles/tokens.css, so the
+// Colors and radii point at the design tokens in src/styles/tokens.css, so the
 // few Tailwind-styled template pieces (What's New, toasts, footer) match Hive.
 export default {
   darkMode: 'class',

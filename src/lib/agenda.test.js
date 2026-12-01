@@ -49,7 +49,7 @@ test('the trip itself, its flight and its stay are hidden; other events stay', (
   assert.deepEqual(hidden.map((h) => [h.event.id, h.tripId]), [['trip', 'tg'], ['flight', 'tg'], ['stay', 'tg']]);
 });
 
-test('an unlabelled all-day block over the trip dates counts as the trip; a meeting during it does not', () => {
+test('an unlabeled all-day block over the trip dates counts as the trip; a meeting during it does not', () => {
   const events = [
     { id: 'ooo', title: 'Out of office', allDay: true, start: day(7), end: day(12) },
     { id: 'call', title: 'Team call', allDay: false, start: at(8, 10), end: at(8, 11) },

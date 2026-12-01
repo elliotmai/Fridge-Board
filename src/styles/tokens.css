@@ -10,10 +10,10 @@
   src: url(https://fonts.gstatic.com/s/barlowsemicondensed/v16/wlpigxjLBV1hqnzfr-F8sEYMB0Yybp0mudRfw6-_B2sl.woff2) format("woff2");
 }
 
-/* Hive design tokens. The one place colours, type, space, radii and motion are
+/* Hive design tokens. The one place colors, type, space, radii and motion are
    chosen; board.css and hive.css only use these. See docs/hive-design.md. */
 :root {
-  /* colour */
+  /* color */
   --bg: #e8ece6;
   --surface: #fafbf8;
   --sunken: #dde2da;
@@ -66,7 +66,7 @@
   --ease-in: cubic-bezier(.4, 0, 1, 1);
 
   --focus: var(--honey);
-  /* Hive's chrome (dock, folders, page dots, tinted icons); the wallpaper's colour when chosen. */
+  /* Hive's chrome (dock, folders, page dots, tinted icons); the wallpaper's color when chosen. */
   --accent: var(--honey);
 }
 

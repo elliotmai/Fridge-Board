@@ -971,10 +971,10 @@ function DevicePage({ ctx }) {
     <>
       <PageHead title="Home screen" intro="These stay on this device." />
       <Group>
-        <Row title="Wallpaper & look" sub="Colours, icons, columns, dock, badges, the clock screen" onClick={onLook} />
+        <Row title="Wallpaper & look" sub="Colors, icons, columns, dock, badges, the clock screen" onClick={onLook} />
         <Row title="Edit home screen" sub="Or press and hold any empty space" onClick={onEdit} />
       </Group>
-      <Group label="Behaviour">
+      <Group label="Behavior">
         <label className="set-item">
           <span className="set-text"><b>Opens to</b><small>On the fridge tablet, Fridge Board keeps it working like before</small></span>
           <select value={settings.start} onChange={(e) => setSettings((s) => ({ ...s, start: e.target.value }))}>

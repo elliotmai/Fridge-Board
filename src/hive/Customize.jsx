@@ -94,11 +94,11 @@ export function AppearanceSheet({ look, setLook, photo, setPhoto, onClose, onSho
         {photo && look.wallpaper === 'photo' && <button className="link-btn" onClick={() => { setPhoto(null); set('wallpaper')('honey'); }}>Remove your photo</button>}
         {err && <p className="auth-msg bad" role="alert">{err}</p>}
         <Toggle label="Dim wallpaper" hint="Darker behind the icons, easier on the eyes at night." checked={look.dim} onChange={set('dim')} />
-        <Toggle label="Colour from wallpaper" hint="The dock, folders and page dots take their colour from the wallpaper or your photo." checked={look.wallColour !== false} onChange={set('wallColour')} />
+        <Toggle label="Color from wallpaper" hint="The dock, folders and page dots take their color from the wallpaper or your photo." checked={look.wallColor !== false} onChange={set('wallColor')} />
 
         <h3 className="sheet-sub">Icons</h3>
         <div className="set-row stack"><span><b>Style</b><small>Dark and tinted keep each symbol, so apps stay easy to find.</small></span>
-          <Seg label="Icon style" value={look.iconStyle || 'colour'} onChange={set('iconStyle')} options={[['colour', 'Colour'], ['dark', 'Dark'], ['tinted', 'Tinted']]} /></div>
+          <Seg label="Icon style" value={look.iconStyle || 'color'} onChange={set('iconStyle')} options={[['color', 'Color'], ['dark', 'Dark'], ['tinted', 'Tinted']]} /></div>
         <div className="set-row stack"><span><b>Size</b></span><Seg label="Icon size" value={look.iconSize} onChange={set('iconSize')} options={[['s', 'Small'], ['m', 'Medium'], ['l', 'Large']]} /></div>
         <div className="set-row stack"><span><b>Columns</b><small>Auto fits the screen: 4 on a phone, more on a tablet.</small></span>
           <Seg label="Columns" value={look.cols} onChange={set('cols')} options={[['auto', 'Auto'], ['4', '4'], ['5', '5'], ['6', '6'], ['8', '8']]} /></div>
@@ -144,7 +144,7 @@ export function AppearanceSheet({ look, setLook, photo, setPhoto, onClose, onSho
 
 const SWATCHES = ['#2f7a4a', '#3d6b2f', '#9c3a5c', '#c2553a', '#c27c0e', '#b77a0c', '#1f7fa6', '#2c5e9e', '#4b3b78', '#8e2f3c', '#355147', '#24292f', '#56606b', '#8e8e93'];
 
-/** Rename an app and change its icon's colour and glyph. Changes apply as you go. */
+/** Rename an app and change its icon's color and glyph. Changes apply as you go. */
 export function IconEditor({ id, layout, setLayout, onClose }) {
   const ref = useSheet(onClose);
   const custom = layout.custom || {};
@@ -164,12 +164,12 @@ export function IconEditor({ id, layout, setLayout, onClose }) {
             onChange={(e) => { setName(e.target.value); patch({ name: e.target.value }); }} />
         </label>
 
-        <h3 className="sheet-sub">Colour</h3>
+        <h3 className="sheet-sub">Color</h3>
         <div className="swatches">
           {SWATCHES.map((c) => (
-            <button key={c} className={`swatch ${now.color.toLowerCase() === c ? 'on' : ''}`} style={{ background: c }} aria-label={`Colour ${c}`} onClick={() => patch({ color: c })} />
+            <button key={c} className={`swatch ${now.color.toLowerCase() === c ? 'on' : ''}`} style={{ background: c }} aria-label={`Color ${c}`} onClick={() => patch({ color: c })} />
           ))}
-          <label className="swatch swatch-custom" aria-label="Pick any colour">
+          <label className="swatch swatch-custom" aria-label="Pick any color">
             <input type="color" value={now.color} onChange={(e) => patch({ color: e.target.value })} />
           </label>
         </div>

@@ -196,7 +196,7 @@ const clock = (wall) => {
 
 /**
  * Is this leg or stay the owner's? Wander marks it with `mine` (appTripTravel);
- * until that is deployed, match WANDER_TRAVELER_NAME against the traveller names.
+ * until that is deployed, match WANDER_TRAVELER_NAME against the traveler names.
  */
 function isMine(item) {
   if (typeof item.mine === 'boolean') return item.mine;
@@ -206,7 +206,7 @@ function isMine(item) {
 
 /**
  * Every upcoming trip the owner is on. Each carries only the owner's own
- * travel (`items`: their legs and stays); other travellers' flights are left
+ * travel (`items`: their legs and stays); other travelers' flights are left
  * out. Whether a trip counts as "away" is decided by distance on the board.
  */
 // As the signed-in Hive user (a pass) when there is one; WANDER_TOKEN otherwise.

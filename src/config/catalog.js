@@ -83,7 +83,7 @@ export function folderName(a, b) {
   return Object.entries(GROUPS).find(([, ids]) => ids.includes(a) && ids.includes(b))?.[0] ?? 'Folder';
 }
 
-/** An app as it shows on this home screen: its own name, colour and glyph, or yours. */
+/** An app as it shows on this home screen: its own name, color and glyph, or yours. */
 export function appLook(id, custom = {}) {
   const a = CATALOG[id] || {};
   const c = custom[id] || {};

@@ -9,7 +9,7 @@
  *   value { type, name, quantity, unit: 'oz', date: 'YYYY-MM-DD', time: 'HH:MM' }
  *
  * exactly what the app's addDrink() writes (date and time are the local day
- * and 24-hour time). The app works its stats, favourites (distinctDrinks) and
+ * and 24-hour time). The app works its stats, favorites (distinctDrinks) and
  * BAC out from the drinks themselves, so a drink added here counts like any other.
  *
  * Row-level security only lets a person write their own drinks, and that stays

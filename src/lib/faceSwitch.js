@@ -7,9 +7,9 @@
  * no frame is ever kept or sent anywhere.
  *
  * The view starts as Both (null). It switches to one person only when they're
- * the one face in front of the screen and recognised in 3 of the last 4 looks,
+ * the one face in front of the screen and recognized in 3 of the last 4 looks,
  * and goes back to Both the moment two people are there, or 20 seconds after
- * that person was last recognised. Unsure always means Both.
+ * that person was last recognized. Unsure always means Both.
  */
 
 /** Euclidean distance between two face signatures (the model's own measure). */
@@ -89,5 +89,5 @@ export const plain = (d) => Array.from(d, (x) => Math.round(x * 1e6) / 1e6);
 /** How many good looks to keep when someone teaches the screen their face. */
 export const TEACH_LOOKS = 6;
 
-/** The greeting for whoever the screen recognises, by the time of day. */
+/** The greeting for whoever the screen recognizes, by the time of day. */
 export const hello = (now) => { const h = now.getHours(); return h < 5 ? 'Hi' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
