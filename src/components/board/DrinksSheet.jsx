@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '@/context/ToastContext';
 import { callApi } from '@/data/api';
 import { hiveSession } from '@/hive/account';
+import { X } from '@phosphor-icons/react';
 
 /*
  * Drinks on the fridge: pick who you are from the household, then one tap
@@ -113,7 +114,7 @@ export function DrinksSheet({ onClose, start }) {
       <div className="scrim" onClick={onClose} />
       <div className="sheet drinks-sheet" role="dialog" aria-modal="true" aria-labelledby="drinksTitle">
         <div className="grab" />
-        <button className="sheet-close" onClick={onClose} aria-label="Close">×</button>
+        <button className="sheet-close" onClick={onClose} aria-label="Close"><X weight="bold" aria-hidden="true" /></button>
         <span className="when">Drink Tracker</span>
         <h3 id="drinksTitle">{who ? `Add a drink for ${who.name}` : 'Who’s having a drink?'}</h3>
 

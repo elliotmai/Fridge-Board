@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.01',
+    date: 'December 2026',
+    items: [
+      'Fresh icons across Hive and the Fridge Board: every app tile, button and menu now uses one clean, matching icon set.',
+    ],
+  },
+  {
     version: '2026.11.30.2',
     date: 'November 2026',
     items: [

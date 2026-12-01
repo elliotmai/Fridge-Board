@@ -26,7 +26,7 @@ body { background: var(--bg); }
 .pill:hover { background: color-mix(in srgb, var(--surface) 88%, var(--ink)); }
 .pill:active { transform: scale(.96); }
 .pill:disabled, .link-btn:disabled { opacity: .45; cursor: default; transform: none; }
-.pill svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.pill svg { width: 18px; height: 18px; }
 .pill.strong { background: var(--ink); color: var(--bg); box-shadow: none; }
 .pill.strong:hover { background: color-mix(in srgb, var(--ink) 86%, var(--bg)); }
 .pill.danger { background: var(--late); color: var(--on); box-shadow: none; }
@@ -196,7 +196,7 @@ p.w-note { text-decoration: none; }
 .w-text { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .w-text small { display: block; color: var(--muted); font-size: var(--t-xs); margin-top: 1px; }
 .w-box { flex: none; width: 20px; height: 20px; margin-top: -1px; border-radius: var(--r-xs); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--tint) 65%, var(--muted)); display: grid; place-items: center; transition: background-color var(--d-quick) var(--ease-out), box-shadow var(--d-quick) var(--ease-out), transform var(--d-press) var(--ease-out); }
-.w-box svg { width: 14px; height: 14px; stroke-width: 3; color: #fff; }
+.w-box svg { width: 14px; height: 14px; color: #fff; }
 .w-check:active .w-box { transform: scale(.88); }
 .is-done .w-box { background: var(--tint); box-shadow: none; }
 .is-done .w-text { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
@@ -299,7 +299,7 @@ p.w-note { text-decoration: none; }
 .no-labels .badge-remove { top: calc(50% - var(--icon) / 2 - 10px); }
 /* A 44px target around the 26px mark. */
 .badge-remove::before, .badge-out::before { content: ""; position: absolute; inset: -9px; }
-.badge-remove svg, .badge-out svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.badge-remove svg, .badge-out svg { width: 15px; height: 15px; }
 .tile-widget .badge-remove { top: 8px; left: 8px; }
 .dock .badge-remove { top: -6px; left: -4px; }
 .drag-ghost {
@@ -456,7 +456,7 @@ p.w-note { text-decoration: none; }
 }
 .frame-home { display: inline-flex; align-items: center; gap: 2px; height: 44px; padding: 0 var(--s3) 0 6px; border-radius: var(--r-sm); font-weight: 600; color: var(--ink); }
 .frame-home:hover, .frame-btn:hover { background: var(--press); }
-.frame-home svg, .frame-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.frame-home svg, .frame-btn svg { width: 20px; height: 20px; }
 .frame-title { flex: 1; text-align: center; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .frame-title::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--c); margin-right: var(--s2); vertical-align: middle; }
 .frame-actions { display: inline-flex; gap: var(--s1); }
@@ -559,7 +559,7 @@ p.w-note { text-decoration: none; }
 .row-tools { display: inline-flex; gap: var(--s1); flex: none; }
 .tool { width: 44px; height: 44px; border-radius: var(--r-sm); display: grid; place-items: center; background: var(--sunken); color: var(--ink); }
 .tool:disabled { opacity: .35; cursor: default; }
-.tool svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.tool svg { width: 18px; height: 18px; }
 div.add-row:hover { background: none; }
 .chips { display: flex; flex-wrap: wrap; gap: var(--s2); width: 100%; }
 .chip-btn { min-height: 44px; padding: 0 var(--s3); border-radius: var(--r-sm); font-weight: 600; font-size: var(--t-sm); background: var(--sunken); color: var(--muted); transition: background-color var(--d-quick), color var(--d-quick); }

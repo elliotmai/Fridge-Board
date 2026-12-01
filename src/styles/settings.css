@@ -20,7 +20,6 @@
   border-radius: var(--r-sm); font-weight: 600; font-size: var(--t-md);
 }
 .set-back:hover { background: var(--press); }
-.set-back svg, .set-chev, .set-ico svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .set-back svg { width: 22px; height: 22px; }
 
 .set-body {
@@ -39,7 +38,7 @@
 .cell.me { background: var(--accent); color: var(--on); }
 .cell.big { --h: 60px; font-size: 26px; }
 .cell.ghost { background: var(--sunken); color: var(--muted); }
-.cell svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.cell svg { width: 26px; height: 26px; }
 .cells { display: inline-flex; gap: 2px; }
 .cells .cell { --h: 24px; font-size: 11px; }
 
@@ -77,7 +76,7 @@ button.set-me:hover { background: color-mix(in srgb, var(--surface) 92%, var(--i
 .set-value { color: var(--muted); font-size: var(--t-sm); white-space: nowrap; display: inline-flex; align-items: center; }
 .set-chev { width: 18px; height: 18px; color: var(--muted); flex: none; margin-right: -4px; }
 .set-ico { width: 34px; height: 34px; border-radius: var(--r-sm); background: var(--sunken); display: grid; place-items: center; flex: none; color: var(--ink); }
-.set-ico svg { width: 20px; height: 20px; stroke-width: 1.9; }
+.set-ico svg { width: 20px; height: 20px; }
 .set-item select { font: inherit; height: 44px; padding: 0 var(--s3); border-radius: var(--r-sm); border: 0; background: var(--sunken); color: var(--ink); max-width: 46%; flex: none; }
 .set-item .seg { margin: 0; flex: none; grid-auto-flow: column; grid-template-columns: none; }
 .set-item .seg button { padding: 0 var(--s4); }

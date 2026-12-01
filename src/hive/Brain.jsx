@@ -3,6 +3,7 @@ import '@/styles/brain.css';
 import { useBrain, useMessages, searchBrain, disputeFact, clearWaiting } from './brainData';
 import { firings, needsYou, readableTitles, linkFor, constellations, telemetry, transmissions, replayAt, usage, knowledgeBy, label, ago, compact, zoomAt, centreOn, eventsFor, onlyActive, messageList, galaxy, placeSystems, homes, firingEnds, sk, stars, starsAt, SUNS, MOONS_OPEN, MOONS_SHUT } from './brainModel';
 import { SpaceDefs, Stars, Sun, Shade, Planet, Moon, Satellite } from './Space';
+import { ArrowsOut, CaretLeft, Minus, Pause, Play, Plus } from '@phosphor-icons/react';
 
 /**
  * Hive Brain: every Claude session, agent and fact your household's work
@@ -34,7 +35,7 @@ export function Brain({ onHome, signedIn, me, myName }) {
   return (
     <div className="brain">
       <header className="brain-top">
-        <button type="button" className="brain-home" onClick={onHome} aria-label="Home">‹ Hive</button>
+        <button type="button" className="brain-home" onClick={onHome} aria-label="Home"><CaretLeft weight="bold" aria-hidden="true" />Hive</button>
         <h1>Brain</h1>
         {signedIn && data && <span className={`brain-live ${live ? 'is-on' : ''}`} title={live ? 'Updating live' : 'Reconnecting; catching up every 30 seconds'}>{live ? 'Live' : 'Catching up'}</span>}
         <nav className="brain-tabs" role="tablist">
@@ -319,10 +320,10 @@ function Solar({ data, fresh, now, me, people, messages = [], live: feedLive }) 
 
   const toolbar = (
     <div className="solar-tools" role="toolbar" aria-label="Solar systems">
-      <button type="button" onClick={() => zoomBy(1.4)} aria-label="Zoom in">+</button>
-      <button type="button" onClick={() => zoomBy(1 / 1.4)} aria-label="Zoom out">−</button>
-      <button type="button" onClick={reset} aria-label="Show everything">⤢</button>
-      {!still && <button type="button" onClick={() => setPaused(!paused)} aria-pressed={paused} aria-label={paused ? 'Let the orbits turn' : 'Hold the orbits still'}>{paused ? '▶' : '❚❚'}</button>}
+      <button type="button" onClick={() => zoomBy(1.4)} aria-label="Zoom in"><Plus weight="bold" aria-hidden="true" /></button>
+      <button type="button" onClick={() => zoomBy(1 / 1.4)} aria-label="Zoom out"><Minus weight="bold" aria-hidden="true" /></button>
+      <button type="button" onClick={reset} aria-label="Show everything"><ArrowsOut weight="bold" aria-hidden="true" /></button>
+      {!still && <button type="button" onClick={() => setPaused(!paused)} aria-pressed={paused} aria-label={paused ? 'Let the orbits turn' : 'Hold the orbits still'}>{paused ? <Play weight="fill" aria-hidden="true" /> : <Pause weight="fill" aria-hidden="true" />}</button>}
       <span className="solar-sep" />
       <button type="button" className="chip" aria-pressed={!!replay} onClick={() => (replay ? setReplay(null) : startReplay())}>{replay ? 'Stop replay' : 'Replay 24h'}</button>
       <button type="button" className="chip" aria-pressed={activeOnly} onClick={() => setActiveOnly(!activeOnly)}>Running</button>
@@ -512,7 +513,7 @@ function Solar({ data, fresh, now, me, people, messages = [], live: feedLive }) 
             onPick={setPicked} onBack={() => setPicked(pickedNode.kind === 'subagent' ? pickedNode.parent_id : null)} />
         ) : chosen ? (
           <>
-            <button type="button" className="side-back" onClick={reset}>‹ Everything</button>
+            <button type="button" className="side-back" onClick={reset}><CaretLeft weight="bold" aria-hidden="true" />Everything</button>
             <h2>{label(chosen.node)}</h2>
             <p className="muted">{many ? `${systems.find((g) => g.id === fsys)?.name}: ` : ''}{chosen.moons.length} sessions · {chosen.active} running{chosen.moons.length > MOONS_OPEN ? ` · the ${MOONS_OPEN} newest are shown` : ''}</p>
             {chosen.apps?.length > 0 && <p className="muted">Ships {chosen.apps.map((a) => a.title).join(', ')}</p>}
@@ -612,7 +613,7 @@ function SessionCard({ node, planet, nodes, events, subs, me, now, onPick, onBac
   const where = node.attrs?.url?.includes('/project/') ? 'Open the thread' : href?.includes('github.com') ? 'Open on GitHub' : node.kind === 'subagent' ? 'Open its session' : 'Open in Claude';
   return (
     <div className="session-card">
-      <button type="button" className="side-back" onClick={onBack}>‹ {parent ? short(parent.title, 30) : planet ? label(planet) : 'Back'}</button>
+      <button type="button" className="side-back" onClick={onBack}><CaretLeft weight="bold" aria-hidden="true" />{parent ? short(parent.title, 30) : planet ? label(planet) : 'Back'}</button>
       <p className="card-kind">{KIND[node.kind] ?? node.kind}</p>
       <h2>{node.title}</h2>
       <p className="muted">

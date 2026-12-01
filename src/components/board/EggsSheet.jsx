@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useToast } from '@/context/ToastContext';
 import { callApi } from '@/data/api';
+import { X } from '@phosphor-icons/react';
 
 /*
  * The egg count, in a popup on the board: GalaxyFarm's Egg Quick-Entry
@@ -64,7 +65,7 @@ export function EggsSheet({ onClose, onOpenFarm }) {
       <div className="scrim" onClick={onClose} />
       <div className="sheet eggs-sheet" role="dialog" aria-modal="true" aria-labelledby="eggsTitle">
         <div className="grab" />
-        <button className="sheet-close" onClick={onClose} aria-label="Close">×</button>
+        <button className="sheet-close" onClick={onClose} aria-label="Close"><X weight="bold" aria-hidden="true" /></button>
         <span className="when">GalaxyFarm</span>
         <h3 id="eggsTitle">How many eggs?</h3>
         <p className="sub">{error || (shown != null ? `${plural(shown)} collected today` : 'Loading today’s count…')}</p>
