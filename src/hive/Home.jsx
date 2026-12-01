@@ -1,4 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Equals, Minus } from '@phosphor-icons/react';
 import { CATALOG, GROUPS, appIds, appLook, folderName, opensInTab } from '@/config/catalog';
 import { isWidgetLike, locate, merge, move, pack, placedApps, remove, setPageBreak, setStack, setWidgetSize } from './layout';
 import { Fallback, GLYPHS, UI } from './glyphs';
@@ -522,13 +523,13 @@ function HomeScreen({
         {editing && isWidget && zone === 'grid' && onStackWith && (
           <button className="badge-out badge-stack" aria-label={`Stack with ${label(item)}`} title="Stack with…"
             onPointerDown={(e) => e.stopPropagation()} onClick={() => onStackWith(item.key)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h12M6 15h12" /></svg>
+            <Equals weight="bold" aria-hidden="true" />
           </button>
         )}
         {editing && item.k !== 'folder' && (
           <button className="badge-remove" aria-label={`Remove ${label(item)} from the home screen`}
             onPointerDown={(e) => e.stopPropagation()} onClick={() => setLayout(remove(layout, item.key))}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10" /></svg>
+            <Minus weight="bold" aria-hidden="true" />
           </button>
         )}
       </div>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Bell, CalendarCheck, CaretLeft, CaretRight, Envelope, House, Key, Monitor, Users } from '@phosphor-icons/react';
 import { FEEDBACK_URL } from '@/config/app';
 import { useTheme } from '@/context/ThemeContext';
 import { callApi } from '@/data/api';
@@ -58,7 +59,7 @@ export function Settings({ start = null, user, recovering, account, settings, se
       <div className={`sheet-panel settings ${wide ? 'two-pane' : ''}`} role="dialog" aria-modal="true" aria-label="Settings" ref={ref} onClick={(e) => e.stopPropagation()}>
         <header className="set-top">
           {!wide && valid ? (
-            <button className="set-back" onClick={() => setPage(null)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6" /></svg>Settings</button>
+            <button className="set-back" onClick={() => setPage(null)}><CaretLeft weight="bold" aria-hidden="true" />Settings</button>
           ) : <h1>Settings</h1>}
           <button className="pill set-close" onClick={onClose}>Done</button>
         </header>
@@ -129,17 +130,9 @@ function Cell({ name, me = false, big = false }) {
   return <span className={`cell ${me ? 'me' : ''} ${big ? 'big' : ''}`} aria-hidden="true"><span>{initial(name)}</span></span>;
 }
 
-const I = {
-  people: <><circle cx="9" cy="8.5" r="3.2" /><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5" /><circle cx="16.5" cy="9.5" r="2.5" /><path d="M15.5 14.2c2.6-.2 4.5 1.4 5 4.3" /></>,
-  screen: <><rect x="3.5" y="4.5" width="17" height="12" rx="2" /><path d="M9 20h6M12 16.5V20" /></>,
-  calendar: <><rect x="4" y="5.5" width="16" height="14.5" rx="2.5" /><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" /><path d="M9 14.5l2 2 4-4" /></>,
-  bell: <><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2h-14z" /><path d="M10 20.5a2 2 0 0 0 4 0" /></>,
-  mail: <><rect x="3.5" y="5.5" width="17" height="13" rx="2.5" /><path d="M4 7.5l8 6 8-6" /></>,
-  key: <><circle cx="8" cy="15" r="4" /><path d="M11 12l8.5-8.5M16 7l2.5 2.5M14 9l2 2" /></>,
-  home: <><path d="M3.5 11L12 4l8.5 7" /><path d="M5.5 9.5V20h13V9.5" /><path d="M10 20v-5h4v5" /></>,
-};
-const Icon = ({ k }) => <span className="set-ico" aria-hidden="true"><svg viewBox="0 0 24 24">{I[k]}</svg></span>;
-const Chev = () => <svg className="set-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>;
+const I = { people: Users, screen: Monitor, calendar: CalendarCheck, bell: Bell, mail: Envelope, key: Key, home: House };
+const Icon = ({ k }) => { const C = I[k]; return <span className="set-ico" aria-hidden="true">{C && <C weight="bold" />}</span>; };
+const Chev = () => <CaretRight className="set-chev" weight="bold" aria-hidden="true" />;
 
 function Group({ label, foot, top = false, children }) {
   const H = top ? 'h2' : 'h3'; // the list sits under the sheet's h1; a page's groups under its h2
@@ -189,7 +182,7 @@ function SettingsList({ ctx, pages, current, onPick }) {
     <>
       {has('account') ? (
         <button className="set-me" onClick={pick('account')} aria-current={current === 'account' ? 'page' : undefined}>
-          {user && !user.screen ? <Cell name={name || user.email} me big /> : <span className="cell big ghost" aria-hidden="true"><span>{user?.screen ? <svg viewBox="0 0 24 24">{I.screen}</svg> : '?'}</span></span>}
+          {user && !user.screen ? <Cell name={name || user.email} me big /> : <span className="cell big ghost" aria-hidden="true"><span>{user?.screen ? <Monitor weight="bold" /> : '?'}</span></span>}
           <span className="set-text">
             <b>{!user ? 'Sign in to Hive' : user.screen ? name || 'Household screen' : name || 'Add your name'}</b>
             <small>{!user ? 'One account for Hive and every app in it.'

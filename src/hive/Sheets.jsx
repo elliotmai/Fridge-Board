@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ArrowClockwise, ArrowDown, ArrowSquareOut, ArrowUp, CaretLeft, Minus } from '@phosphor-icons/react';
 import { AUDIENCE, CATALOG, appIds, appLook, appUrl } from '@/config/catalog';
 import { AppIcon } from './Home';
 import { forgetFrame, markFrameReady } from './frameReady';
@@ -38,7 +39,7 @@ export function FolderView({ folder, origin, custom, badges = {}, editing, onOpe
               </button>
               {editing && (
                 <button className="badge-out" aria-label={`Move ${appLook(id, custom).name} out of the folder`} onClick={() => onTakeOut(id)}>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18V6M7 11l5-5 5 5" /></svg>
+                  <ArrowUp weight="bold" aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -220,13 +221,13 @@ export function StackSheet({ stack, layout, setLayout, onClose }) {
               <span><b>{WIDGETS[w].label}</b><small>From {CATALOG[WIDGETS[w].app].name}</small></span>
               <span className="row-tools">
                 <button className="tool" disabled={i === 0} onClick={() => order(i, i - 1)} aria-label={`Move ${WIDGETS[w].label} up`}>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18V6M7 11l5-5 5 5" /></svg>
+                  <ArrowUp weight="bold" aria-hidden="true" />
                 </button>
                 <button className="tool" disabled={i === stack.widgets.length - 1} onClick={() => order(i, i + 1)} aria-label={`Move ${WIDGETS[w].label} down`}>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M7 13l5 5 5-5" /></svg>
+                  <ArrowDown weight="bold" aria-hidden="true" />
                 </button>
                 <button className="tool" onClick={() => { setLayout((l) => unstack(l, stack.key, w)); if (stack.widgets.length <= 2) onClose(); }} aria-label={`Take ${WIDGETS[w].label} out of the stack`}>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
+                  <Minus weight="bold" aria-hidden="true" />
                 </button>
               </span>
             </div>
@@ -268,16 +269,16 @@ export function AppFrame({ id, visible, onHome, path }) {
     <div className={`frame-view ${visible ? '' : 'parked'}`} data-app-view={id} aria-hidden={visible ? undefined : 'true'} inert={visible ? undefined : ''}>
       <div className="frame-bar" style={{ '--c': a.color }}>
         <button className="frame-home" onClick={onHome} aria-label="Back to the Hive home screen">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>Home
+          <CaretLeft weight="bold" aria-hidden="true" />Home
         </button>
         <b className="frame-title">{a.name}</b>
         {a.url && (
           <span className="frame-actions">
             <button className="frame-btn" aria-label={`Reload ${a.name}`} onClick={() => setNonce((n) => n + 1)}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg>
+              <ArrowClockwise weight="bold" aria-hidden="true" />
             </button>
             <a className="frame-btn" href={src} target="_blank" rel="noopener noreferrer" aria-label={`Open ${a.name} in its own tab`}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
+              <ArrowSquareOut weight="bold" aria-hidden="true" />
             </a>
           </span>
         )}
