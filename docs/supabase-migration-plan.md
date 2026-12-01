@@ -35,7 +35,7 @@ new addresses, not a rewrite.
 | Drink Tracker | Realtime DB `alctracker-b6c8a` | Google, email/password | 7 files, ~50 | 23 | None | None |
 | StimulTrack | Firestore `caffeine-tracker-bcd4a` | Email/password, Google | 2 files, 5 | 1 | None | None |
 | JournalTogether | Firestore `journal-together-9234f` | Email/password | 6 files, ~19 | 10 | None | None |
-| Our Den | Firestore + Storage `ourden` | Email/password | Centralised in `src/data/`, ~11 | 2 primitives, 19 uses | Memory photos | Google Calendar/Tasks token functions; board Google feed |
+| Our Den | Firestore + Storage `ourden` | Email/password | Centralized in `src/data/`, ~11 | 2 primitives, 19 uses | Memory photos | Google Calendar/Tasks token functions; board Google feed |
 | SideQuest | Firestore (id in env) | Google | 6 files, ~60 | 9 (live multiplayer) | None | None |
 | AeroLogger | Firestore + Storage `aerologger-ec6a6` | Email/password | 1 file (`index.html`), ~61 | 3 | Spotting photos, full size | None (FR24 planned) |
 | Pool Heater | Realtime DB `water-heater-sensors` | **None** | 1 module, ~20; Pi script ~15 | 0 (polls every 60 s) | None | 4 scheduled rollup/health jobs; Raspberry Pi writes with an admin key |

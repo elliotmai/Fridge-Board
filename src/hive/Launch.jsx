@@ -18,7 +18,7 @@ const settle = () => new Promise((r) => setTimeout(r, 0)).then(() => new Promise
 
 /**
  * Opening and closing apps, as fades through a plain cover in the paper
- * colour. Nothing heavy happens while anything moves:
+ * color. Nothing heavy happens while anything moves:
  *
  *   open   1. the home screen fades into the cover (opacity only; nothing
  *             else changes, so nothing re-renders)

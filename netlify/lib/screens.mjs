@@ -30,8 +30,8 @@ export const SCREEN_EMAIL_DOMAIN = 'screens.hive.flyingdoublemranch.com';
 export const isScreen = (user) => Boolean(user?.screen);
 
 /** Pairing codes as people type them: any case, spaces or dashes. */
-export const normaliseCode = (raw) => String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-export const looksLikeCode = (raw) => /^[A-HJ-NP-Z2-9]{8}$/.test(normaliseCode(raw));
+export const normalizeCode = (raw) => String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+export const looksLikeCode = (raw) => /^[A-HJ-NP-Z2-9]{8}$/.test(normalizeCode(raw));
 
 const enc = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 
@@ -122,7 +122,7 @@ const rpc = (call, fn, args) => call(`/rest/v1/rpc/${fn}`, {
  */
 export async function claimScreen(raw, { call, random = () => crypto.randomUUID() }) {
   if (!looksLikeCode(raw)) return null;
-  const rows = await rpc(call, 'claim_screen_code', { raw: normaliseCode(raw) });
+  const rows = await rpc(call, 'claim_screen_code', { raw: normalizeCode(raw) });
   const claim = Array.isArray(rows) ? rows[0] : null;
   if (!claim?.household_id) return null;
   const email = `screen-${random()}@${SCREEN_EMAIL_DOMAIN}`;
@@ -236,7 +236,7 @@ export function mergeGoogle(results) {
   return { events: [...events.values()], tasks };
 }
 
-/** LearnLeaf for several people: tasks and subjects tagged with their owner, so ticks and colours stay theirs. */
+/** LearnLeaf for several people: tasks and subjects tagged with their owner, so ticks and colors stay theirs. */
 export function mergeLearnleaf(results) {
   const tasks = [], subjects = {};
   for (const { person: p, data } of results) {

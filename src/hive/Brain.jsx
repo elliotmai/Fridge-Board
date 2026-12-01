@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '@/styles/brain.css';
 import { useBrain, useMessages, searchBrain, disputeFact, clearWaiting } from './brainData';
-import { firings, needsYou, readableTitles, linkFor, constellations, telemetry, transmissions, replayAt, usage, knowledgeBy, label, ago, compact, zoomAt, centreOn, eventsFor, onlyActive, messageList, galaxy, placeSystems, homes, firingEnds, sk, stars, starsAt, SUNS, MOONS_OPEN, MOONS_SHUT } from './brainModel';
+import { firings, needsYou, readableTitles, linkFor, constellations, telemetry, transmissions, replayAt, usage, knowledgeBy, label, ago, compact, zoomAt, centerOn, eventsFor, onlyActive, messageList, galaxy, placeSystems, homes, firingEnds, sk, stars, starsAt, SUNS, MOONS_OPEN, MOONS_SHUT } from './brainModel';
 import { SpaceDefs, Stars, Sun, Shade, Planet, Moon, Satellite } from './Space';
 import { ArrowsOut, CaretLeft, Minus, Pause, Play, Plus } from '@phosphor-icons/react';
 
@@ -162,7 +162,7 @@ function Solar({ data, fresh, now, me, people, messages = [], live: feedLive }) 
   useEffect(() => {
     if (!focus || flying.current) return;
     const at = pos.get(focus);
-    if (at) setView((v) => centreOn(at.x, at.y, v.k, W, H));
+    if (at) setView((v) => centerOn(at.x, at.y, v.k, W, H));
   }, [pos, focus, W, H]);
 
   const openPlanet = (key) => {
@@ -170,14 +170,14 @@ function Solar({ data, fresh, now, me, people, messages = [], live: feedLive }) 
     if (focus === key) { setFocus(null); flyTo(fit); return; }
     setFocus(key);
     const at = placeSystems(systems, W, H, t, { focus: key }).pos.get(key);
-    if (at) flyTo(centreOn(at.x, at.y, Math.max(view.k, ZOOM_FOCUS), W, H));
+    if (at) flyTo(centerOn(at.x, at.y, Math.max(view.k, ZOOM_FOCUS), W, H));
   };
   const openSystem = (id) => {
     const c = cells.find((x) => x.id === id);
     if (!c) return;
     setFocus(null); setPicked(null);
     if (cells.length === 1) { flyTo(fit); return; }
-    flyTo(centreOn(c.x + c.s / 2, c.y + c.s / 2, (Math.min(W, H) / c.s) * 0.98, W, H));
+    flyTo(centerOn(c.x + c.s / 2, c.y + c.s / 2, (Math.min(W, H) / c.s) * 0.98, W, H));
   };
   const reset = () => { setFocus(null); setPicked(null); flyTo(fit); };
   // A moon or satellite: pick it (again to let go), opening its planet.
@@ -191,7 +191,7 @@ function Solar({ data, fresh, now, me, people, messages = [], live: feedLive }) 
     if (pl && focus !== sk(sys, pl.node.id)) {
       setFocus(sk(sys, pl.node.id));
       const at = placeSystems(systems, W, H, t, { focus: sk(sys, pl.node.id) }).pos.get(sk(sys, pl.node.id));
-      if (at) flyTo(centreOn(at.x, at.y, Math.max(view.k, ZOOM_FOCUS), W, H));
+      if (at) flyTo(centerOn(at.x, at.y, Math.max(view.k, ZOOM_FOCUS), W, H));
     }
   };
   // A tap on empty sky steps back one level: the picked body, then the open planet.

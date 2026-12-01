@@ -25,7 +25,7 @@ import { ClockScreen } from './ClockScreen';
 import { Home } from './Home';
 import { AppFades } from './Launch';
 import { addApp, addStack, addWidget, defaultLayout, locate, normalize, rename, stackWith, takeOut } from './layout';
-import { DEFAULT_LOOK, WALLPAPERS, accentFor } from './look';
+import { DEFAULT_LOOK, WALLPAPERS, accentFor, fromSaved } from './look';
 import { AddSheet, AppFrame, FolderView, StackSheet, StackWithSheet } from './Sheets';
 import { Spotlight } from './Spotlight';
 import { WidgetActions } from './live';
@@ -97,8 +97,8 @@ export function Hive() {
 
   // How the home screen looks (Settings → Wallpaper & home screen).
   const [storedLook, setStoredLook] = useStored('hive.look', DEFAULT_LOOK);
-  const look = { ...DEFAULT_LOOK, ...storedLook };
-  const setLook = useCallback((f) => setStoredLook((l) => (typeof f === 'function' ? f({ ...DEFAULT_LOOK, ...l }) : f)), [setStoredLook]);
+  const look = { ...DEFAULT_LOOK, ...fromSaved(storedLook) };
+  const setLook = useCallback((f) => setStoredLook((l) => (typeof f === 'function' ? f({ ...DEFAULT_LOOK, ...fromSaved(l) }) : f)), [setStoredLook]);
   const [photo, setPhoto] = useStored('hive.wallpaperPhoto', null);
   const { theme } = useTheme();
   const wall = look.wallpaper === 'photo' && photo ? { css: `center / cover no-repeat url(${photo.dataUrl})`, dark: photo.dark } : WALLPAPERS[look.wallpaper] || WALLPAPERS.honey;
@@ -338,7 +338,7 @@ export function Hive() {
   };
 
   return (
-    <div className="hive" data-icons={look.iconStyle || 'colour'} data-badges={look.badgeStyle || 'count'} style={accent ? { '--accent': accent } : undefined}>
+    <div className="hive" data-icons={look.iconStyle || 'color'} data-badges={look.badgeStyle || 'count'} style={accent ? { '--accent': accent } : undefined}>
       <FacePill faces={faces} />
       {boardOpened && (
         <div className="hive-view board-view" data-app-view="board" hidden={!onBoard}>

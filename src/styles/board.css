@@ -1,9 +1,9 @@
 
 /* Layout: one landscape screen. Header (clock, weather, timers, mode) over three tinted zones:
-   Farm (green) | Kitchen (beet: meals + shopping) | Coming up (blue). Colour = which app.
+   Farm (green) | Kitchen (beet: meals + shopping) | Coming up (blue). Color = which app.
    Only "Tonight" sits on white: it's the one thing to see from across the room.
    Each zone scrolls on its own; the page never does. One column on phones. */
-/* Colours, type, radii and timing come from tokens.css. */
+/* Colors, type, radii and timing come from tokens.css. */
 
 .fb {
   background: var(--bg); color: var(--ink); font-family: var(--font); font-size: var(--t-md); line-height: 1.4; font-weight: 400;

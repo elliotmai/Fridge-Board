@@ -3,7 +3,7 @@
 insert into auth.users (id, email) values
   ('cccccccc-0000-0000-0000-000000000001', 'rancher@example.com'),
   ('cccccccc-0000-0000-0000-000000000002', 'partner@example.com'),
-  ('cccccccc-0000-0000-0000-000000000003', 'neighbour@example.com');
+  ('cccccccc-0000-0000-0000-000000000003', 'neighbor@example.com');
 
 set role authenticated;
 create temp table zt (hid uuid, code text, token text);
@@ -34,12 +34,12 @@ do $$ begin
   assert (select data->>'pickedUp' from znt.docs where id = 'cow1') = 'true', 'partner can edit';
 end $$;
 
--- a neighbour without the household sees and changes nothing
+-- a neighbor without the household sees and changes nothing
 select set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-000000000003', false);
 update znt.docs set data = '{}';
 delete from znt.docs;
 do $$ begin
-  assert (select count(*) from znt.docs) = 0, 'neighbour sees nothing';
+  assert (select count(*) from znt.docs) = 0, 'neighbor sees nothing';
   assert (select count(*) from znt.calendar_feeds) = 0, 'or the calendar link';
 end $$;
 do $$ begin
@@ -61,5 +61,5 @@ do $$ begin
   raise exception 'signed out must not read the herd';
 exception when insufficient_privilege then null; end $$;
 reset role;
-do $$ begin assert (select count(*) from znt.docs where id = 'cow1') = 1, 'neighbour changed nothing'; end $$;
+do $$ begin assert (select count(*) from znt.docs where id = 'cow1') = 1, 'neighbor changed nothing'; end $$;
 \echo znt: all checks passed

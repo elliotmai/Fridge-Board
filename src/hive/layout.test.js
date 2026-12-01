@@ -141,7 +141,7 @@ test('widget size changes, and only to a real size', () => {
   assert.equal(setWidgetSize(l, 'w:chores', 'xl'), l);
 });
 
-test('icons can be renamed and recoloured, and reset', () => {
+test('icons can be renamed and recolored, and reset', () => {
   const l = { v: 2, grid: [], dock: [], custom: {} };
   let c = setCustom(l, 'kitchenhub', { name: '  Kitchen ', color: '#ff0000' });
   assert.deepEqual(c.custom.kitchenhub, { name: 'Kitchen', color: '#ff0000' });

@@ -101,7 +101,7 @@ export const WHATS_NEW = [
   {
     version: '2026.11.28.1',
     date: 'November 2026',
-    items: ['When the household screen recognises you, it says so at the top: “Good morning, Eli”, with your initial, while it shows your things. If the camera can’t start, it now says why and which setting to check.'],
+    items: ['When the household screen recognizes you, it says so at the top: “Good morning, Eli”, with your initial, while it shows your things. If the camera can’t start, it now says why and which setting to check.'],
   },
   {
     version: '2026.11.28',
@@ -139,14 +139,14 @@ export const WHATS_NEW = [
       'Pages follow your finger and glide into place, and icons slide aside as you drag.',
       'Widget stacks: Add to home screen → Add a stack and tick the widgets you want, or choose Stack with… on any widget (its menu, or the badge while editing). Dragging one widget onto another still works. Swipe a stack, or let it turn to what matters now: chores in the morning, dinner later.',
       'A clock screen for the fridge: the time, big, with two widget stacks, red at night. Tap the clock on a tablet, or set it to show when the screen is left alone.',
-      'Customize more: icon styles, colours from your wallpaper, dot badges, compact rows, a line under the clock, and new pages wherever you like.',
+      'Customize more: icon styles, colors from your wallpaper, dot badges, compact rows, a line under the clock, and new pages wherever you like.',
       'Connect Google Calendar & Tasks right in Hive: Account, Connect, and Google brings you back connected. Hive, its widgets and Our Den all use that one connection, and Account says whether it’s working.',
     ],
   },
   {
     version: '2026.11.24',
     date: 'November 2026',
-    items: ['Hive has a calmer new look: bigger time and type you can read across the kitchen, flat colours instead of frosted glass, and a fridge layout for tall screens with the kitchen across the top.'],
+    items: ['Hive has a calmer new look: bigger time and type you can read across the kitchen, flat colors instead of frosted glass, and a fridge layout for tall screens with the kitchen across the top.'],
   },
   {
     version: '2026.11.21',
@@ -225,7 +225,7 @@ export const WHATS_NEW = [
       'The home screen now works like your phone’s: swipe between pages, apps zoom open from their icons, and swipe up from the bottom to go home.',
       'Press and hold an app for shortcuts, like KitchenHub’s shopping list. Keep dragging to rearrange, and hold at the edge to move it to another page.',
       'Swipe down to search your apps and everything in them: tasks, events, trips, shopping and chores.',
-      'Make it yours in Settings: wallpapers or your own photo, icon size, columns, and widgets in three sizes. Rename any app and change its colour and symbol.',
+      'Make it yours in Settings: wallpapers or your own photo, icon size, columns, and widgets in three sizes. Rename any app and change its color and symbol.',
       'Red badges show what’s waiting, and the last page lists every app.',
     ],
   },
@@ -311,7 +311,7 @@ export const WHATS_NEW = [
     date: 'November 2026',
     items: [
       'Weather, LearnLeaf tasks and the next ZNT breeding group are now live.',
-      'Trips go live once Wander is connected. Anything still showing sample data is labelled Sample.',
+      'Trips go live once Wander is connected. Anything still showing sample data is labeled Sample.',
     ],
   },
   {

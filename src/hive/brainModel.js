@@ -352,8 +352,8 @@ export function zoomAt(view, factor, px, py, min = 0.6, max = 12) {
   return { k, x: px - (px - view.x) * f, y: py - (py - view.y) * f };
 }
 
-/** The view that centres content point (u, v) at zoom k in a square of `size`. */
-export function centreOn(u, v, k, w, h = w) {
+/** The view that centers content point (u, v) at zoom k in a square of `size`. */
+export function centerOn(u, v, k, w, h = w) {
   return { k, x: w / 2 - u * k, y: h / 2 - v * k };
 }
 
@@ -421,7 +421,7 @@ export function galaxy(nodes, edges = [], people = []) {
 /**
  * Lay the systems out in open space: each gets a square region at least the
  * size of the screen's short side, with more than a region of empty space
- * between neighbours, so every person's system stands apart. The grid is the one that
+ * between neighbors, so every person's system stands apart. The grid is the one that
  * fits the screen best once zoomed out. Keys are sk(system, node id), with
  * sk(system, 'sun') for its sun; `focus` is a planet key.
  * Returns { pos, cells: [{ id, x, y, s }], world: { w, h }, fit: { x, y, k } },

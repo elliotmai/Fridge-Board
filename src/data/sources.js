@@ -21,7 +21,7 @@ import * as sample from './sample';
  *   stale   the app couldn't be reached; showing the last good copy (yours)
  *   error   the app couldn't be reached and there's no copy: "Couldn't reach X"
  *   off     it can't be shown for you yet, and `reason` says why ("Connect Google")
- *   sample  sample data, labelled Sample: only when nobody is signed in to
+ *   sample  sample data, labeled Sample: only when nobody is signed in to
  *           Hive, or in demo mode (?demo in the address)
  *
  * Signed in, a section never falls back to the sample.

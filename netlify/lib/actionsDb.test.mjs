@@ -66,7 +66,7 @@ const draftId = (t) => /Draft id: ([0-9a-f-]{36})/.exec(t)?.[1];
 const flight = { trip_id: 'chat-t1', travelers: ['me', 'Nate'], number: 'AA1234', from: 'DFW', to: 'LIS', depart_at: '2027-03-12T07:05', depart_tz: 'America/Chicago', arrive_at: '2027-03-12T21:40', arrive_tz: 'Europe/Lisbon' };
 
 test('each person sees only their own trips', { skip }, async () => {
-  assert.match((await run(person(ELI, 'Eli'), 'wander_trips', {})).text, /Lisbon.*you travel[\s\S]*travellers: Eli, Nate/);
+  assert.match((await run(person(ELI, 'Eli'), 'wander_trips', {})).text, /Lisbon.*you travel[\s\S]*travelers: Eli, Nate/);
   assert.match((await run(person(OBI, 'Obi'), 'wander_trips', {})).text, /you follow it/);
   assert.match((await run(person(EVE, 'Eve'), 'wander_trips', {})).text, /No upcoming/);
 });

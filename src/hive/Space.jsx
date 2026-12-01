@@ -1,12 +1,12 @@
 /**
  * The bodies of the Brain's solar systems, drawn in SVG: suns that glow,
  * planets lit from their own sun (the dark side always faces away from it),
- * banded giants with rings, grey moons, and satellites for subagents.
+ * banded giants with rings, gray moons, and satellites for subagents.
  * Pure drawing; Brain.jsx places them and handles every touch.
  */
 import { lookOf } from './brainModel';
 
-/* Planet surfaces: [lit, mid, deep] and, for giants, the colours of their bands. */
+/* Planet surfaces: [lit, mid, deep] and, for giants, the colors of their bands. */
 const SURFACE = {
   terra: { c: ['#bfe6ff', '#3f86c9', '#173f73'], land: '#5f9a5a' },
   ocean: { c: ['#c9fbf3', '#2fa9a0', '#0d4d55'] },
@@ -19,7 +19,7 @@ const SURFACE = {
 
 const RINGED = new Set(['gas', 'ice', 'violet']);
 
-/** Gradients every body shares: sun glows, surfaces and the moon's grey. */
+/** Gradients every body shares: sun glows, surfaces and the moon's gray. */
 export function SpaceDefs({ suns }) {
   return (
     <defs>
@@ -149,7 +149,7 @@ export function Planet({ id, x, y, r, keyName, shade, moons, active }) {
   );
 }
 
-/** A moon: a small grey world, with a rim in its session's colour while it runs. */
+/** A moon: a small gray world, with a rim in its session's color while it runs. */
 export function Moon({ x, y, r, shade, status, picked }) {
   return (
     <g className={`moonbody st-${status}${picked ? ' is-picked' : ''}`}>

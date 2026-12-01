@@ -1,4 +1,4 @@
-/* Hive Brain (src/hive/Brain.jsx). Colours come from tokens.css; the sky is
+/* Hive Brain (src/hive/Brain.jsx). Colors come from tokens.css; the sky is
    the one place with its own palette, so the solar view reads as night in
    both themes. */
 .brain-view { position: fixed; inset: 0; z-index: 30; background: var(--bg); color: var(--ink); overflow: hidden; }

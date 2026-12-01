@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { makeKeys, verifyPass } from './hiveAssertion.mjs';
 import { appAuth, passHeader } from './hiveUser.mjs';
 import { boardGate } from './household.mjs';
-import { bothView, claimScreen, householdPeople, initialsFor, looksLikeCode, mergeGoogle, mergeLearnleaf, mergeWander, normaliseCode, personFor, removeScreen, screenPass, SCREEN_EMAIL_DOMAIN, tagId, untagId, withMembers } from './screens.mjs';
+import { bothView, claimScreen, householdPeople, initialsFor, looksLikeCode, mergeGoogle, mergeLearnleaf, mergeWander, normalizeCode, personFor, removeScreen, screenPass, SCREEN_EMAIL_DOMAIN, tagId, untagId, withMembers } from './screens.mjs';
 
 const HID = '11111111-2222-3333-4444-555555555555';
 const SCREEN = { uid: '99999999-0000-0000-0000-000000000001', email: `screen-x@${SCREEN_EMAIL_DOMAIN}`, email_verified: true, name: 'Kitchen screen', screen: HID };
 
 test('pairing codes are typed any way', () => {
-  assert.equal(normaliseCode(' abcd-ef23 '), 'ABCDEF23');
+  assert.equal(normalizeCode(' abcd-ef23 '), 'ABCDEF23');
   assert.ok(looksLikeCode('abcd ef23'));
   assert.ok(!looksLikeCode('ABCDEF21'), 'no 1s (or 0s, Is, Os)');
   assert.ok(!looksLikeCode('ABC'));

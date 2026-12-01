@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { claimsFor } from './actions/person.mjs';
 import { draftKey, draftText, ACTION_TOOLS } from './actions/index.mjs';
 import { isDate, isLocalDateTime, isTime, isTimeZone, listOf, todayIn } from './actions/util.mjs';
-import { commitRows, detailText, planEvent, planIdea, planStay, planTravel, planTrip, resolveTravellers, tripRows, tripsList } from './actions/wander.mjs';
+import { commitRows, detailText, planEvent, planIdea, planStay, planTravel, planTrip, resolveTravelers, tripRows, tripsList } from './actions/wander.mjs';
 import { recipeSummary } from './actions/kitchen.mjs';
 
 const ELI = 'u-eli', NATE = 'u-nate', OBI = 'u-obi';
 const trip = {
   id: 't1', name: 'Lisbon', destination: 'Lisbon, Portugal', start_date: '2027-03-12', end_date: '2027-03-19', timezone: 'Europe/Lisbon',
-  travellers: [{ id: ELI, name: 'Eli Mai' }, { id: NATE, name: 'Nate' }], observers: [{ id: OBI, name: 'Obi' }],
+  travelers: [{ id: ELI, name: 'Eli Mai' }, { id: NATE, name: 'Nate' }], observers: [{ id: OBI, name: 'Obi' }],
 };
 const trips = [trip, { ...trip, id: 't0', name: 'Old', start_date: '2025-01-01', end_date: '2025-01-05' }];
 
@@ -35,11 +35,11 @@ test('trips: upcoming first, past ones only when asked, filtered by words', () =
   assert.deepEqual(tripsList(trips, { today: '2026-11-30', query: 'portugal' }).map((t) => t.id), ['t1']);
 });
 
-test('travellers by first name, full name or "me"; unknown names are refused with the list', () => {
-  assert.deepEqual(resolveTravellers(trip, ['me', 'nate'], ELI).ids, [ELI, NATE]);
-  assert.deepEqual(resolveTravellers(trip, ['Eli Mai'], NATE).ids, [ELI]);
-  assert.deepEqual(resolveTravellers(trip, [], NATE).ids, [NATE]);
-  assert.match(resolveTravellers(trip, ['Zed'], ELI).error, /No traveller.*Eli Mai, Nate/);
+test('travelers by first name, full name or "me"; unknown names are refused with the list', () => {
+  assert.deepEqual(resolveTravelers(trip, ['me', 'nate'], ELI).ids, [ELI, NATE]);
+  assert.deepEqual(resolveTravelers(trip, ['Eli Mai'], NATE).ids, [ELI]);
+  assert.deepEqual(resolveTravelers(trip, [], NATE).ids, [NATE]);
+  assert.match(resolveTravelers(trip, ['Zed'], ELI).error, /No traveler.*Eli Mai, Nate/);
 });
 
 const flight = { trip_id: 't1', travelers: ['me', 'Nate'], number: 'AA 1234', from: 'DFW', to: 'LIS', depart_at: '2027-03-12T07:05', depart_tz: 'America/Chicago', arrive_at: '2027-03-12T21:40', arrive_tz: 'Europe/Lisbon', notes: 'Record ABC123' };
@@ -100,7 +100,7 @@ test('a confirmed plan writes the record and a History entry that can undo it', 
   assert.deepEqual(idea.record.data.liked_by, [ELI]);
 });
 
-test("a trip's detail lists every traveller's legs in order, legacy ones too", () => {
+test("a trip's detail lists every traveler's legs in order, legacy ones too", () => {
   const out = detailText(trip, [
     { collection: 'trip_legs', data: { transport: 'flight', number: 'TP2', from: 'LIS', to: 'DFW', depart_at: '2027-03-19T10:00', traveler_ids: [NATE] } },
     { collection: 'travel_details', data: { user_id: ELI, legs: [{ transport: 'flight', number: 'AA1', from: 'DFW', to: 'LIS', depart_at: '2027-03-12T07:05' }] } },
@@ -132,13 +132,13 @@ test('drafts: a stable key per draft, and the text tells Claude to wait for a ye
   assert.equal(ACTION_TOOLS.at(-1).name, 'confirm');
 });
 
-test('a new trip drafts as Wander makes one, with named friends as travellers', () => {
+test('a new trip drafts as Wander makes one, with named friends as travelers', () => {
   const people = [{ id: NATE, name: 'Nate' }, { id: OBI, name: 'Obi Wan' }];
   const out = planTrip({ name: 'Austin', destination: 'Austin, TX', start_date: '2026-12-05', end_date: '2026-12-07', travelers: ['me', 'nate', 'Obi'] }, { uid: ELI, people, trips });
   assert.equal(out.error, undefined);
   assert.deepEqual(out.plan.member_ids, [NATE, OBI]);
   assert.equal(out.plan.data.timezone, 'America/Chicago');
-  assert.match(out.summary, /Travellers: you \(owner\), Nate, Obi Wan/);
+  assert.match(out.summary, /Travelers: you \(owner\), Nate, Obi Wan/);
   assert.match(planTrip({ name: 'X', destination: 'Y', travelers: ['Zed'] }, { uid: ELI, people, trips }).error, /No Wander friend called "Zed".*Nate, Obi Wan/);
   assert.match(planTrip({ name: 'X', destination: 'Y', start_date: '2026-12-07', end_date: '2026-12-05' }, { uid: ELI }).error, /before start_date/);
   assert.match(planTrip({ name: 'X', destination: 'Y', timezone: 'CST' }, { uid: ELI }).error, /IANA/);
@@ -168,7 +168,7 @@ test('a change to a Wander record lists old → new and logs an undo of just tho
   assert.deepEqual(act.data.undo, { ops: [{ op: 'update', collection: 'itinerary_events', docId: 'e1', data: { time: '10:00', title: 'Tram 28' } }] });
   assert.equal(act.data.action, 'update');
 
-  assert.match(planChange({ id: 'e1', changes: { colour: 'red' } }, { item, trip, uid: ELI }).error, /isn't something the chat can change/);
+  assert.match(planChange({ id: 'e1', changes: { color: 'red' } }, { item, trip, uid: ELI }).error, /isn't something the chat can change/);
   assert.match(planChange({ id: 'e1', changes: { time: '25:00' } }, { item, trip, uid: ELI }).error, /isn't valid/);
   assert.match(planChange({ id: 'e1', changes: { title: '' } }, { item, trip, uid: ELI }).error, /can't be cleared/);
   assert.match(planChange({ id: 'e1', changes: { time: '10:00' } }, { item, trip, uid: ELI }).error, /changes nothing/);

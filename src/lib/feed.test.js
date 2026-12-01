@@ -46,7 +46,7 @@ test('signed in and Hive unreachable: error, not sample', () => {
   assert.equal(r.status, 'error');
 });
 
-test('samples only signed out or in demo, and labelled', () => {
+test('samples only signed out or in demo, and labeled', () => {
   assert.equal(pickSection(feed({ status: 'unconfigured' }), 'galaxyfarm', SHOWN, signedOut).status, 'sample');
   assert.equal(pickSection(null, 'galaxyfarm', SHOWN, { ...signedOut, locked: 'Enter the board key' }).status, 'sample');
   assert.equal(pickSection(feed({ status: 'live', data: { chores: [] } }), 'galaxyfarm', SHOWN, { ...signedIn, demo: true }).status, 'sample');

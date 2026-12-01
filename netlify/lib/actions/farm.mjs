@@ -161,7 +161,7 @@ const groupActions = [
         pick_up_on: { type: 'string', description: 'YYYY-MM-DD, if they said.' },
         service: { type: 'string', enum: Object.keys(SERVICES), description: 'full: the farm does everything (default). own_cidr: they put CIDRs in. own_cidr_lutalyse: they do CIDRs and Lutalyse.' },
         owner_pulls_cidrs: { type: 'boolean', description: 'With own_cidr: they pull the CIDRs too.' },
-        tag_color: { type: 'string', enum: TAG_COLORS, description: 'Colour of the tags given, if all one colour.' },
+        tag_color: { type: 'string', enum: TAG_COLORS, description: 'Color of the tags given, if all one color.' },
         notes: { type: 'string', maxLength: 2000 },
       },
     },

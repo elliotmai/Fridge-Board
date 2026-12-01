@@ -17,13 +17,13 @@ changed.
 | **Pages** | Icons and widgets fill the screen exactly: no scrolling. Pages follow your finger and a flick glides to the next (`src/hive/pager.js`); Page Up/Down and the mouse wheel work too. Press and hold an item for **Start a new page here**: that page break holds on every screen. The grid fits whatever screen it's on (columns and rows from its size), so one layout works on a phone, a tablet, or a turned tablet (`pack` in `src/hive/layout.js`). The last page is the **App Library**: every app, grouped, with search. |
 | **Open** | Tap. The home screen fades into a cover showing the app's tile; the app loads under it and the cover fades off once it's ready (instant the second time); going home is the reverse (`src/hive/Launch.jsx`). Fridge Board runs inside Hive; other apps open full screen with **Home**, **Reload**, **Open in its own tab**, and a home bar at the bottom: swipe it up (the app shrinks with your finger) or tap it. |
 | **Long press** | An icon's menu: its shortcuts (KitchenHub → Shopping list, GalaxyFarm → Chores…), Edit icon, Remove, Edit home screen. Keep dragging from there and you're rearranging. A widget's menu changes its size (small, medium, large). Press and hold empty space to start editing. |
-| **Rearrange** | Drag; neighbours slide aside, and hold at the screen edge to change page. Rest on an icon to make a folder; folders open with a bloom from their icon. Minus badges remove. Arrow keys move the focused icon. |
+| **Rearrange** | Drag; neighbors slide aside, and hold at the screen edge to change page. Rest on an icon to make a folder; folders open with a bloom from their icon. Minus badges remove. Arrow keys move the focused icon. |
 | **Stacks** | Rest a widget on another to stack them. Swipe up or down (or tap the dots) to turn; a stack can turn by itself to what matters now: chores in the morning, dinner from mid-afternoon, an event about to start (`src/hive/smart.js`). Long press → Edit stack. |
 | **Clock screen** | For the fridge: the time, big, beside (landscape) or above (portrait) two widget stacks that still work. Dim red from 9 pm. Tap the clock on a tablet, or Settings → When left alone → Show the clock screen. Choose what it shows in Wallpaper & home screen. |
 | **Search** | Swipe down, or tap the dots. Finds apps and what's in them: tasks (LearnLeaf and Google), calendar events, trips, shopping, meals, chores. Each result opens the app it comes from, at the right page (Google Calendar and Google Tasks in a new tab). With nothing typed: recent apps and today. |
 | **Inside or in a tab** | Apps open inside Hive by default. In a frame a browser gives an app separate storage, so it asks you to sign in again unless it supports Sign in with Hive. Settings → Open apps inside Hive turns that off for all apps; an app's long-press menu does it for one. |
 | **Badges** | Live counts: chores left (Fridge Board), things to buy (KitchenHub), tasks due (LearnLeaf). |
-| **Customize** | Settings (an app on the home screen) → Wallpaper & home screen: wallpapers or your own photo (labels turn white on dark ones), colour from the wallpaper, dimming, icon style (colour, dark, tinted), icon size, columns, compact rows, names on or off, badges (numbers, dot, off), the line under the clock, dock, search, App Library, light or dark, the clock screen. **Edit icon** renames any app and changes its colour and symbol. |
+| **Customize** | Settings (an app on the home screen) → Wallpaper & home screen: wallpapers or your own photo (labels turn white on dark ones), color from the wallpaper, dimming, icon style (color, dark, tinted), icon size, columns, compact rows, names on or off, badges (numbers, dot, off), the line under the clock, dock, search, App Library, light or dark, the clock screen. **Edit icon** renames any app and changes its color and symbol. |
 
 Layout and looks are saved on each device (`hive.layout`, `hive.look`); the
 layout format (version 3 adds stacks and page breaks; older layouts load as
@@ -52,7 +52,7 @@ settings through the rename.
 ## Apps
 
 Every app is listed once in `src/config/catalog.js`: name, address, icon,
-colour, and `audience` (who can add it once Hive has accounts: anyone,
+color, and `audience` (who can add it once Hive has accounts: anyone,
 household, only you, or by invite). Board deep links stay in `src/config/apps.js`.
 
 | App | Address | Who | Notes |
@@ -175,10 +175,10 @@ looking** turns it on.
   looked at and dropped; the only thing kept is each taught person's face
   signatures (128 numbers each) in this tablet's IndexedDB, until they're
   forgotten. Turning it off forgets every face.
-- Sure or Both. One face, recognised in 3 of the last 4 looks (about one a
+- Sure or Both. One face, recognized in 3 of the last 4 looks (about one a
   second, distance under 0.5 and clearly closer than anyone else), switches
   to that person. Two faces is Both at once; nobody or unsure is Both 20
-  seconds after they were last recognised.
+  seconds after they were last recognized.
 - One person's view (`viewFor`) keeps their rows (`who`) and everything
   shared; Drinks starts on them.
 - A light in the corner shows whenever the camera is on, with **Off for an
@@ -233,9 +233,9 @@ inside frames.
 run on Netlify, so tokens stay in its environment and never reach the tablet.
 Signed in to Hive, a section shows your data and nothing else: an empty list
 says so ("No chores today"), an app that can't be reached says **Couldn't
-reach** with Retry (or keeps your last good copy, labelled **Not updating**),
+reach** with Retry (or keeps your last good copy, labeled **Not updating**),
 and one that can't be shown yet says why (Google: **Connect Google**, which
-opens Hive → Account). Sample data, labelled **Sample**, only shows to someone
+opens Hive → Account). Sample data, labeled **Sample**, only shows to someone
 signed out, or with `?demo` in the address (`src/lib/feed.js`, tested).
 
 The API takes the board key, or a signed-in Hive user who is in a household
@@ -247,7 +247,7 @@ works on any device you're signed in on, without typing the key there. Each
 
 The board's **Drinks** tile (shown when someone is signed in) asks who you
 are, from the household's people, then adds a drink to that person's Drink
-Tracker in one tap: their favourites and recent drinks first, then the drink
+Tracker in one tap: their favorites and recent drinks first, then the drink
 types at the app's usual amounts. Who you are is remembered in that tab for
 20 minutes untouched; **Not you?** switches. `POST /api/drinks/:member`
 (`netlify/functions/drinks.mjs`, rules in `netlify/lib/drinks.mjs`) checks the
