@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.02.4',
+    date: 'December 2026',
+    items: [
+      'Finances can read iCloud Mail too. In Email accounts, tap Add iCloud Mail and paste an app-specific password from account.apple.com.',
+    ],
+  },
+  {
     version: '2026.12.02.3',
     date: 'December 2026',
     items: [

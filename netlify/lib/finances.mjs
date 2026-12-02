@@ -38,6 +38,9 @@
 import { createCipheriv, createHash, createDecipheriv, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
 import { GOOGLE_CLIENT_ID } from '../../src/config/google.js';
 import { env } from './shared.mjs';
+import { ImapAuthError, readIcloud } from './financesImap.mjs';
+
+export const PROVIDERS = new Set(['gmail', 'icloud']);
 
 export const MODEL = 'claude-opus-5-5';
 export const GMAIL_READ = 'https://www.googleapis.com/auth/gmail.readonly';
@@ -304,19 +307,42 @@ export function messageText(payload) {
 }
 
 /** One account's mail, as the digest takes it: every match's headers, and the newest few texts per sender. */
+/** Which messages to read in full: the newest few per sender, up to MAX_FULL. `heads` is newest first. */
+export function pickFull(heads) {
+  const perSender = new Map();
+  const pick = [];
+  for (const h of heads) {
+    const s = senderOf(h.from);
+    const n = perSender.get(s) || 0;
+    if (n < PER_SENDER && pick.length < MAX_FULL) { pick.push(h); perSender.set(s, n + 1); }
+  }
+  return pick;
+}
+
+/** Readable text of a parsed (mailparser) message, trimmed like Gmail's. */
+export function parsedText(parsed) {
+  const t = String(parsed?.text || '').trim() || htmlText(parsed?.html || '');
+  return t.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, TEXT_CHARS);
+}
+
+/** One iCloud account's mail, in the Gmail reader's shape. */
+export async function readIcloudAccount(email, password, { Client, now } = {}) {
+  try {
+    return await readIcloud({ email, password }, { pick: pickFull, textOf: parsedText, Client, now, maxList: MAX_LIST });
+  } catch (e) {
+    if (e instanceof ImapAuthError) {
+      throw Object.assign(new FinanceError(409, 'Apple stopped accepting the app-specific password. Make a new one and connect iCloud again.'), { reconnect: true });
+    }
+    throw new FinanceError(502, e?.message && !/pass/i.test(e.message) ? e.message.slice(0, 200) : 'iCloud Mail couldn’t be read just now.');
+  }
+}
+
 export async function readAccount(token, email, { f = fetch } = {}) {
   const ids = await listIds(token, { f });
   const heads = (await pool(ids, 8, (id) => gmailGet(f, token, `/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`)))
     .filter(Boolean)
     .map((m) => ({ id: m.id, account: email, from: header(m, 'from'), subject: header(m, 'subject'), date: new Date(Number(m.internalDate) || Date.parse(header(m, 'date')) || 0).toISOString().slice(0, 10), snippet: String(m.snippet || '') }));
-  const perSender = new Map();
-  const pick = [];
-  for (const h of heads) { // newest first
-    const s = senderOf(h.from);
-    const n = perSender.get(s) || 0;
-    if (n < PER_SENDER && pick.length < MAX_FULL) { pick.push(h); perSender.set(s, n + 1); }
-  }
-  const full = await pool(pick, 6, async (h) => {
+  const full = await pool(pickFull(heads), 6, async (h) => {
     const m = await gmailGet(f, token, `/messages/${h.id}?format=full`);
     return { ...h, text: messageText(m.payload).slice(0, TEXT_CHARS) };
   });
@@ -514,10 +540,11 @@ export async function myAccounts(ctx) {
 }
 
 /** Keep a newly connected account (or a reconnected one). */
-export async function saveAccount(ctx, email, refreshToken) {
+export async function saveAccount(ctx, email, refreshToken, provider = 'gmail') {
+  if (!PROVIDERS.has(provider)) throw new FinanceError(400, 'Unknown kind of account.');
   const cipher = seal(refreshToken);
   const [row] = await ctx.as((tx) => tx`insert into money.accounts (provider, email, token_cipher)
-    values ('gmail', ${email}, ${cipher})
+    values (${provider}, ${email}, ${cipher})
     on conflict (user_id, provider, email) do update set token_cipher = excluded.token_cipher, status = 'ok', last_error = null
     returning id, email`);
   return row;
@@ -525,8 +552,9 @@ export async function saveAccount(ctx, email, refreshToken) {
 
 /** Forget an account, and tell Google to drop the token. True when it was there. */
 export async function removeAccount(ctx, id, { f = fetch } = {}) {
-  const [row] = await ctx.as((tx) => tx`delete from money.accounts where id = ${id} returning token_cipher`);
+  const [row] = await ctx.as((tx) => tx`delete from money.accounts where id = ${id} returning provider, token_cipher`);
   if (!row) return false;
+  if (row.provider !== 'gmail') return true; // Apple has no revoke call; the person deletes the app password at account.apple.com
   try { await revoke(unseal(row.token_cipher), { f }); } catch { /* already unreadable: nothing to revoke */ }
   return true;
 }
@@ -564,20 +592,24 @@ export async function setMark(ctx, key, mark) {
  * Claude, the result saved on `scanId`. Never throws; a failure is saved on
  * the scan. Returns { ok, found?, error? }.
  */
-export async function runScan(ctx, scanId, { claude, f = fetch, now = new Date(), send } = {}) {
+export async function runScan(ctx, scanId, { claude, f = fetch, now = new Date(), send, imapClient } = {}) {
   const fail = async (error) => {
     await ctx.as((tx) => tx`update money.scans set status = 'failed', finished_at = now(), error = ${String(error).slice(0, 500)} where id = ${scanId}`).catch(() => {});
     return { ok: false, error };
   };
   try {
-    const accounts = await ctx.as((tx) => tx`select id, email, token_cipher from money.accounts where status = 'ok' order by created_at`);
+    const accounts = await ctx.as((tx) => tx`select id, provider, email, token_cipher from money.accounts where status = 'ok' order by created_at`);
     if (!accounts.length) return fail('Connect an email account first.');
     const read = [];
     const problems = [];
     for (const a of accounts) {
       try {
-        const token = await accessToken(unseal(a.token_cipher), { f, den: ctx.fetchApp ? denFor(ctx) : undefined });
-        read.push({ email: a.email, ...(await readAccount(token, a.email, { f })) });
+        if (a.provider === 'icloud') {
+          read.push({ email: a.email, ...(await readIcloudAccount(a.email, unseal(a.token_cipher), { Client: imapClient, now })) });
+        } else {
+          const token = await accessToken(unseal(a.token_cipher), { f, den: ctx.fetchApp ? denFor(ctx) : undefined });
+          read.push({ email: a.email, ...(await readAccount(token, a.email, { f })) });
+        }
         await ctx.as((tx) => tx`update money.accounts set last_error = null where id = ${a.id}`);
       } catch (e) {
         const revoked = e.revoked || e.message === 'reconnect';

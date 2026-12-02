@@ -20,6 +20,8 @@
     "@supabase/supabase-js": "^2.119.2",
     "@vladmandic/face-api": "1.7.15",
     "firebase": "^11.10.0",
+    "imapflow": "2.12.1",
+    "mailparser": "3.14.5",
     "postgres": "^3.4.5",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"

@@ -17,10 +17,11 @@ import { contextFor } from '../lib/actions/index.mjs';
 import {
   FinanceError, KEY_RE, authUrl, denFor, exchangeCode, hiveUrl, kickScan, latest, myAccounts, readState, removeAccount, saveAccount, setMark, startScan,
 } from '../lib/finances.mjs';
+import { ImapAuthError, appPassword, icloudEmail, verifyIcloud } from '../lib/financesImap.mjs';
 import { json } from '../lib/shared.mjs';
 import { verifySupabaseToken } from '../lib/supabaseToken.mjs';
 
-export const config = { path: ['/api/finances', '/api/finances/connect', '/api/finances/finish', '/api/finances/google/callback', '/api/finances/accounts/:id', '/api/finances/scan', '/api/finances/marks'] };
+export const config = { path: ['/api/finances', '/api/finances/connect', '/api/finances/finish', '/api/finances/icloud', '/api/finances/google/callback', '/api/finances/accounts/:id', '/api/finances/scan', '/api/finances/marks'] };
 
 const ID = /^[0-9a-f-]{36}$/i;
 const MARKS = new Set(['canceled', 'not_recurring', 'hidden', 'keep']);
@@ -60,6 +61,27 @@ export async function finish(person, body, { ctx, exchange = exchangeCode, save 
   return { ok: true, email };
 }
 
+/**
+ * Connect iCloud Mail with an Apple app-specific password: checked against
+ * Apple first, then kept sealed. The password is never echoed or logged.
+ */
+export async function connectIcloud(person, body, { ctx, verifyMail = verifyIcloud, save = saveAccount, kick = kickScan, start = startScan } = {}) {
+  const email = icloudEmail(body?.email);
+  if (!email) throw new FinanceError(400, 'Type the iCloud email address.');
+  const password = appPassword(body?.password);
+  if (!password) throw new FinanceError(400, 'That doesn’t look like an app-specific password. Apple shows it as four groups of four letters.');
+  try {
+    await verifyMail({ email, password });
+  } catch (e) {
+    if (e instanceof ImapAuthError) throw new FinanceError(400, 'Apple didn’t accept that email and app-specific password. Check both, or make a new password.');
+    throw new FinanceError(502, 'iCloud Mail couldn’t be reached just now. Try again in a minute.');
+  }
+  await save(ctx, email, password, 'icloud');
+  const scan = await start(ctx).catch(() => null);
+  if (scan) await kick(person.uid, scan);
+  return { ok: true, email };
+}
+
 export async function handle(req, params = {}, { verify = verifySupabaseToken, context = contextFor, kick = kickScan, ...deps } = {}) {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/$/, '');
@@ -75,6 +97,10 @@ export async function handle(req, params = {}, { verify = verifySupabaseToken, c
       if (req.method !== 'POST') return json(405, { error: 'Not allowed' });
       const body = await req.json().catch(() => ({}));
       return json(200, { url: authUrl(person.uid, { hint: typeof body.hint === 'string' ? body.hint : undefined }) });
+    }
+    if (path.endsWith('/icloud')) {
+      if (req.method !== 'POST') return json(405, { error: 'Not allowed' });
+      return json(200, await connectIcloud(person, await req.json().catch(() => ({})), { ctx, kick, ...deps }));
     }
     if (path.endsWith('/finish')) {
       if (req.method !== 'POST') return json(405, { error: 'Not allowed' });

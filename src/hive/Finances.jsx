@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowClockwise, ArrowsClockwise, CaretDown, CaretLeft, Check, EnvelopeSimple, Hourglass, PiggyBank, Plus, ShieldCheck,
+  AppleLogo, ArrowClockwise, ArrowsClockwise, CaretDown, CaretLeft, Check, EnvelopeSimple, Hourglass, PiggyBank, Plus, ShieldCheck,
   Trash, TrendUp, Warning, Wallet, X,
 } from '@phosphor-icons/react';
 import '@/styles/finances.css';
@@ -111,6 +111,14 @@ export function Finances({ onHome, signedIn }) {
     setBusy(null);
     setNote({ ok: false, text: r.data?.error || 'Couldn’t open Google. Try again.' });
   };
+  const connectIcloud = async (email, password) => {
+    setBusy('icloud');
+    const r = await api('/icloud', { method: 'POST', body: { email, password } });
+    setBusy(null);
+    if (r.ok) setNote({ ok: true, text: `${r.data.email} is connected. Finances is reading it now.` });
+    load();
+    return r.ok ? null : (r.data?.error || 'Couldn’t connect iCloud Mail. Try again.');
+  };
   const scan = async () => {
     setBusy('scan');
     const r = await api('/scan', { method: 'POST' });
@@ -122,7 +130,7 @@ export function Finances({ onHome, signedIn }) {
     setBusy(`rm:${a.id}`);
     const r = await api(`/accounts/${a.id}`, { method: 'DELETE' });
     setBusy(null);
-    setNote(r.ok ? { ok: true, text: `${a.email} is disconnected, and Google has been told to forget Hive’s access.` } : { ok: false, text: r.data?.error || 'Couldn’t remove it.' });
+    setNote(r.ok ? { ok: true, text: a.provider === 'icloud' ? `${a.email} is disconnected. You can also delete Hive’s app-specific password at account.apple.com.` : `${a.email} is disconnected, and Google has been told to forget Hive’s access.` } : { ok: false, text: r.data?.error || 'Couldn’t remove it.' });
     load();
   };
   const mark = async (key, m) => {
@@ -177,7 +185,7 @@ export function Finances({ onHome, signedIn }) {
           )}
           {signedIn && !state.loading && !state.error && tab === 'accounts' && (
             <Accounts accounts={accounts} last={state.last} scan={state.scan} busy={busy} scanning={scanning}
-              onConnect={connect} onScan={scan} onRemove={remove} />
+              onConnect={connect} onConnectIcloud={connectIcloud} onScan={scan} onRemove={remove} />
           )}
         </div>
       </main>
@@ -360,13 +368,51 @@ function Savings({ found, scan, scanning, onMark, onAccounts }) {
 
 /* ----------------------------------------------------- Email accounts -- */
 
-function Accounts({ accounts, last, scan, busy, scanning, onConnect, onScan, onRemove }) {
+/** iCloud Mail: email plus an Apple app-specific password, checked with Apple before it is kept. */
+function IcloudForm({ email: startEmail = '', busy, onSubmit, onClose }) {
+  const [email, setEmail] = useState(startEmail);
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const submit = async (e) => {
+    e.preventDefault();
+    setError('');
+    const err = await onSubmit(email.trim(), password);
+    if (err) setError(err); else { setPassword(''); onClose(); }
+  };
+  return (
+    <form className="fin-icloud" onSubmit={submit} data-private>
+      <h3><AppleLogo weight="fill" aria-hidden="true" />Connect iCloud Mail</h3>
+      <ol>
+        <li>Go to <a href="https://account.apple.com" target="_blank" rel="noopener noreferrer">account.apple.com</a> and sign in.</li>
+        <li>Open <b>Sign-In and Security</b>, then <b>App-Specific Passwords</b>.</li>
+        <li>Make one called “Hive Finances” and paste it below.</li>
+      </ol>
+      <label>
+        <span>iCloud email</span>
+        <input type="email" inputMode="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@icloud.com" />
+      </label>
+      <label>
+        <span>App-specific password</span>
+        <input type="password" autoComplete="off" spellCheck={false} autoCapitalize="none" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="xxxx-xxxx-xxxx-xxxx" />
+      </label>
+      {error && <p className="fin-icloud-err" role="alert">{error}</p>}
+      <p className="fin-icloud-note">It only lets Finances read mail. Your Apple ID password stays with Apple.</p>
+      <div className="fin-acc-actions">
+        <button type="submit" className="fin-btn is-primary" disabled={!!busy || !email || !password}>{busy === 'icloud' ? 'Checking with Apple…' : 'Connect'}</button>
+        <button type="button" className="fin-btn is-quiet" onClick={onClose}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function Accounts({ accounts, last, scan, busy, scanning, onConnect, onConnectIcloud, onScan, onRemove }) {
   const [confirm, setConfirm] = useState(null);
+  const [icloud, setIcloud] = useState(null); // null, or the email to start the form with
   return (
     <>
       <section className="fin-acc-head">
         <h2>Email accounts</h2>
-        <p>Connect each Gmail account where receipts and bills arrive. Finances reads them, never changes or sends anything.</p>
+        <p>Connect each Gmail or iCloud Mail account where receipts and bills arrive. Finances reads them, never changes or sends anything.</p>
       </section>
       {accounts.length > 0 && (
         <ul className="fin-accounts">
@@ -375,9 +421,9 @@ function Accounts({ accounts, last, scan, busy, scanning, onConnect, onScan, onR
               <EnvelopeSimple weight="bold" aria-hidden="true" />
               <div>
                 <b>{a.email}</b>
-                <small className={a.status === 'reconnect' || a.last_error ? 'is-bad' : ''}>{a.last_error || (a.status === 'reconnect' ? 'Google stopped accepting it. Connect it again.' : '') || `Connected ${when(a.created_at)}`}</small>
+                <small className={a.status === 'reconnect' || a.last_error ? 'is-bad' : ''}>{a.last_error || (a.status === 'reconnect' ? 'It stopped working. Connect it again.' : '') || `${a.provider === 'icloud' ? 'iCloud Mail' : 'Gmail'}, connected ${when(a.created_at)}`}</small>
               </div>
-              {a.status === 'reconnect' && <button type="button" className="fin-btn" disabled={!!busy} onClick={() => onConnect(a.email)}>Reconnect</button>}
+              {a.status === 'reconnect' && <button type="button" className="fin-btn" disabled={!!busy} onClick={() => (a.provider === 'icloud' ? setIcloud(a.email) : onConnect(a.email))}>Reconnect</button>}
               {confirm === a.id
                 ? <span className="fin-confirm">
                     <button type="button" className="fin-btn is-danger" disabled={!!busy} onClick={() => { setConfirm(null); onRemove(a); }}>Remove</button>
@@ -388,10 +434,16 @@ function Accounts({ accounts, last, scan, busy, scanning, onConnect, onScan, onR
           ))}
         </ul>
       )}
+      {icloud !== null && <IcloudForm key={icloud} email={icloud} busy={busy} onSubmit={onConnectIcloud} onClose={() => setIcloud(null)} />}
       <div className="fin-acc-actions">
         <button type="button" className="fin-btn is-primary" disabled={!!busy} onClick={() => onConnect()}>
-          <Plus weight="bold" aria-hidden="true" />{busy === 'connect' ? 'Opening Google…' : accounts.length ? 'Add another Gmail account' : 'Connect a Gmail account'}
+          <Plus weight="bold" aria-hidden="true" />{busy === 'connect' ? 'Opening Google…' : accounts.length ? 'Add a Gmail account' : 'Connect Gmail'}
         </button>
+        {icloud === null && (
+          <button type="button" className="fin-btn" disabled={!!busy} onClick={() => setIcloud('')}>
+            <AppleLogo weight="fill" aria-hidden="true" />Add iCloud Mail
+          </button>
+        )}
         {accounts.length > 0 && (
           <button type="button" className="fin-btn" disabled={!!busy || scanning} onClick={onScan}>
             <ArrowsClockwise weight="bold" aria-hidden="true" />{scanning ? 'Scanning…' : busy === 'scan' ? 'Starting…' : 'Scan now'}
@@ -406,7 +458,7 @@ function Accounts({ accounts, last, scan, busy, scanning, onConnect, onScan, onR
       )}
       <aside className="fin-privacy">
         <ShieldCheck weight="bold" aria-hidden="true" />
-        <p>Only you see Finances. It looks at receipts, renewals and bills from the last 13 months, and keeps what it found (names, amounts, dates), never the emails themselves. Removing an account tells Google to cancel Hive’s access to it.</p>
+        <p>Only you see Finances. It looks at receipts, renewals and bills from the last 13 months, and keeps what it found (names, amounts, dates), never the emails themselves. Removing a Gmail account tells Google to cancel Hive’s access; for iCloud, also delete the app-specific password at account.apple.com.</p>
       </aside>
     </>
   );
