@@ -6,7 +6,9 @@
  *
  * and a slot at the left of the app's own header, where the Hive button goes:
  *
- *   <span data-hive-slot></span>
+ *   <span data-hive-slot hidden></span>
+ *
+ * (`hidden`, so it takes no room until the button is in it: this removes it.)
  *
  * Opened on its own, nothing happens and the slot stays empty. Inside Hive,
  * once a slot is on the page, it asks Hive whether to take over; Hive says
@@ -85,7 +87,7 @@
       if (had && !document.querySelector('[data-hive-slot]')) { had = false; send({ type: 'hive:chrome?', has: false }); }
     }, 600);
     if (!on) return;
-    for (var i = 0; i < slots.length; i++) if (!slots[i].querySelector('.hive-btn')) slots[i].appendChild(button());
+    for (var i = 0; i < slots.length; i++) if (!slots[i].querySelector('.hive-btn')) { slots[i].appendChild(button()); slots[i].removeAttribute('hidden'); }
   }
 
   window.addEventListener('message', function (e) {
