@@ -260,8 +260,13 @@ Everything runs as the person (`hive_actor` with their claims), so row security
 decides. Migration: `supabase/migrations/20261202040000_finances.sql` (schema
 `money`, not exposed to the Data API).
 
-**Setup:** `GOOGLE_CLIENT_SECRET` on Hive's Netlify site (the same Google OAuth
-client as Our Den's), and `https://hive.flyingdoublemranch.com/api/finances/google/callback`
+**Google's secret stays in Our Den.** The OAuth client (the same one as Our
+Den's Google link) has its secret only on Our Den's site, so trading Google's
+code and refreshing tokens go through Our Den (`/api/board/google/finances`,
+with a Hive pass for the person; it stores nothing). Setting
+`GOOGLE_CLIENT_SECRET` on Hive would make Hive do those itself.
+
+**Setup:** `https://hive.flyingdoublemranch.com/api/finances/google/callback`
 as an authorized redirect URI on that client in Google Cloud. While the OAuth
 consent screen is in Testing, each Gmail account has to be listed as a test
 user. `ANTHROPIC_API_KEY` and `HIVE_ACTOR_DATABASE_URL` are already set.
