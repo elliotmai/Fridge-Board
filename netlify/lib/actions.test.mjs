@@ -333,3 +333,62 @@ test('heats are logged at the farm time given, and nothing-to-do is said plainly
   const none = farmCtx(() => ({ status: 200, body: { ok: true, saved: false, group: 'December Group', logged: [], skipped: ['Y12 (already bred or carrying)'], unknown: [] } }));
   assert.match((await action.prepare(none.ctx, { kind: 'bred', tags: ['Y12'] })).error, /Nothing to log\. Skipped: Y12/);
 });
+
+test('farm_sires lists the bulls for a cow, blocked ones with why, and asks when a name is ambiguous', async () => {
+  const action = farmActions.find((a) => a.name === 'farm_sires');
+  const calls = [];
+  const answer = { status: 200, body: {
+    ok: true,
+    cow: { id: 'A1', name: 'Waller 52', owner: 'Edwin Waller' },
+    breed: 'Maine-Anjou',
+    pedigreeGaps: ['No sire or dam on file for Waller 52, so kinship can\'t be checked for her.'],
+    sires: [
+      { name: 'Waller Clean Up', standing: 'unproven', breeds: ['Maine-Anjou'], straws: 4, where: ['Gold tank, canister 6'], theirOwnSemen: true, problems: [], cautions: ['No defect results on file'] },
+      { name: 'ZNT Montego Bay', standing: 'pick', breeds: ['Maine-Anjou'], straws: 102, where: ['Willis tank, canister 1'], theirOwnSemen: false, problems: [], cautions: [] },
+    ],
+    blocked: [{ name: 'Black Hawk 112P', standing: 'blocked', breeds: ['Chianina'], straws: 3, where: [], theirOwnSemen: false, problems: ['Carries PHA'], cautions: [] }],
+    moreOnFile: 2,
+  } };
+  const ctx = { async fetchApp(app, path) { calls.push({ app, path }); return answer; } };
+  const out = await action.run(ctx, { cow: 'Waller 52', breed: 'Maine-Anjou' });
+  assert.equal(calls[0].path, '/api/board/v1/sires?cow=Waller+52&breed=Maine-Anjou');
+  assert.match(out, /Bulls for Waller 52 \(Edwin Waller's\), Maine-Anjou only:/);
+  assert.match(out, /- Waller Clean Up: not proven .*their own semen, Maine-Anjou, 4 straws in Gold tank, canister 6\. No defect results on file/);
+  assert.match(out, /- ZNT Montego Bay: tested clean, Maine-Anjou, 102 straws/);
+  assert.match(out, /Blocked, never to be used for her:\n- Black Hawk 112P: blocked.*Carries PHA/);
+  assert.match(out, /2 more bulls on file/);
+
+  answer.status = 409;
+  answer.body = { ok: false, error: 'ambiguous', detail: 'More than one cow matches "waller". Name one.', matches: [{ id: 'A1', name: 'Waller 52' }, { id: 'A2', name: 'Waller 61' }] };
+  assert.match(await action.run(ctx, { cow: 'waller' }), /Name one\.\n- Waller 52 · id A1\n- Waller 61 · id A2/);
+  assert.equal(await action.run(ctx, {}), 'Name the cow.');
+});
+
+test('farm_tank, farm_tank_matches and farm_tank_link: the tank, who a bull could be, and a drafted link', async () => {
+  const find = (name) => farmActions.find((a) => a.name === name);
+  const calls = [];
+  const answers = {
+    '/api/board/v1/tank?unlinked=1': { bulls: [{ sire: 'Montego Bay', breeds: ['Maine-Anjou'], straws: 29, lines: [{ id: 'S1', straws: 20, where: 'Gold tank, canister 1' }, { id: 'S2', straws: 9 }], partlyLinked: false }], lines: 2, linked: 0, unlinked: 1, breeds: ['Maine-Anjou'] },
+    '/api/board/v1/tank/matches?sire=Montego': { catalog: 'searched', notLookedUp: [], bulls: [{ sire: 'Montego Bay', breeds: ['Maine-Anjou'], straws: 29, otherBreeds: ['Montego Bay (Angus)'], matches: [{ source: 'catalog', association: 'Maine-Anjou', regNumber: 'MA400001', name: 'ZNT Montego Bay', breeds: ['Maine-Anjou'], confidence: 'likely', reason: 'Same name apart from a herd prefix.', tests: ['TH free'] }] }] },
+    '/api/board/v1/tank/link': { ok: true, saved: false, sire: 'Montego Bay', bull: { id: 'E1', name: 'ZNT Montego Bay', regNumber: 'MA400001' }, lines: [{ id: 'S1', straws: 20 }, { id: 'S2', straws: 9 }], linkedElsewhere: [], created: ['Old Sire (sire)', 'ZNT Montego Bay'], reused: [], suggested: [] },
+  };
+  const ctx = { now: () => 1000, async fetchApp(app, path, opts) { calls.push({ path, opts }); return { status: 200, body: answers[path] }; } };
+
+  const tank = await find('farm_tank').run(ctx, { unlinked_only: true });
+  assert.match(tank, /- Montego Bay: 29 straws \(20 in Gold tank, canister 1; 9\), Maine-Anjou; not linked/);
+
+  const matches = await find('farm_tank_matches').run(ctx, { sire: 'Montego' });
+  assert.match(matches, /- likely: ZNT Montego Bay \[catalog, Maine-Anjou MA400001\], Maine-Anjou\. Same name apart from a herd prefix\. Tests: TH free\./);
+  assert.match(matches, /Left out, other breeds: Montego Bay \(Angus\)/);
+
+  const link = find('farm_tank_link');
+  assert.match((await link.prepare(ctx, { sire: 'Montego Bay' })).error, /either id/);
+  const draft = await link.prepare(ctx, { sire: 'Montego Bay', association: 'Maine-Anjou', reg_number: 'MA400001' });
+  assert.deepEqual(calls.at(-1).opts.body, { sire: 'Montego Bay', association: 'Maine-Anjou', regNumber: 'MA400001', dryRun: true });
+  assert.match(draft.summary, /Link 2 straw lines of Montego Bay \(29 straws\) to ZNT Montego Bay \(MA400001\)\.\nBring across from the catalog: Old Sire \(sire\), ZNT Montego Bay\./);
+
+  answers['/api/board/v1/tank/link'] = { ...answers['/api/board/v1/tank/link'], saved: true };
+  const done = await commitFarmWrite(ctx, draft.plan, 'draft-key-1');
+  assert.deepEqual(calls.at(-1).opts.body, { sire: 'Montego Bay', association: 'Maine-Anjou', regNumber: 'MA400001', key: 'draft-key-1', at: 1000 });
+  assert.equal(done, 'Linked 2 straw lines of Montego Bay to ZNT Montego Bay, and brought 2 records across from the catalog.');
+});
