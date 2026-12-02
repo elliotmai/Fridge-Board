@@ -7,6 +7,9 @@ import { appFor, handle, target } from '../functions/notify.mjs';
 const U1 = '11111111-1111-4111-8111-111111111111';
 const U2 = '22222222-2222-4222-8222-222222222222';
 const U3 = '33333333-3333-4333-8333-333333333333';
+// Noon in Texas: outside everyone's default quiet hours.
+const NOON = new Date('2026-12-02T18:00:00Z');
+const noPrefs = async (ids) => Object.fromEntries(ids.map((id) => [id, undefined]));
 
 /** A fake ntfy: records what it was sent. */
 function ntfy(ok = true) {
@@ -38,8 +41,8 @@ test('a notification needs a message; links must be https; tags and priority are
 test('a household notification reaches every person but the one who did it', async () => {
   const { f, sent } = ntfy();
   const members = async (hid) => (hid === 'h1' ? [{ id: U1 }, { id: U2 }, { id: U3 }] : []);
-  const out = await notify({ household: 'h1', except: U1 }, { message: 'Bins go out tonight' }, { members, f, secret: 's' });
-  assert.deepEqual(out, { sent: 2, failed: 0 });
+  const out = await notify({ household: 'h1', except: U1 }, { message: 'Bins go out tonight' }, { members, f, secret: 's', prefs: noPrefs, now: NOON });
+  assert.deepEqual(out, { sent: 2, failed: 0, queued: 0, skipped: 0 });
   assert.deepEqual(sent.map((s) => s.body.topic).sort(), [topicFor(U2, 's'), topicFor(U3, 's')].sort());
   assert.equal(sent[0].url, 'https://ntfy.sh/');
   assert.equal(sent[0].body.message, 'Bins go out tonight');
@@ -47,8 +50,8 @@ test('a household notification reaches every person but the one who did it', asy
 
 test('a personal notification reaches only that person; ntfy refusing is counted, not thrown', async () => {
   const { f, sent } = ntfy(false);
-  const out = await notify({ user: U2 }, { message: 'Your trip starts tomorrow' }, { f, secret: 's', members: async () => { throw new Error('not asked'); } });
-  assert.deepEqual(out, { sent: 0, failed: 1 });
+  const out = await notify({ user: U2 }, { message: 'Your trip starts tomorrow' }, { f, secret: 's', prefs: noPrefs, now: NOON, members: async () => { throw new Error('not asked'); } });
+  assert.deepEqual(out, { sent: 0, failed: 1, queued: 0, skipped: 0 });
   assert.equal(sent[0].body.topic, topicFor(U2, 's'));
   await assert.rejects(() => notify({}, { message: 'x' }, { f, secret: 's' }), /who it is for/);
   await assert.rejects(() => notify({ user: U1 }, { message: 'x' }, { f, secret: null }), /not set up/);
@@ -107,6 +110,25 @@ test('the endpoint: signed out is refused, screens are refused, a person gets th
   assert.deepEqual(asked.to, { user: U1 });
   const bad = await handle(r('/api/notify', { method: 'POST', body: JSON.stringify({ to: 'household', message: 'x' }) }), { session: me, send, household: async () => null });
   assert.equal(bad.status, 403);
+  delete process.env.NTFY_TOPIC_SECRET;
+});
+
+test('a person reads and saves their own notification settings, checked first', async () => {
+  process.env.NTFY_TOPIC_SECRET = 'test-secret';
+  const r = (path, init) => new Request(`http://x${path}`, init);
+  const me = async () => ({ user: { uid: U1 } });
+  let saved;
+  const deps = { session: me, readPrefs: async (ids) => ({ [ids[0]]: { apps_off: [], quiet_start: 22, quiet_end: 7, time_zone: 'America/Chicago' } }),
+    writePrefs: async (uid, p) => { saved = { uid, p }; return p; } };
+  const got = await (await handle(r('/api/notify/prefs'), deps)).json();
+  assert.equal(got.prefs.quiet_start, 22);
+  assert.ok(got.apps.some((a) => a.id === 'wander'));
+  const body = JSON.stringify({ apps_off: ['sidequest'], quiet_start: null, quiet_end: null, time_zone: 'America/Chicago' });
+  const ok = await handle(r('/api/notify/prefs', { method: 'POST', body }), deps);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(saved, { uid: U1, p: { apps_off: ['sidequest'], quiet_start: null, quiet_end: null, time_zone: 'America/Chicago' } });
+  const bad = await handle(r('/api/notify/prefs', { method: 'POST', body: JSON.stringify({ apps_off: ['x'] }) }), deps);
+  assert.equal(bad.status, 400);
   delete process.env.NTFY_TOPIC_SECRET;
 });
 

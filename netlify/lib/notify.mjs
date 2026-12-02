@@ -23,6 +23,7 @@
 import { createHmac } from 'node:crypto';
 import { env } from './shared.mjs';
 import { householdMembers } from './household.mjs';
+import { DEFAULT_PREFS, decide, holdNotes, isApp, prefsFor, withDefaults } from './notifyCenter.mjs';
 
 export const server = () => env('NTFY_SERVER', 'https://ntfy.sh').replace(/\/$/, '');
 
@@ -102,22 +103,49 @@ export async function publish(topic, note, { f = fetch } = {}) {
  *   { household: <household id> }  every person in it (never its screens)
  * and optionally `except: <uid>` to leave one person out (who did the thing).
  *
- *   await notify({ household: hid, except: me }, { title: 'Shopping', message: 'Eli added milk' });
+ *   await notify({ household: hid, except: me }, { title: 'Shopping', message: 'Eli added milk', app: 'kitchenhub' });
  *
- * Resolves { sent, failed }: how many people's phones ntfy took it for, and
- * how many it didn't. Throws NotifyError for a bad notification or target.
+ * Each person's own settings decide what happens (netlify/lib/notifyCenter.mjs):
+ * `app` names the app it's from, so a person who switched that app off gets
+ * nothing; `digest: true` holds it for their 9 AM batch; and anything that
+ * arrives in their quiet hours waits until those end.
+ *
+ * Resolves { sent, failed, queued, skipped }: how many people's phones ntfy
+ * took it for, how many it didn't, how many it's held for, and how many have
+ * that app switched off. Throws NotifyError for a bad notification or target.
  */
-export async function notify(to, note, { members = householdMembers, f = fetch, secret = topicSecret() } = {}) {
+export async function notify(to, note, {
+  members = householdMembers, f = fetch, secret = topicSecret(), prefs = prefsFor, hold = holdNotes, now = new Date(),
+} = {}) {
   const body = shape(note);
   if (!secret) throw new NotifyError('Notifications are not set up on Hive', 503);
+  const app = note.app === undefined ? null : note.app;
+  if (app !== null && !isApp(app)) throw new NotifyError('app must be one Hive knows');
   let ids;
   if (to?.user && !to.household) ids = [to.user];
   else if (to?.household && !to.user) ids = (await members(to.household)).map((m) => m.id);
   else throw new NotifyError('Say who it is for: one person, or a household');
   ids = [...new Set(ids)].filter((id) => id && id !== to.except);
-  const results = await Promise.all(ids.map((id) => publish(topicFor(id, secret), body, { f })));
+  const settings = ids.length ? await prefs(ids) : {};
+  const now_ = [], held = [];
+  let skipped = 0;
+  for (const id of ids) {
+    const d = decide(withDefaults(settings[id] ?? DEFAULT_PREFS), { app, digest: note.digest === true }, now);
+    if (d.skip) skipped += 1;
+    else if (d.hold) held.push({ user_id: id, app, reason: d.hold, note: body, due_at: d.due.toISOString() });
+    else now_.push(id);
+  }
+  let queued = 0;
+  if (held.length) {
+    try { await hold(held); queued = held.length; } catch (e) {
+      // Holding failed: better on time than never.
+      console.warn('[notify] could not hold, sending now:', e.message);
+      now_.push(...held.map((h) => h.user_id));
+    }
+  }
+  const results = await Promise.all(now_.map((id) => publish(topicFor(id, secret), body, { f })));
   const sent = results.filter(Boolean).length;
-  return { sent, failed: results.length - sent };
+  return { sent, failed: results.length - sent, queued, skipped };
 }
 
 /**

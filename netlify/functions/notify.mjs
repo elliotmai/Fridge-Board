@@ -7,6 +7,13 @@
  *   POST /api/notify/test  → { sent, failed }             a test to your own phone
  *   POST /api/notify/message { id } → { sent }            tell the person a Hive Brain
  *        message you just sent them is waiting (Brain's page calls this after sending)
+ *   GET  /api/notify/prefs  → { prefs, apps }              your own settings
+ *   POST /api/notify/prefs  { apps_off, quiet_start, quiet_end, time_zone } → { prefs }
+ *
+ * A notification may also say `app` (one of APPS in netlify/lib/notifyCenter.mjs),
+ * so people who switched that app off don't get it, and `digest: true` to hold
+ * it for their 9 AM batch. Either way quiet hours hold it until they end.
+ * The answer then also says how many were `queued` (held) and `skipped`.
  *
  * Who may send, and to whom:
  *   - An app's server, with its key in `x-hive-notify-key` (HIVE_NOTIFY_KEYS).
@@ -26,13 +33,14 @@
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { NotifyError, notify, subscription, topicSecret } from '../lib/notify.mjs';
+import { APPS, cleanPrefs, prefsFor, savePrefs } from '../lib/notifyCenter.mjs';
 import { admin, adminRead, householdMembers, householdOf } from '../lib/household.mjs';
 import { brainCaller, notifyMessage } from '../lib/brain.mjs';
 import { hiveSession } from '../lib/hiveUser.mjs';
 import { isScreen } from '../lib/screens.mjs';
 import { env, json } from '../lib/shared.mjs';
 
-export const config = { path: ['/api/notify', '/api/notify/me', '/api/notify/test', '/api/notify/message'] };
+export const config = { path: ['/api/notify', '/api/notify/me', '/api/notify/test', '/api/notify/message', '/api/notify/prefs'] };
 
 const digest = (s) => createHash('sha256').update(String(s)).digest();
 
@@ -86,7 +94,9 @@ export async function target(to, caller, { read = adminRead, household = househo
   throw new NotifyError("to must be 'me', 'household' or { user }");
 }
 
-export async function handle(req, { session = hiveSession, household = householdOf, send = notify, deps = {}, onMessage = sentMessage } = {}) {
+export async function handle(req, {
+  session = hiveSession, household = householdOf, send = notify, deps = {}, onMessage = sentMessage, readPrefs = prefsFor, writePrefs = savePrefs,
+} = {}) {
   const path = new URL(req.url).pathname;
   const app = path === '/api/notify' ? appFor(req) : null;
   let user = null, hid = null;
@@ -101,9 +111,19 @@ export async function handle(req, { session = hiveSession, household = household
       if (!topicSecret()) return json(503, { error: 'Notifications are not set up on Hive' });
       return json(200, subscription(user.uid));
     }
+    if (path === '/api/notify/prefs') {
+      const apps = APPS.map(([id, name]) => ({ id, name }));
+      if (req.method === 'GET') return json(200, { prefs: (await readPrefs([user.uid]))[user.uid], apps });
+      if (req.method !== 'POST') return json(405, { error: 'GET or POST this' });
+      let clean;
+      try { clean = cleanPrefs(await req.json().catch(() => null)); } catch (e) { return json(e.status || 400, { error: e.message }); }
+      return json(200, { prefs: await writePrefs(user.uid, clean), apps });
+    }
     if (req.method !== 'POST') return json(405, { error: 'POST a notification' });
     if (path === '/api/notify/test') {
-      return json(200, await send({ user: user.uid }, { title: 'Hive', message: 'Notifications from Hive will show up here.', tags: ['honeybee'] }));
+      // Straight through: a test that waited for quiet hours to end would look broken.
+      return json(200, await send({ user: user.uid }, { title: 'Hive', message: 'Notifications from Hive will show up here.', tags: ['honeybee'] },
+        { prefs: async (ids) => Object.fromEntries(ids.map((id) => [id, { apps_off: [], quiet_start: null, quiet_end: null }])) }));
     }
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object' || Array.isArray(body)) return json(400, { error: 'Body must be a JSON object' });

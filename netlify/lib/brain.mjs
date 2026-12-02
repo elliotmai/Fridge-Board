@@ -92,6 +92,7 @@ export async function notifyMessage(call, id, { send = notify, from } = {}) {
       title: `Message from ${name}`,
       message: 'There’s a new message for you in Hive Brain. Open Brain in Hive, or ask your Claude to check your inbox.',
       tags: ['speech_balloon'],
+      app: 'brain',
     });
     return true;
   } catch (e) {
