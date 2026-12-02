@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.02.2',
+    date: 'December 2026',
+    items: [
+      'Hive on a laptop: every app in a sidebar with live counts, Ctrl K (⌘ K on a Mac) to search from anywhere, and two apps side by side. Hover an app in the sidebar and choose Open beside, or Shift-click it. Press ? for every shortcut.',
+    ],
+  },
+  {
     version: '2026.12.02',
     date: 'December 2026',
     items: [

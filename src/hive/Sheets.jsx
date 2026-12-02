@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowClockwise, ArrowDown, ArrowSquareOut, ArrowUp, CaretLeft, Minus } from '@phosphor-icons/react';
+import { ArrowClockwise, ArrowDown, ArrowSquareOut, ArrowUp, CaretLeft, Minus, SquareSplitHorizontal, X } from '@phosphor-icons/react';
 import { AUDIENCE, CATALOG, appIds, appLook, appUrl } from '@/config/catalog';
 import { AppIcon } from './Home';
 import { forgetFrame, markFrameReady } from './frameReady';
@@ -257,31 +257,54 @@ export function StackSheet({ stack, layout, setLayout, onClose }) {
  * Open in its own tab. (No swipe-up home bar at the bottom: it fought the
  * device's own home gesture.)
  */
-export function AppFrame({ id, visible, onHome, path }) {
+export function AppFrame({ id, visible, onHome, path, desk, pane, custom, onPath, onBeside, onClosePane, picker }) {
   const a = CATALOG[id];
   const [nonce, setNonce] = useState(0);
   const src = appUrl(id, path?.path);
   // A fresh load (reload, or a shortcut to another page) isn't ready until it loads; an app not online yet is ready at once.
   useEffect(() => { if (a.url) forgetFrame(id); else markFrameReady(id); }, [id, nonce, path?.n, a.url]);
+  // On a laptop the sidebar is the way home, so the bar holds the app's own
+  // pages instead (its shortcuts, opened right here) and "Open beside".
+  const jumps = desk ? (a.shortcuts || []).filter((s) => s.path.startsWith('/')) : [];
   return (
     // Parked, not removed, when not showing: kept laid out and loaded (hidden
     // with visibility), so opening it again is instant and costs no layout.
-    <div className={`frame-view ${visible ? '' : 'parked'}`} data-app-view={id} aria-hidden={visible ? undefined : 'true'} inert={visible ? undefined : ''}>
+    <div className={`frame-view ${visible ? '' : 'parked'}${pane ? ` pane-${pane}` : ''}`} data-app-view={id} aria-hidden={visible ? undefined : 'true'} inert={visible ? undefined : ''}>
       <div className="frame-bar" style={{ '--c': a.color }}>
-        <button className="frame-home" onClick={onHome} aria-label="Back to the Hive home screen">
-          <CaretLeft weight="bold" aria-hidden="true" />Home
-        </button>
-        <b className="frame-title">{a.name}</b>
-        {a.url && (
-          <span className="frame-actions">
-            <button className="frame-btn" aria-label={`Reload ${a.name}`} onClick={() => setNonce((n) => n + 1)}>
-              <ArrowClockwise weight="bold" aria-hidden="true" />
-            </button>
-            <a className="frame-btn" href={src} target="_blank" rel="noopener noreferrer" aria-label={`Open ${a.name} in its own tab`}>
-              <ArrowSquareOut weight="bold" aria-hidden="true" />
-            </a>
+        {desk ? (
+          <span className="frame-who"><AppIcon id={id} custom={custom} size={26} /><b>{appLook(id, custom).name}</b></span>
+        ) : (
+          <button className="frame-home" onClick={onHome} aria-label="Back to the Hive home screen">
+            <CaretLeft weight="bold" aria-hidden="true" />Home
+          </button>
+        )}
+        {!desk && <b className="frame-title">{a.name}</b>}
+        {desk && (
+          <span className="frame-jumps">
+            {jumps.map((j) => <button key={j.path} className="frame-jump" onClick={() => onPath?.(j.path)}>{j.label}</button>)}
           </span>
         )}
+        {a.url && (
+          <span className="frame-actions">
+            {desk && onBeside && (
+              <button className="frame-btn" aria-label={`Open another app beside ${a.name}`} title={"Open beside (\\)"} aria-haspopup="menu" onClick={onBeside}>
+                <SquareSplitHorizontal weight="bold" aria-hidden="true" />
+              </button>
+            )}
+            <button className="frame-btn" aria-label={`Reload ${a.name}`} title="Reload" onClick={() => setNonce((n) => n + 1)}>
+              <ArrowClockwise weight="bold" aria-hidden="true" />
+            </button>
+            <a className="frame-btn" href={src} target="_blank" rel="noopener noreferrer" aria-label={`Open ${a.name} in its own tab`} title="Open in its own tab">
+              <ArrowSquareOut weight="bold" aria-hidden="true" />
+            </a>
+            {desk && onClosePane && (
+              <button className="frame-btn" aria-label={`Close ${a.name} on this side`} title={"Close this side (\\)"} onClick={onClosePane}>
+                <X weight="bold" aria-hidden="true" />
+              </button>
+            )}
+          </span>
+        )}
+        {picker}
       </div>
       {a.url ? (
         <iframe key={`${nonce}:${path?.n || 0}`} className="frame" src={src} title={a.name} data-app={id}

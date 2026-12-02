@@ -9,7 +9,7 @@ import { APP_KEY } from '@/config/app';
 import { CATALOG, appIds, appUrl, opensInTab } from '@/config/catalog';
 import { useTheme } from '@/context/ThemeContext';
 import { mergeTodos } from '@/lib/agenda';
-import { useIsPhone } from '@/hooks/useMedia';
+import { useIsDesk, useIsPhone } from '@/hooks/useMedia';
 import { useStored } from '@/hooks/useStored';
 import { useTick } from '@/hooks/useTick';
 import { accountsOn, USER_CHANGED, useHiveUser } from './account';
@@ -35,6 +35,8 @@ import { homeView, showView, viewIn } from './nav';
 import { TABLET_QUERY } from './device';
 import { useFaceSwitch } from './useFaceSwitch';
 import { FacePill } from '@/components/board/Faces';
+import { BesidePicker, Rail, ShortcutsSheet, SplitDivider } from './Desk';
+import { paneable, railOrder, typing } from './deskModel';
 
 const KEEP_FRAMES = 3; // recently used apps stay loaded, so switching back is instant
 const IDLE_HOME_MS = 2 * 60 * 1000;
@@ -74,6 +76,7 @@ const viewFromHash = () => viewIn(window.location, isView);
  */
 export function Hive() {
   const phone = useIsPhone();
+  const desk = useIsDesk(); // laptop or desktop: the sidebar workspace (Desk.jsx)
   const [s, setSettings] = useStored('hive.settings', firstSettings());
   const idle = idleOf(s);
   const [resting, setResting] = useState(() => s.start === 'clock' && !viewFromHash());
@@ -96,6 +99,14 @@ export function Hive() {
   viewRef.current = view;
   const [paths, setPaths] = useState({}); // app id → { path, n } for shortcuts
   const [recentApps, setRecentApps] = useStored('hive.recent', []);
+  // The laptop workspace: a second app beside the first, the divider, the sidebar's width.
+  const [deskPrefs, setDeskPrefs] = useStored('hive.desk', { slim: false, split: 0.5 });
+  const [side, setSide] = useState(null);
+  const [picker, setPicker] = useState(false);
+  const [keys, setKeys] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const slim = !!deskPrefs.slim;
+  const split = Math.min(0.75, Math.max(0.25, Number(deskPrefs.split) || 0.5));
 
   // How the home screen looks (Settings → Wallpaper & home screen).
   const [storedLook, setStoredLook] = useStored('hive.look', DEFAULT_LOOK);
@@ -105,6 +116,7 @@ export function Hive() {
   const { theme } = useTheme();
   const wall = look.wallpaper === 'photo' && photo ? { css: `center / cover no-repeat url(${photo.dataUrl})`, dark: photo.dark } : WALLPAPERS[look.wallpaper] || WALLPAPERS.honey;
   const accent = accentFor(look, photo);
+  const inTab = useCallback((id) => opensInTab(id, look), [look.inside, look.external]); // eslint-disable-line react-hooks/exhaustive-deps
   const wallDark = look.dim || (['honey', 'plain'].includes(look.wallpaper) || !WALLPAPERS[look.wallpaper] && look.wallpaper !== 'photo' ? theme === 'dark' : !!wall.dark);
 
   // One Hive sign-in, handed to apps in frames as short passes (bridge.js).
@@ -204,6 +216,12 @@ export function Hive() {
     if (view) setRecentApps((r) => [view, ...r.filter((x) => x !== view)].slice(0, 12));
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Two apps side by side only while both are framed apps, two different ones, on a wide screen.
+  useEffect(() => {
+    if (side && (!desk || !view || view === side || !paneable(view, inTab))) setSide(null);
+    if (!view || !desk) setPicker(false);
+  }, [side, view, desk, inTab]);
+
   // Leaving an app, however it happens (Home, the home bar, the back gesture,
   // Escape): it fades out over the home screen. Before paint, so the home
   // screen never flashes without it.
@@ -272,6 +290,47 @@ export function Hive() {
     return () => window.removeEventListener('keydown', esc);
   }, [view, goHome]);
 
+  /** Put `id` beside the app that's open (or just open it, if nothing open can share). */
+  const openBeside = useCallback((id) => {
+    setPicker(false);
+    const v = viewRef.current;
+    if (!v || !paneable(v, inTab) || !paneable(id, inTab) || id === v) { open(id); return; }
+    setRecent((r) => (r.includes(id) ? r : [id, ...r].slice(0, KEEP_FRAMES)));
+    setSide(id);
+  }, [inTab, open]);
+  const swapSides = useCallback(() => {
+    const v = viewRef.current;
+    if (!side || !v) return;
+    navigate(side);
+    setSide(v);
+  }, [side, navigate]);
+  const toSheet = useCallback((name) => { if (viewRef.current) leaveApp(); setFolder(null); setSheet(name); }, [leaveApp]);
+
+  // Laptop keyboard shortcuts (the list: ShortcutsSheet in Desk.jsx).
+  useEffect(() => {
+    if (!desk) return;
+    const order = railOrder(layout).numbered;
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); setFolder(null); setSheet('search'); return; }
+      if (e.defaultPrevented || typing(e) || e.metaKey || e.ctrlKey || document.querySelector('.hive-layer, .spot')) return;
+      if (e.altKey && /^Digit[1-9]$/.test(e.code)) {
+        const id = order[Number(e.code.slice(5)) - 1];
+        if (id) { e.preventDefault(); open(id); }
+        return;
+      }
+      if (e.altKey) return;
+      if (e.key === '?') { e.preventDefault(); setKeys(true); }
+      else if (e.key === '[') { e.preventDefault(); setDeskPrefs((p) => ({ ...p, slim: !p?.slim })); }
+      else if (e.key === '\\') {
+        e.preventDefault();
+        if (side) setSide(null);
+        else if (viewRef.current && paneable(viewRef.current, inTab)) setPicker(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [desk, layout, side, open, inTab, setDeskPrefs]);
+
   // Ticking off the egg round, on the board or a widget: the egg count, in a
   // popup over wherever the tick was (EggsSheet), logged straight to GalaxyFarm.
   // If GalaxyFarm can't be reached that way, the popup offers its own Egg
@@ -337,6 +396,7 @@ export function Hive() {
   const folderItem = folder && locate(layout, folder.key)?.item;
   const onBoard = view === 'board';
   const spotAction = (a) => {
+    if (viewRef.current) leaveApp();
     if (a === 'wallpaper') setSheet('look');
     else if (a === 'edit') { setSheet(null); setEditing(true); }
     else if (a === 'account') setSheet(accountsOn ? 'account' : 'settings');
@@ -344,7 +404,13 @@ export function Hive() {
   };
 
   return (
-    <div className="hive" data-icons={look.iconStyle || 'color'} data-badges={look.badgeStyle || 'count'} style={accent ? { '--accent': accent } : undefined}>
+    <div className={`hive${desk ? ' desk' : ''}${desk && slim ? ' slim' : ''}${side ? ' split' : ''}${dragging ? ' dragging' : ''}`} data-icons={look.iconStyle || 'color'} data-badges={look.badgeStyle || 'count'} style={{ ...(accent ? { '--accent': accent } : {}), '--split': split }}>
+      {desk && (
+        <Rail layout={layout} badges={badges} view={view} side={side} loaded={recent} collapsed={slim} now={now} user={user} inTab={inTab}
+          onCollapse={() => setDeskPrefs((p) => ({ ...p, slim: !p?.slim }))} onHome={goHome} onOpen={open} onBeside={openBeside}
+          onSearch={() => { setFolder(null); setSheet('search'); }} onSettings={() => toSheet('settings')}
+          onAccount={() => toSheet(accountsOn ? 'account' : 'settings')} onShortcuts={() => setKeys(true)} />
+      )}
       <FacePill faces={faces} />
       {boardOpened && (
         <div className="hive-view board-view" data-app-view="board" hidden={!onBoard}>
@@ -366,13 +432,23 @@ export function Hive() {
         </div>
       )}
 
-      {recent.filter((id) => !CATALOG[id]?.native).map((id) => <AppFrame key={id} id={id} visible={view === id} onHome={goHome} path={paths[id]} />)}
+      {[...new Set([...recent, side].filter(Boolean))].filter((id) => !CATALOG[id]?.native).map((id) => (
+        <AppFrame key={id} id={id} visible={view === id || side === id} onHome={goHome} path={paths[id]}
+          desk={desk} custom={layout.custom} pane={side ? (id === side ? 'right' : id === view ? 'left' : null) : null}
+          onPath={(p) => setPaths((x) => ({ ...x, [id]: { path: p, n: (x[id]?.n || 0) + 1 } }))}
+          onBeside={desk && id === view && !side && paneable(id, inTab) ? () => setPicker((o) => !o) : null}
+          onClosePane={side && (id === side || id === view) ? () => { if (id === side) setSide(null); else { navigate(side); setSide(null); } } : null}
+          picker={picker && id === view ? <BesidePicker current={id} custom={layout.custom} inTab={inTab} onPick={openBeside} onClose={() => setPicker(false)} /> : null} />
+      ))}
+      {side && view && (
+        <div className="split-area"><SplitDivider split={split} setSplit={(v) => setDeskPrefs((p) => ({ ...p, split: v }))} onDragging={setDragging} onSwap={swapSides} /></div>
+      )}
 
       {/* Kept laid out behind an open app (hidden, not removed), so it's ready the moment the app fades out. */}
       <div className={`hive-view home-view ${view ? 'behind' : ''}`} aria-hidden={view ? 'true' : undefined} inert={view ? '' : undefined} style={{ '--wall': wall.css }}>
         <div className={`wallpaper ${look.dim ? 'dim' : ''}`} aria-hidden="true" />
         <WidgetActions.Provider value={act}>
-        <Home layout={layout} setLayout={setLayout} data={data} now={now} greet={faces.person} sig={sig} look={look} badges={badges} dark={wallDark}
+        <Home layout={layout} setLayout={setLayout} data={data} now={now} greet={faces.person} sig={sig} look={desk ? { ...look, dock: false } : look} badges={badges} dark={wallDark}
           onEditStack={setStackEdit} onStackWith={setStackOn} onClock={() => setResting(true)}
           editing={editing} setEditing={setEditing} onOpen={open}
           onOpenFolder={(key, el) => setFolder({ key, rect: el?.getBoundingClientRect?.() || null })}
@@ -388,7 +464,7 @@ export function Hive() {
           onRename={(n) => setLayout(rename(layout, folderItem.key, n))}
           onTakeOut={(id) => { const next = takeOut(layout, id); setLayout(next); if (!locate(next, folderItem.key)) setFolder(null); }} />
       )}
-      {!view && sheet === 'search' && (
+      {(!view || desk) && sheet === 'search' && (
         <Spotlight data={data} now={now} custom={layout.custom} recent={recentApps.filter((id) => CATALOG[id])}
           onOpen={open} onAction={spotAction} onClose={() => setSheet(null)} />
       )}
@@ -417,6 +493,7 @@ export function Hive() {
       {!view && stackEdit && locate(layout, stackEdit)?.item.k === 'stack' && (
         <StackSheet stack={locate(layout, stackEdit).item} layout={layout} setLayout={setLayout} onClose={() => setStackEdit(null)} />
       )}
+      {keys && <ShortcutsSheet onClose={() => setKeys(false)} />}
       {eggs && <EggsSheet onClose={closeEggs} onOpenFarm={eggsInFarm} />}
       {resting && (
         <ClockScreen data={data} now={now} sig={sig} rest={look.rest} custom={layout.custom}

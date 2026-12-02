@@ -25,6 +25,21 @@ changed.
 | **Badges** | Live counts: chores left (Fridge Board), things to buy (KitchenHub), tasks due (LearnLeaf). |
 | **Customize** | Settings (an app on the home screen) → Wallpaper & home screen: wallpapers or your own photo (labels turn white on dark ones), color from the wallpaper, dimming, icon style (color, dark, tinted), icon size, columns, compact rows, names on or off, badges (numbers, dot, off), the line under the clock, dock, search, App Library, light or dark, the clock screen. **Edit icon** renames any app and changes its color and symbol. |
 
+### On a laptop or desktop
+
+A wide screen with a mouse or trackpad (1100px or wider; phones and the fridge
+tablet never match) gets a workspace instead of a phone home screen blown up
+(`src/hive/Desk.jsx`, rules in `deskModel.js`):
+
+| | |
+| --- | --- |
+| **Sidebar** | Every app: your dock first (Alt 1–9), then the rest by group, with live badges and a dot on apps kept running. `[` or the button at the bottom collapses it to icons. It replaces the dock. |
+| **Side by side** | Hover an app in the sidebar and choose Open beside (or Shift-click it), or use the split button in an app's bar. Drag the divider (or arrow keys on it, double-click for half and half); its button swaps sides. `\\` opens or closes the second app. Only apps in a frame can share the screen. |
+| **App bar** | The app's own pages (its shortcuts) open in place from the bar; no Home button, since the sidebar is always there. |
+| **Search** | Ctrl/⌘ K from anywhere, as a palette over whatever is open. `?` lists every shortcut. |
+
+Sidebar width and the divider are saved on each device (`hive.desk`).
+
 Layout and looks are saved on each device (`hive.layout`, `hive.look`); the
 layout format (version 3 adds stacks and page breaks; older layouts load as
 they are) and page packing are tested in `layout.test.js`. Why these features:
