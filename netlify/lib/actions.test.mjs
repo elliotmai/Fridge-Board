@@ -333,3 +333,33 @@ test('heats are logged at the farm time given, and nothing-to-do is said plainly
   const none = farmCtx(() => ({ status: 200, body: { ok: true, saved: false, group: 'December Group', logged: [], skipped: ['Y12 (already bred or carrying)'], unknown: [] } }));
   assert.match((await action.prepare(none.ctx, { kind: 'bred', tags: ['Y12'] })).error, /Nothing to log\. Skipped: Y12/);
 });
+
+test('farm_sires lists the bulls for a cow, blocked ones with why, and asks when a name is ambiguous', async () => {
+  const action = farmActions.find((a) => a.name === 'farm_sires');
+  const calls = [];
+  const answer = { status: 200, body: {
+    ok: true,
+    cow: { id: 'A1', name: 'Waller 52', owner: 'Edwin Waller' },
+    breed: 'Maine-Anjou',
+    pedigreeGaps: ['No sire or dam on file for Waller 52, so kinship can\'t be checked for her.'],
+    sires: [
+      { name: 'Waller Clean Up', standing: 'unproven', breeds: ['Maine-Anjou'], straws: 4, where: ['Gold tank, canister 6'], theirOwnSemen: true, problems: [], cautions: ['No defect results on file'] },
+      { name: 'ZNT Montego Bay', standing: 'pick', breeds: ['Maine-Anjou'], straws: 102, where: ['Willis tank, canister 1'], theirOwnSemen: false, problems: [], cautions: [] },
+    ],
+    blocked: [{ name: 'Black Hawk 112P', standing: 'blocked', breeds: ['Chianina'], straws: 3, where: [], theirOwnSemen: false, problems: ['Carries PHA'], cautions: [] }],
+    moreOnFile: 2,
+  } };
+  const ctx = { async fetchApp(app, path) { calls.push({ app, path }); return answer; } };
+  const out = await action.run(ctx, { cow: 'Waller 52', breed: 'Maine-Anjou' });
+  assert.equal(calls[0].path, '/api/board/v1/sires?cow=Waller+52&breed=Maine-Anjou');
+  assert.match(out, /Bulls for Waller 52 \(Edwin Waller's\), Maine-Anjou only:/);
+  assert.match(out, /- Waller Clean Up: not proven .*their own semen, Maine-Anjou, 4 straws in Gold tank, canister 6\. No defect results on file/);
+  assert.match(out, /- ZNT Montego Bay: tested clean, Maine-Anjou, 102 straws/);
+  assert.match(out, /Blocked, never to be used for her:\n- Black Hawk 112P: blocked.*Carries PHA/);
+  assert.match(out, /2 more bulls on file/);
+
+  answer.status = 409;
+  answer.body = { ok: false, error: 'ambiguous', detail: 'More than one cow matches "waller". Name one.', matches: [{ id: 'A1', name: 'Waller 52' }, { id: 'A2', name: 'Waller 61' }] };
+  assert.match(await action.run(ctx, { cow: 'waller' }), /Name one\.\n- Waller 52 · id A1\n- Waller 61 · id A2/);
+  assert.equal(await action.run(ctx, {}), 'Name the cow.');
+});

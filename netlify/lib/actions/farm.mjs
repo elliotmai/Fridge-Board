@@ -40,6 +40,35 @@ export function choresText(chores) {
 }
 
 
+/* ------------------------------------------------------------------ sires */
+
+const STANDING = { pick: 'tested clean', unproven: 'not proven (no clean defect test on file)', blocked: 'blocked' };
+
+/** The bulls for one cow, best first, then the blocked ones with why. */
+export function siresText(data) {
+  const out = [`Bulls for ${data.cow.name}${data.cow.owner ? ` (${data.cow.owner}'s)` : ''}${data.breed ? `, ${data.breed} only` : ''}:`];
+  for (const gap of data.pedigreeGaps || []) out.push(`Note: ${gap}`);
+  const line = (s) => {
+    const parts = [STANDING[s.standing] || s.standing];
+    if (s.theirOwnSemen) parts.push('their own semen');
+    if (s.breeds?.length) parts.push(s.breeds.join('/'));
+    if (s.straws) parts.push(`${s.straws} straw${s.straws === 1 ? '' : 's'}${s.where?.length ? ` in ${s.where.join('; ')}` : ''}`);
+    else parts.push('not in our tanks');
+    if (typeof s.inbreedingPercent === 'number' && s.inbreedingPercent > 0) parts.push(`${s.inbreedingPercent}% inbreeding`);
+    const notes = [...(s.problems || []), ...(s.cautions || [])];
+    return `- ${s.name}: ${parts.join(', ')}${notes.length ? `. ${notes.join('. ')}` : ''}`;
+  };
+  if (!data.sires?.length) out.push('No bull can be used for her.');
+  else out.push(...data.sires.map(line));
+  if (data.moreOnFile) out.push(`(${data.moreOnFile} more bulls on file, not in our tanks.)`);
+  if (data.blocked?.length) {
+    out.push('', 'Blocked, never to be used for her:');
+    out.push(...data.blocked.map(line));
+  }
+  out.push('', 'Plans are made on the GalaxyFarm breeding desk (Business, Plans).');
+  return out.join('\n');
+}
+
 /* ------------------------------------------------------------------ groups */
 
 const SERVICES = { full: 'Everything here', own_cidr: 'They do CIDRs', own_cidr_lutalyse: 'They do CIDRs and Lutalyse' };
@@ -146,6 +175,31 @@ const groupActions = [
     inputSchema: { type: 'object', properties: {} },
     async run(ctx) {
       return groupsText(await readGroups(ctx));
+    },
+  },
+  {
+    name: 'farm_sires',
+    title: 'Which bulls for a cow',
+    description: "Bulls to breed one cow to, screened the way GalaxyFarm's breeding desk does: carriers of any genetic defect and close relatives (half-siblings or closer) are blocked with the reason; untested bulls are flagged, below tested-clean ones; the owner's own straws come first for a customer's cow, then our tanks, then bulls on file. Read-only; plans are made on the breeding desk.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cow: { type: 'string', maxLength: 120, description: 'The cow as the farm calls her ("Waller 52", "Cassiopeia") or her id.' },
+        breed: { type: 'string', maxLength: 60, description: 'Only bulls of this breed (e.g. Maine-Anjou, Chianina, Angus).' },
+      },
+      required: ['cow'],
+    },
+    async run(ctx, args) {
+      const cow = clip(args?.cow, 120);
+      if (!cow) return 'Name the cow.';
+      const q = new URLSearchParams({ cow });
+      const breed = clip(args?.breed, 60);
+      if (breed) q.set('breed', breed);
+      const r = await ctx.fetchApp('galaxyfarm', `/api/board/v1/sires?${q.toString()}`);
+      if (r.status === 404 && r.body?.error === 'no_cow') return r.body.detail;
+      if (r.status === 409) return `${r.body.detail}\n${(r.body.matches || []).map((m) => `- ${m.name} · id ${m.id}`).join('\n')}`;
+      if (r.status !== 200) throw new Error(refusal(r));
+      return siresText(r.body);
     },
   },
   {
