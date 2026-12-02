@@ -1,0 +1,34 @@
+import { CATALOG, GROUPS } from '../config/catalog.js';
+
+/* The laptop workspace's rules, apart from React so they can be tested (deskModel.test.js). */
+
+const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+export const MOD = mac ? '⌘' : 'Ctrl';
+export const ALT = mac ? '⌥' : 'Alt';
+
+/** Apps that can sit in a pane: framed, with an address, not opened in a tab. */
+export const paneable = (id, inTab) => !!CATALOG[id]?.url && !CATALOG[id]?.native && CATALOG[id]?.frame !== false && !inTab(id);
+
+/**
+ * The sidebar's order: your dock first (numbered for Alt 1–9), then every
+ * other app by group. Apps you removed from the home screen still show here:
+ * the sidebar is the complete list, like the App Library.
+ */
+export function railOrder(layout) {
+  const pinned = layout.dock.filter((i) => i.k === 'app' && CATALOG[i.key]).map((i) => i.key);
+  const seen = new Set(pinned);
+  const groups = Object.entries(GROUPS).map(([name, ids]) => {
+    const apps = ids.filter((id) => CATALOG[id] && !seen.has(id));
+    apps.forEach((id) => seen.add(id));
+    return { name, apps };
+  }).filter((g) => g.apps.length);
+  const rest = Object.keys(CATALOG).filter((id) => !seen.has(id));
+  if (rest.length) groups.push({ name: 'More', apps: rest });
+  return { pinned, groups, numbered: [...pinned, ...groups.flatMap((g) => g.apps)].slice(0, 9) };
+}
+
+/** Whether a key press is someone typing (shortcuts stay out of the way). */
+export const typing = (e) => {
+  const t = e.target;
+  return !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+};
