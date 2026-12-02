@@ -1,0 +1,43 @@
+import { callApi } from '@/data/api';
+import { hiveSession } from './account';
+
+/*
+ * Usage tracking in Hive (netlify/functions/usage.mjs, public/hive-track.js).
+ * Hive tracks itself as app "hive" (which screens and apps people open), and
+ * hands on the batches its apps send through their frames.
+ */
+
+/** Save an app's batch as the person signed in to Hive. Quietly drops it when nobody is. */
+export async function forwardBatch(batch) {
+  const session = await hiveSession().catch(() => null);
+  if (!session) return;
+  await callApi('/api/usage', { method: 'POST', body: batch });
+}
+
+/** Start tracking Hive itself, once hive-track.js has loaded. Returns a stop function. */
+export function trackHive() {
+  let stopped = false;
+  const go = () => {
+    if (stopped || !window.hiveTrack) return;
+    window.hiveTrack.start({ app: 'hive', token: async () => (await hiveSession().catch(() => null))?.token || null });
+  };
+  if (window.hiveTrack) go(); else window.addEventListener('load', go, { once: true });
+  return () => { stopped = true; window.removeEventListener('load', go); window.hiveTrack?.stop(); };
+}
+
+/** Name the screen Hive is showing: an open app, a sheet, or home. */
+export function hiveScreen(view, sheet) {
+  window.hiveTrack?.screen(view ? `app/${view}` : sheet ? `home/${sheet}` : 'home');
+}
+
+/* Settings → Insights & usage */
+export const usageOn = () => callApi('/api/usage/me');
+export const setUsageOn = (on) => callApi('/api/usage/me', { method: 'POST', body: { on } });
+export const forgetUsage = () => callApi('/api/usage/me', { method: 'DELETE' });
+export const loadInsights = ({ app, days, person } = {}) => {
+  const q = new URLSearchParams();
+  if (app) q.set('app', app);
+  if (days) q.set('days', String(days));
+  if (person) q.set('person', person);
+  return callApi(`/api/usage/insights?${q}`);
+};

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, CalendarCheck, CaretLeft, CaretRight, Envelope, House, Key, Monitor, Users } from '@phosphor-icons/react';
+import { Bell, CalendarCheck, CaretLeft, CaretRight, ChartBar, Envelope, House, Key, Monitor, Users } from '@phosphor-icons/react';
+import { forgetUsage, setUsageOn, usageOn } from './usage';
 import { FEEDBACK_URL } from '@/config/app';
 import { useTheme } from '@/context/ThemeContext';
 import { callApi } from '@/data/api';
@@ -81,7 +82,7 @@ function visiblePages(account, user) {
   if (!account?.on) return ['device'];
   if (!user) return ['account', 'screen', 'device'];
   if (user.screen) return ['account', 'device'];
-  return ['account', 'household', 'screen', 'google', 'email', 'notify', 'brain', 'device'];
+  return ['account', 'household', 'screen', 'google', 'email', 'notify', 'brain', 'usage', 'device'];
 }
 
 function useWide() {
@@ -130,7 +131,7 @@ function Cell({ name, me = false, big = false }) {
   return <span className={`cell ${me ? 'me' : ''} ${big ? 'big' : ''}`} aria-hidden="true"><span>{initial(name)}</span></span>;
 }
 
-const I = { people: Users, screen: Monitor, calendar: CalendarCheck, bell: Bell, mail: Envelope, key: Key, home: House };
+const I = { people: Users, screen: Monitor, calendar: CalendarCheck, bell: Bell, mail: Envelope, key: Key, home: House, chart: ChartBar };
 const Icon = ({ k }) => { const C = I[k]; return <span className="set-ico" aria-hidden="true">{C && <C weight="bold" />}</span>; };
 const Chev = () => <CaretRight className="set-chev" weight="bold" aria-hidden="true" />;
 
@@ -220,6 +221,7 @@ function SettingsList({ ctx, pages, current, onPick }) {
           <Row icon="bell" title="Phone notifications" sub="With the free ntfy app" current={current === 'notify'} onClick={pick('notify')} />
           <Row icon="key" title="Brain keys" current={current === 'brain'} onClick={pick('brain')}
             value={keys === undefined ? null : keys.length ? `${keys.length}` : 'None'} />
+          <Row icon="chart" title="Help improve the apps" sub="Which screens and buttons get used, never what you type" current={current === 'usage'} onClick={pick('usage')} />
         </Group>
       )}
 
@@ -251,6 +253,7 @@ function Page({ id, ctx }) {
   if (id === 'email') return <EmailPage ctx={ctx} />;
   if (id === 'notify') return <NotifyPage />;
   if (id === 'brain') return <BrainPage ctx={ctx} />;
+  if (id === 'usage') return <UsagePage />;
   if (id === 'device') return <DevicePage ctx={ctx} />;
   return null;
 }
@@ -889,6 +892,48 @@ function NotifyPage() {
           <p className="set-warn">Your topic works like a password: anyone who has it can read your notifications. Keep it to yourself, and don&rsquo;t paste it into chats.</p>
         </>
       )}
+    </>
+  );
+}
+
+/* -------------------------------------------------------------- usage -- */
+
+/**
+ * Usage tracking for Insights (public/hive-track.js): on for everyone unless
+ * they turn it off here. Off also forgets what was kept.
+ */
+function UsagePage() {
+  const [on, setOn] = useState(undefined); // undefined: loading; null: couldn't check
+  const [forgot, setForgot] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { usageOn().then((r) => setOn(r.ok ? r.data.on : null)); }, []);
+  const flip = async () => {
+    setBusy(true); setForgot(null);
+    const r = await setUsageOn(!on);
+    setBusy(false);
+    if (r.ok) setOn(r.data.on);
+  };
+  const wipe = async () => {
+    setBusy(true);
+    const r = await forgetUsage();
+    setBusy(false);
+    setForgot(r.ok ? `Forgotten: ${r.data.deleted} ${r.data.deleted === 1 ? 'action' : 'actions'}.` : 'Hive couldn’t do that just now. Try again in a moment.');
+  };
+  return (
+    <>
+      <PageHead title="Help improve the apps" intro="Hive and its apps note which screens you open, what you tap and where you get stuck, so they can be made easier to use. Never what you type, and nothing inside your journal or drink and caffeine logs." />
+      {on === undefined && <p className="sheet-note">Loading…</p>}
+      {on === null && <p className="auth-msg bad" role="alert">Hive couldn&rsquo;t check this just now. Try again in a moment.</p>}
+      {typeof on === 'boolean' && (
+        <Group foot="Turning it off also forgets everything already noted about you. What's kept is cleared after 90 days either way.">
+          <label className="set-item">
+            <span className="set-text"><b>Note how I use the apps</b><small>{on ? 'On' : 'Off'}</small></span>
+            <input type="checkbox" className="switch-input" role="switch" checked={on} disabled={busy} onChange={flip} />
+          </label>
+          {on && <Row title="Forget what's been noted so far"><button className="pill" disabled={busy} onClick={wipe}>Forget</button></Row>}
+        </Group>
+      )}
+      {forgot && <p className="auth-msg" role="status">{forgot}</p>}
     </>
   );
 }

@@ -51,6 +51,8 @@ export const CATALOG = {
   sidequest: { name: 'Side Quest', url: 'https://sidequest.flyingdoublemranch.com', color: '#c27c0e', glyph: 'dice', audience: 'anyone', blurb: 'Points games for trips, game days and hangouts.' },
   // Hive Brain: every Claude session and agent the household's work reports, and what they've learned.
   brain: { name: 'Brain', color: '#2b2f5e', glyph: 'orbit', audience: 'household', native: true, blurb: 'Every Claude session and agent at work, what needs you, usage, and what the brain knows.' },
+  // Insights: how the household uses Hive and its apps (public/hive-track.js). Actions only, never what anyone typed.
+  insights: { name: 'Insights', color: '#2a5890', glyph: 'chart', audience: 'owner', native: true, blurb: 'Which screens and buttons get used, the paths people take, and what gets in their way.' },
   muster: { name: 'Muster', url: 'https://muster.flyingdoublemranch.com', color: '#24292f', glyph: 'pulse', audience: 'owner', blurb: 'Every project you have going, and what Claude is waiting on.' },
   // Ticket Booth's admin page (passcode-protected): every app's bug reports and
   // requests. The "Report a bug" links in each app still go to the public form.
@@ -76,7 +78,7 @@ export const GROUPS = {
   Together: ['ourden', 'journal', 'sidequest'],
   Health: ['stimultrack', 'alcohol'],
   School: ['learnleaf'],
-  Tools: ['brain', 'muster', 'feedback', 'settings'],
+  Tools: ['brain', 'insights', 'muster', 'feedback', 'settings'],
 };
 
 export function folderName(a, b) {
