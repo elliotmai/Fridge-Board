@@ -5,6 +5,7 @@ import './index.css';
 import './styles/tokens.css';
 import './styles/board.css';
 import './styles/hive.css';
+import './styles/desk.css';
 import './styles/settings.css';
 import './styles/timers.css';
 import App from './App.jsx';

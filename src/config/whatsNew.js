@@ -6,6 +6,20 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.02.2',
+    date: 'December 2026',
+    items: [
+      'Hive on a laptop: every app in a sidebar with live counts, Ctrl K (⌘ K on a Mac) to search from anywhere, and two apps side by side. Hover an app in the sidebar and choose Open beside, or Shift-click it. Press ? for every shortcut.',
+    ],
+  },
+  {
+    version: '2026.12.02.1',
+    date: 'December 2026',
+    items: [
+      'New app: Finances. Connect your Gmail accounts and it lists every subscription and recurring bill it finds in your email, what each costs a month, when each charges next, and where you could pay less. Only you see yours.',
+    ],
+  },
+  {
     version: '2026.12.02',
     date: 'December 2026',
     items: [

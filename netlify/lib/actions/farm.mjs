@@ -40,6 +40,35 @@ export function choresText(chores) {
 }
 
 
+/* ------------------------------------------------------------------ sires */
+
+const STANDING = { pick: 'tested clean', unproven: 'not proven (no clean defect test on file)', blocked: 'blocked' };
+
+/** The bulls for one cow, best first, then the blocked ones with why. */
+export function siresText(data) {
+  const out = [`Bulls for ${data.cow.name}${data.cow.owner ? ` (${data.cow.owner}'s)` : ''}${data.breed ? `, ${data.breed} only` : ''}:`];
+  for (const gap of data.pedigreeGaps || []) out.push(`Note: ${gap}`);
+  const line = (s) => {
+    const parts = [STANDING[s.standing] || s.standing];
+    if (s.theirOwnSemen) parts.push('their own semen');
+    if (s.breeds?.length) parts.push(s.breeds.join('/'));
+    if (s.straws) parts.push(`${s.straws} straw${s.straws === 1 ? '' : 's'}${s.where?.length ? ` in ${s.where.join('; ')}` : ''}`);
+    else parts.push('not in our tanks');
+    if (typeof s.inbreedingPercent === 'number' && s.inbreedingPercent > 0) parts.push(`${s.inbreedingPercent}% inbreeding`);
+    const notes = [...(s.problems || []), ...(s.cautions || [])];
+    return `- ${s.name}: ${parts.join(', ')}${notes.length ? `. ${notes.join('. ')}` : ''}`;
+  };
+  if (!data.sires?.length) out.push('No bull can be used for her.');
+  else out.push(...data.sires.map(line));
+  if (data.moreOnFile) out.push(`(${data.moreOnFile} more bulls on file, not in our tanks.)`);
+  if (data.blocked?.length) {
+    out.push('', 'Blocked, never to be used for her:');
+    out.push(...data.blocked.map(line));
+  }
+  out.push('', 'Plans are made on the GalaxyFarm breeding desk (Business, Plans).');
+  return out.join('\n');
+}
+
 /* ------------------------------------------------------------------ groups */
 
 const SERVICES = { full: 'Everything here', own_cidr: 'They do CIDRs', own_cidr_lutalyse: 'They do CIDRs and Lutalyse' };
@@ -138,6 +167,52 @@ function ownerBody(a) {
 
 const groupProp = { type: 'string', maxLength: 120, description: 'The group, by name or id from farm_groups. Leave out for the next group to start.' };
 
+
+/* ------------------------------------------------------------------ tank */
+
+/** The tank by bull, linked or not. */
+export function tankText(data) {
+  const bulls = data.bulls || [];
+  if (!bulls.length) return 'Nothing in the semen tanks.';
+  const out = [`${bulls.length} bull${bulls.length === 1 ? '' : 's'} listed (${data.linked} linked to a record, ${data.unlinked} not). Breeds in the tanks: ${(data.breeds || []).join(', ') || 'none recorded'}.`];
+  for (const b of bulls) {
+    const owners = [...new Set(b.lines.map((l) => l.owner).filter(Boolean))];
+    const where = b.lines.map((l) => `${l.straws}${l.where ? ` in ${l.where}` : ''}`).join('; ');
+    const link = b.linkedTo ? `linked to ${b.linkedTo.name}${b.linkedTo.regNumber ? ` (${b.linkedTo.regNumber})` : ''}${b.partlyLinked ? ', some lines not' : ''}` : 'not linked';
+    out.push(`- ${b.sire}: ${b.straws} straw${b.straws === 1 ? '' : 's'} (${where})${b.breeds.length ? `, ${b.breeds.join('/')}` : ', breed not on the sheet'}${owners.length ? `, ${owners.join(' and ')}'s` : ''}; ${link}`);
+  }
+  return out.join('\n');
+}
+
+const CATALOG = { not_connected: 'The breed catalog is not connected, so only records on file were checked.', failed: 'The breed catalog did not answer, so only records on file were checked.' };
+
+/** Who each unlinked bull could be. */
+export function tankMatchesText(data) {
+  const out = [];
+  if (CATALOG[data.catalog]) out.push(CATALOG[data.catalog]);
+  if (!(data.bulls || []).length) out.push('No unlinked bulls to look up.');
+  for (const b of data.bulls || []) {
+    out.push(`${b.sire} (${b.straws} straws${b.breeds.length ? `, ${b.breeds.join('/')}` : ''}):`);
+    if (!b.matches.length) out.push('- No match in a breed we have.');
+    for (const m of b.matches) {
+      const who = m.source === 'on_file' ? `on file, id ${m.id}` : `catalog, ${m.association} ${m.regNumber}`;
+      out.push(`- ${m.confidence}: ${m.name}${m.regNumber && m.source === 'on_file' ? ` (${m.regNumber})` : ''} [${who}]${m.breeds.length ? `, ${m.breeds.join('/')}` : ''}. ${m.reason}${m.tests.length ? ` Tests: ${m.tests.join(', ')}.` : ''}`);
+    }
+    if (b.otherBreeds.length) out.push(`- Left out, other breeds: ${b.otherBreeds.join('; ')}`);
+  }
+  if ((data.notLookedUp || []).length) out.push(`Not looked up yet (ask again with sire): ${data.notLookedUp.join(', ')}`);
+  return out.join('\n');
+}
+
+/** The draft for linking a bull's straws, from GalaxyFarm's dry run. */
+export function tankLinkSummary(o) {
+  const straws = o.lines.reduce((n, l) => n + l.straws, 0);
+  const lines = [`Link ${o.lines.length} straw line${o.lines.length === 1 ? '' : 's'} of ${o.sire} (${straws} straws) to ${o.bull.name}${o.bull.regNumber ? ` (${o.bull.regNumber})` : ''}.`];
+  if (o.created.length) lines.push(`Bring across from the catalog: ${o.created.join(', ')}.`);
+  if (o.reused.length) lines.push(`Already on file, reused: ${o.reused.join(', ')}.`);
+  return lines.join('\n');
+}
+
 const groupActions = [
   {
     name: 'farm_groups',
@@ -146,6 +221,88 @@ const groupActions = [
     inputSchema: { type: 'object', properties: {} },
     async run(ctx) {
       return groupsText(await readGroups(ctx));
+    },
+  },
+  {
+    name: 'farm_sires',
+    title: 'Which bulls for a cow',
+    description: "Bulls to breed one cow to, screened the way GalaxyFarm's breeding desk does: carriers of any genetic defect and close relatives (half-siblings or closer) are blocked with the reason; untested bulls are flagged, below tested-clean ones; the owner's own straws come first for a customer's cow, then our tanks, then bulls on file. Read-only; plans are made on the breeding desk.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cow: { type: 'string', maxLength: 120, description: 'The cow as the farm calls her ("Waller 52", "Cassiopeia") or her id.' },
+        breed: { type: 'string', maxLength: 60, description: 'Only bulls of this breed (e.g. Maine-Anjou, Chianina, Angus).' },
+      },
+      required: ['cow'],
+    },
+    async run(ctx, args) {
+      const cow = clip(args?.cow, 120);
+      if (!cow) return 'Name the cow.';
+      const q = new URLSearchParams({ cow });
+      const breed = clip(args?.breed, 60);
+      if (breed) q.set('breed', breed);
+      const r = await ctx.fetchApp('galaxyfarm', `/api/board/v1/sires?${q.toString()}`);
+      if (r.status === 404 && r.body?.error === 'no_cow') return r.body.detail;
+      if (r.status === 409) return `${r.body.detail}\n${(r.body.matches || []).map((m) => `- ${m.name} · id ${m.id}`).join('\n')}`;
+      if (r.status !== 200) throw new Error(refusal(r));
+      return siresText(r.body);
+    },
+  },
+  {
+    name: 'farm_tank',
+    title: 'The semen tanks',
+    description: "GalaxyFarm's semen tanks by bull: straws, where they are, breed (from the sheet), whose they are, and which bull record each bull's straws are linked to, if any.",
+    inputSchema: { type: 'object', properties: { unlinked_only: { type: 'boolean', description: 'Only bulls whose straws are not linked to a record.' } } },
+    async run(ctx, args) {
+      const r = await ctx.fetchApp('galaxyfarm', `/api/board/v1/tank${args?.unlinked_only ? '?unlinked=1' : ''}`);
+      if (r.status !== 200) throw new Error(refusal(r));
+      return tankText(r.body);
+    },
+  },
+  {
+    name: 'farm_tank_matches',
+    title: 'Find records for tank bulls',
+    description: "For bulls in the semen tanks whose straws aren't linked to a record: the farm's ancestor records and the cattle-graph breed catalog (Neo4j) animals that could be him, by registration number first, then name, and only in the straw's breed (or a breed we have in the tanks). Each with how sure (certain, likely, possible) and why. Then link with farm_tank_link.",
+    inputSchema: { type: 'object', properties: { sire: { type: 'string', maxLength: 160, description: 'Only this bull (the straw name, or part of it).' } } },
+    async run(ctx, args) {
+      const sire = clip(args?.sire, 160);
+      const r = await ctx.fetchApp('galaxyfarm', `/api/board/v1/tank/matches${sire ? `?sire=${encodeURIComponent(sire)}` : ''}`);
+      if (r.status !== 200) throw new Error(refusal(r));
+      return tankMatchesText(r.body);
+    },
+  },
+  {
+    name: 'farm_tank_link',
+    title: "Link a bull's straws to his record",
+    description: "Draft linking every straw line of one bull to his record: a record on file (id from farm_tank_matches), or a catalog animal (association and reg_number), which brings him and his pedigree across into GalaxyFarm first. Show the person the match and its confidence before they say yes.",
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sire: { type: 'string', maxLength: 160, description: 'The straw name, as farm_tank lists it.' },
+        id: { type: 'string', maxLength: 40, description: 'A record on file, from farm_tank_matches.' },
+        association: { type: 'string', maxLength: 40, description: 'For a catalog animal: its association (e.g. Maine-Anjou).' },
+        reg_number: { type: 'string', maxLength: 60, description: 'For a catalog animal: its registration number.' },
+        merge_suggested: { type: 'boolean', description: 'Reuse pedigree records that only look like ones on file (same name and birthday). Off unless the person agrees.' },
+      },
+      required: ['sire'],
+    },
+    async prepare(ctx, a) {
+      const sire = clip(a.sire, 160);
+      if (!sire) return { error: 'Name the bull, as farm_tank lists him.' };
+      const id = clip(a.id, 40);
+      const association = clip(a.association, 40);
+      const regNumber = clip(a.reg_number, 60);
+      if (!id === !(association && regNumber)) return { error: 'Give either id (a record on file) or association and reg_number (a catalog animal).' };
+      const body = { sire, ...(id ? { id } : { association, regNumber }), ...(a.merge_suggested === true ? { mergeSuggested: true } : {}) };
+      const dry = await dryRun(ctx, '/api/board/v1/tank/link', body);
+      if (dry.error) return dry;
+      const o = dry.out;
+      if (!o.lines.length) return { error: `All of ${o.sire}'s straws are linked to another record: ${o.linkedElsewhere.join(', ')}.` };
+      const warnings = [];
+      if (o.linkedElsewhere.length) warnings.push(`Linked to another record already, left alone: ${o.linkedElsewhere.join(', ')}.`);
+      if (o.suggested.length) warnings.push(`These look like records on file but will be made new unless merge_suggested is set: ${o.suggested.join('; ')}.`);
+      return { plan: { kind: 'farm-write', path: '/api/board/v1/tank/link', body, at: ctx.now(), what: 'tank' }, summary: tankLinkSummary(o), warnings };
     },
   },
   {
@@ -292,6 +449,7 @@ export async function commitFarmWrite(ctx, plan, key) {
     return o.saved ? `${o.owner.name} is bringing ${o.headCount} head to ${o.group.name}${o.added.length ? `, with ${o.added.map((x) => x.tag).join(', ')} back again` : ''}. Pick which cattle came on the group screen when they arrive.` : `Already saved: ${o.owner?.name} has ${o.headCount} head in ${o.group?.name}.`;
   }
   if (plan.what === 'group') return `${o.saved ? 'Started' : 'Already started'} ${o.group.name}, CIDRs in ${o.group.startsOn}.`;
+  if (plan.what === 'tank') return o.saved ? `Linked ${o.lines.length} straw line${o.lines.length === 1 ? '' : 's'} of ${o.sire} to ${o.bull.name}${o.created.length ? `, and brought ${o.created.length} record${o.created.length === 1 ? '' : 's'} across from the catalog` : ''}.` : `Already linked: ${o.sire} to ${o.bull?.name}.`;
   if (plan.what === 'ours') return o.saved ? `Put in ${o.group.name}: ${o.added.join(', ')}.` : `Already in ${o.group.name}.`;
   return o.saved ? `Logged ${plan.what === 'heat' ? 'heat' : 'bred'} for ${o.logged.join(', ')} in ${o.group}.` : `Nothing new to log${o.skipped?.length ? `: ${o.skipped.join(', ')}` : ''}.`;
 }

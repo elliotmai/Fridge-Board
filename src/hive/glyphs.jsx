@@ -5,7 +5,7 @@ import {
   AirplaneTilt, ArrowUpRight, Barn, Binoculars, BookOpen, CaretRight, ChartBar, Check, Circle, Coffee, CookingPot, Cow,
   DiceFive, Folder, ForkKnife, Gear, Graph, Heart, House, Kanban, Leaf, Lightning, MagnifyingGlass, MinusCircle,
   MoonStars, MusicNotes, Palette, PencilSimple, Planet, Plus, PlusSquare, Pulse, SquaresFour, Layout, Star, Thermometer, Ticket,
-  Waves, Wine, Wrench,
+  Wallet, Waves, Wine, Wrench,
 } from '@phosphor-icons/react';
 
 const G = (Icon) => function Glyph(props) { return <Icon weight="bold" aria-hidden="true" {...props} />; };
@@ -32,6 +32,7 @@ export const GLYPHS = {
   ticket: G(Ticket),
   orbit: G(Planet),
   chart: G(ChartBar),
+  wallet: G(Wallet),
   gear: G(Gear),
   star: G(Star),
   heart: G(Heart),

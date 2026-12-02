@@ -25,6 +25,21 @@ changed.
 | **Badges** | Live counts: chores left (Fridge Board), things to buy (KitchenHub), tasks due (LearnLeaf). |
 | **Customize** | Settings (an app on the home screen) → Wallpaper & home screen: wallpapers or your own photo (labels turn white on dark ones), color from the wallpaper, dimming, icon style (color, dark, tinted), icon size, columns, compact rows, names on or off, badges (numbers, dot, off), the line under the clock, dock, search, App Library, light or dark, the clock screen. **Edit icon** renames any app and changes its color and symbol. |
 
+### On a laptop or desktop
+
+A wide screen with a mouse or trackpad (1100px or wider; phones and the fridge
+tablet never match) gets a workspace instead of a phone home screen blown up
+(`src/hive/Desk.jsx`, rules in `deskModel.js`):
+
+| | |
+| --- | --- |
+| **Sidebar** | Every app: your dock first (Alt 1–9), then the rest by group, with live badges and a dot on apps kept running. `[` or the button at the bottom collapses it to icons. It replaces the dock. |
+| **Side by side** | Hover an app in the sidebar and choose Open beside (or Shift-click it), or use the split button in an app's bar. Drag the divider (or arrow keys on it, double-click for half and half); its button swaps sides. `\` opens or closes the second app. Only apps in a frame can share the screen. |
+| **App bar** | The app's own pages (its shortcuts) open in place from the bar; no Home button, since the sidebar is always there. |
+| **Search** | Ctrl/⌘ K from anywhere, as a palette over whatever is open. `?` lists every shortcut. |
+
+Sidebar width and the divider are saved on each device (`hive.desk`).
+
 Layout and looks are saved on each device (`hive.layout`, `hive.look`); the
 layout format (version 3 adds stacks and page breaks; older layouts load as
 they are) and page packing are tested in `layout.test.js`. Why these features:
@@ -212,6 +227,44 @@ person only.
   the secret is never typed into Netlify or a chat.
 - Keep notification text short and free of private details: the public
   server holds messages for a few hours.
+
+## Finances
+
+A personal app built into Hive (`src/hive/Finances.jsx`): each person sees only
+their own, a household screen can't open it, nothing from it goes to Hive
+Brain, and usage tracking never names anything on its screens (the view is
+`[data-private]`). Sections are tabs, so more can join later. The first one
+finds what you pay for again and again, and where you could pay less.
+
+1. **Email accounts → Connect a Gmail account**, as many as you like. Each goes
+   through Google's consent screen asking only for read-only Gmail. Google's
+   callback (`/api/finances/google/callback`) saves nothing: it hands the code
+   back to the page, which posts it to `/api/finances/finish` with the person's
+   own session, and the account is kept only if that session is who started
+   it. The refresh token is kept in `money.accounts`, encrypted (AES-256-GCM,
+   a key derived from `HIVE_SIGNING_KEY`; rotating that key means reconnecting).
+2. **Scan** (`netlify/functions/finances-scan.mjs`, background): 13 months of
+   receipts, renewals, bills, trials and price changes; the headers of up to
+   400 matches per account and the text of the newest three per sender. Claude
+   reads that once and records recurring charges and ways to save (a forced
+   tool call, no other tools; emails are untrusted text). Only the findings are
+   kept (`money.scans.result`), never an email. A scan runs after each new
+   account, on **Scan now**, and every Monday (`finances-weekly.mjs`).
+3. **Recurring**: what leaves a month and a year, the next 30 days as a strip,
+   and every charge with its next date, trial ends and price rises. **I canceled
+   it** and **Not a recurring charge** are kept across scans (`money.marks`); a
+   charge after "I canceled it" comes back with a warning. **Save money**: ideas
+   with an estimated monthly saving; Hide keeps one hidden.
+
+Everything runs as the person (`hive_actor` with their claims), so row security
+decides. Migration: `supabase/migrations/20261202040000_finances.sql` (schema
+`money`, not exposed to the Data API).
+
+**Setup:** `GOOGLE_CLIENT_SECRET` on Hive's Netlify site (the same Google OAuth
+client as Our Den's), and `https://hive.flyingdoublemranch.com/api/finances/google/callback`
+as an authorized redirect URI on that client in Google Cloud. While the OAuth
+consent screen is in Testing, each Gmail account has to be listed as a test
+user. `ANTHROPIC_API_KEY` and `HIVE_ACTOR_DATABASE_URL` are already set.
 
 ## Roadmap
 
