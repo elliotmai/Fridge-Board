@@ -200,3 +200,28 @@ test('finish keeps the account only for the person the state names', async () =>
   await assert.rejects(finish({ uid: UID }, { code: 'abcdefghijk', state: other }, { ...deps, exchange: async () => { throw new Error('should not exchange'); } }), /someone else/);
   assert.equal(kept.length, 1);
 });
+
+test('gmailRefusal: a missing permission asks for a reconnect, rate limits retry', async () => {
+  const { gmailRefusal } = await import('./finances.mjs');
+  const scope = gmailRefusal(403, 'insufficientPermissions');
+  assert.equal(scope.reconnect, true);
+  assert.match(scope.message, /Connect it again/);
+  assert.equal(gmailRefusal(403, '').reconnect, true);
+  assert.equal(gmailRefusal(403, 'userRateLimitExceeded').retry, true);
+  assert.equal(gmailRefusal(429, 'RESOURCE_EXHAUSTED').retry, true);
+  assert.match(gmailRefusal(403, 'accessNotConfigured').message, /API is turned off/);
+  assert.match(gmailRefusal(400, 'failedPrecondition').message, /isn’t turned on/);
+  assert.equal(gmailRefusal(403, 'accessNotConfigured').reconnect, undefined);
+});
+
+test('listIds retries a rate-limited call, then reads', async () => {
+  const { listIds } = await import('./finances.mjs');
+  let calls = 0;
+  const f = async () => {
+    calls++;
+    if (calls === 1) return new Response(JSON.stringify({ error: { errors: [{ reason: 'rateLimitExceeded' }] } }), { status: 403 });
+    return new Response(JSON.stringify({ messages: [{ id: 'abc' }] }), { status: 200 });
+  };
+  assert.deepEqual(await listIds('t', { f, max: 5 }), ['abc']);
+  assert.equal(calls, 2);
+});

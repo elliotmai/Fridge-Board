@@ -375,7 +375,7 @@ function Accounts({ accounts, last, scan, busy, scanning, onConnect, onScan, onR
               <EnvelopeSimple weight="bold" aria-hidden="true" />
               <div>
                 <b>{a.email}</b>
-                <small className={a.status === 'reconnect' || a.last_error ? 'is-bad' : ''}>{a.status === 'reconnect' ? 'Google stopped accepting it. Connect it again.' : a.last_error || `Connected ${when(a.created_at)}`}</small>
+                <small className={a.status === 'reconnect' || a.last_error ? 'is-bad' : ''}>{a.last_error || (a.status === 'reconnect' ? 'Google stopped accepting it. Connect it again.' : '') || `Connected ${when(a.created_at)}`}</small>
               </div>
               {a.status === 'reconnect' && <button type="button" className="fin-btn" disabled={!!busy} onClick={() => onConnect(a.email)}>Reconnect</button>}
               {confirm === a.id

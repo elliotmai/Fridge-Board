@@ -197,12 +197,41 @@ export const MAX_FULL = 90;       // full texts read per account
 export const PER_SENDER = 3;      // newest texts read per sender
 const TEXT_CHARS = 1400;
 
-async function gmailGet(f, token, path) {
-  const res = await f(`${GMAIL}${path}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000) });
-  if (res.status === 401) throw Object.assign(new FinanceError(409, 'Google stopped accepting this account. Connect it again.'), { revoked: true });
-  if (res.status === 403) throw new FinanceError(403, 'Gmail refused: is the Gmail API on, and was “Read your email” allowed?');
-  if (!res.ok) throw new FinanceError(502, `Gmail answered ${res.status}`);
-  return res.json();
+/** Google's short reason for a refusal ("insufficientPermissions", "rateLimitExceeded"...). Never mail content. */
+async function refusalReason(res) {
+  try {
+    const body = await res.json();
+    const e = body?.error || {};
+    const r = e.errors?.[0]?.reason || e.details?.find?.((d) => d?.reason)?.reason || e.status || '';
+    return String(r).replace(/[^A-Za-z0-9_]/g, '').slice(0, 60);
+  } catch { return ''; }
+}
+
+const RATE = /rate|quota|concurrent|RESOURCE_EXHAUSTED/i;
+const SCOPE = /insufficient|SCOPE|PERMISSION_DENIED|forbidden/i;
+const API_OFF = /accessNotConfigured|SERVICE_DISABLED|disabled/i;
+
+/** What a Gmail refusal means for the person, as an error; `reconnect` when connecting again fixes it. */
+export function gmailRefusal(status, reason) {
+  if (RATE.test(reason)) return Object.assign(new FinanceError(429, 'Gmail asked Finances to slow down. Try Scan now in a few minutes.'), { retry: true, reason });
+  if (API_OFF.test(reason)) return Object.assign(new FinanceError(403, 'The Gmail API is turned off for Hive’s Google project.'), { reason });
+  if (/failedPrecondition|mailService/i.test(reason)) return Object.assign(new FinanceError(403, 'Gmail isn’t turned on for this Google account.'), { reason });
+  if (status === 403 && (SCOPE.test(reason) || !reason)) {
+    return Object.assign(new FinanceError(409, 'Google didn’t give Finances permission to read this inbox. Connect it again and tick “Read your email”.'), { reconnect: true, reason });
+  }
+  return Object.assign(new FinanceError(502, `Gmail answered ${status}${reason ? ` (${reason})` : ''}`), { reason });
+}
+
+async function gmailGet(f, token, path, tries = 3) {
+  for (let i = 1; ; i++) {
+    const res = await f(`${GMAIL}${path}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000) });
+    if (res.ok) return res.json();
+    if (res.status === 401) throw Object.assign(new FinanceError(409, 'Google stopped accepting this account. Connect it again.'), { revoked: true });
+    const err = [400, 403, 429].includes(res.status) ? gmailRefusal(res.status, await refusalReason(res)) : new FinanceError(502, `Gmail answered ${res.status}`);
+    const again = err.retry || res.status === 429 || res.status >= 500;
+    if (!again || i >= tries) throw err;
+    await new Promise((r) => setTimeout(r, 400 * 2 ** i));
+  }
 }
 
 /** Ids of the messages that match, newest first, up to `max`. */
@@ -536,11 +565,12 @@ export async function runScan(ctx, scanId, { claude, f = fetch, now = new Date()
         read.push({ email: a.email, ...(await readAccount(token, a.email, { f })) });
         await ctx.as((tx) => tx`update money.accounts set last_error = null where id = ${a.id}`);
       } catch (e) {
-        const reconnect = e.revoked || e.message === 'reconnect';
+        const revoked = e.revoked || e.message === 'reconnect';
+        const reconnect = revoked || e.reconnect;
         problems.push(a.email);
-        console.warn('[finances] an account could not be read:', e.status || '', reconnect ? 'reconnect' : e.message);
+        console.warn('[finances] an account could not be read:', e.status || '', e.reason || '', reconnect ? 'reconnect' : e.message);
         await ctx.as((tx) => tx`update money.accounts set status = ${reconnect ? 'reconnect' : 'ok'},
-          last_error = ${(reconnect ? 'Google stopped accepting this account. Connect it again.' : e.message).slice(0, 500)} where id = ${a.id}`);
+          last_error = ${(revoked ? 'Google stopped accepting this account. Connect it again.' : e.message).slice(0, 500)} where id = ${a.id}`);
       }
     }
     if (!read.length) return fail(`Couldn’t read ${problems.join(', ')}. Check the account in Finances.`);
