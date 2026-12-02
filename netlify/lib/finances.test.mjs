@@ -139,7 +139,8 @@ test('runScan reads each account, asks Claude once, and saves only what it found
   const sent = [];
   const out = await runScan(ctx, 'scan-1', { claude, f, now: new Date('2026-12-02T12:00:00Z'), send: async (to, n) => sent.push([to, n]) });
   assert.deepEqual(out, { ok: true, found: { recurring: 1, ideas: 0 } });
-  assert.equal(asked.tool_choice.name, 'record_findings');
+  assert.equal(asked.tool_choice.type, 'auto'); // forced tool_choice is a 400 on this model
+  assert.match(asked.messages[0].content, /record_findings/);
   assert.match(asked.messages[0].content, /Netflix Standard \$15\.49/);
   const result = saved.find((x) => x && typeof x === 'object' && x.recurring);
   assert.equal(result.recurring[0].merchant, 'Netflix');
@@ -199,4 +200,29 @@ test('finish keeps the account only for the person the state names', async () =>
   const other = makeState('99999999-2222-3333-4444-555555555555');
   await assert.rejects(finish({ uid: UID }, { code: 'abcdefghijk', state: other }, { ...deps, exchange: async () => { throw new Error('should not exchange'); } }), /someone else/);
   assert.equal(kept.length, 1);
+});
+
+test('gmailRefusal: a missing permission asks for a reconnect, rate limits retry', async () => {
+  const { gmailRefusal } = await import('./finances.mjs');
+  const scope = gmailRefusal(403, 'insufficientPermissions');
+  assert.equal(scope.reconnect, true);
+  assert.match(scope.message, /Connect it again/);
+  assert.equal(gmailRefusal(403, '').reconnect, true);
+  assert.equal(gmailRefusal(403, 'userRateLimitExceeded').retry, true);
+  assert.equal(gmailRefusal(429, 'RESOURCE_EXHAUSTED').retry, true);
+  assert.match(gmailRefusal(403, 'accessNotConfigured').message, /API is turned off/);
+  assert.match(gmailRefusal(400, 'failedPrecondition').message, /isn’t turned on/);
+  assert.equal(gmailRefusal(403, 'accessNotConfigured').reconnect, undefined);
+});
+
+test('listIds retries a rate-limited call, then reads', async () => {
+  const { listIds } = await import('./finances.mjs');
+  let calls = 0;
+  const f = async () => {
+    calls++;
+    if (calls === 1) return new Response(JSON.stringify({ error: { errors: [{ reason: 'rateLimitExceeded' }] } }), { status: 403 });
+    return new Response(JSON.stringify({ messages: [{ id: 'abc' }] }), { status: 200 });
+  };
+  assert.deepEqual(await listIds('t', { f, max: 5 }), ['abc']);
+  assert.equal(calls, 2);
 });
