@@ -21,10 +21,11 @@ import { actions as farmActions, commitFarm, commitFarmWrite } from './farm.mjs'
 import { actions as calendarActions } from './calendar.mjs';
 import { actions as decisionActions } from './decisions.mjs';
 import { actions as wanderActions, commitWander } from './wander.mjs';
+import { actions as learnleafActions, commitLearnleaf } from './learnleaf.mjs';
 
-export const ACTIONS = [...wanderActions, ...kitchenActions, ...farmActions, ...calendarActions, ...decisionActions];
+export const ACTIONS = [...wanderActions, ...kitchenActions, ...farmActions, ...learnleafActions, ...calendarActions, ...decisionActions];
 const BY_NAME = new Map(ACTIONS.map((a) => [a.name, a]));
-const COMMIT = { trip: commitWander, 'item-change': commitWander, 'item-remove': commitWander, travel: commitWander, stay: commitWander, event: commitWander, idea: commitWander, recipe: commitKitchen, shopping: commitKitchen, 'meal-add': commitKitchen, 'meal-change': commitKitchen, 'meal-remove': commitKitchen, 'shopping-tick': commitKitchen, inventory: commitKitchen, chores: commitFarm, 'farm-write': commitFarmWrite };
+const COMMIT = { trip: commitWander, 'item-change': commitWander, 'item-remove': commitWander, travel: commitWander, stay: commitWander, event: commitWander, idea: commitWander, recipe: commitKitchen, shopping: commitKitchen, 'meal-add': commitKitchen, 'meal-change': commitKitchen, 'meal-remove': commitKitchen, 'shopping-tick': commitKitchen, inventory: commitKitchen, chores: commitFarm, 'farm-write': commitFarmWrite, learnleaf: commitLearnleaf };
 
 const DRAFT_NOTE = 'This is only a draft: nothing is saved yet. Show the person exactly what it would do, and call confirm with the draft id only after they say yes. If they want changes, draft again.';
 
@@ -62,8 +63,9 @@ export const draftKey = (id) => createHash('sha256').update(`hive-draft:${id}`).
 
 /** The context a tool runs in, for one person. */
 export function contextFor(person, { db = () => actorDb(), fetchImpl = fetch, now = () => Date.now(), tz = 'America/Chicago', lookup = personById } = {}) {
-  const BASES = { kitchenhub: urls.kitchenhub, galaxyfarm: urls.galaxyfarm, ourden: urls.ourden };
+  const BASES = { kitchenhub: urls.kitchenhub, galaxyfarm: urls.galaxyfarm, ourden: urls.ourden, learnleaf: urls.learnleaf };
   // The household's old site-wide token, only where an app hasn't learned passes.
+  // Never LearnLeaf's: LEARNLEAF_TOKEN is one person's, and these calls act for whoever is asking.
   const TOKENS = { galaxyfarm: 'GALAXYFARM_TOKEN' };
   return {
     person,

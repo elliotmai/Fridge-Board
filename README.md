@@ -394,6 +394,14 @@ KitchenHub. They live in `netlify/lib/actions/`, one file per app:
   person).
 - **GalaxyFarm:** `farm_chores`, `farm_tick_chores` (its board API, as the
   fridge board ticks them).
+- **LearnLeaf** (`learnleaf.mjs`): `learnleaf_summary`, `learnleaf_tasks`,
+  `learnleaf_task`, `learnleaf_subjects`, `learnleaf_projects`,
+  `learnleaf_add_task`, `learnleaf_change_task`, `learnleaf_set_task_status`,
+  `learnleaf_delete_tasks`, `learnleaf_add_subject`, `learnleaf_change_subject`,
+  `learnleaf_add_project`, `learnleaf_change_project`. All through LearnLeaf's
+  personal API with a Hive pass for the person (never the site-wide
+  `LEARNLEAF_TOKEN`, which is one person's); creates send an id made from the
+  draft, so a retried confirm adds nothing twice.
 - **Calendar** (`calendar.mjs`): `calendar_events`, and
   `calendar_free_together`, which reads your Google Calendar and your Our Den
   partner's (or a named housemate's) through Our Den's Google link and uses
