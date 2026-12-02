@@ -891,6 +891,7 @@ function NotifyPage() {
           </ol>
           <p className="set-warn">Your topic works like a password: anyone who has it can read your notifications. Keep it to yourself, and don&rsquo;t paste it into chats.</p>
           <NotifyChoices />
+          <AppKeys />
         </>
       )}
     </>
@@ -965,6 +966,43 @@ function NotifyChoices() {
       </Group>
       {err && <p className="auth-msg bad" role="alert">{err}</p>}
     </>
+  );
+}
+
+/**
+ * Keys Hive makes for apps that send it notifications (MADE_KEYS in
+ * netlify/functions/notify.mjs). Household owners only. The key goes straight
+ * to the clipboard and is never shown, so it can't end up in a screenshot.
+ */
+const MADE_KEY_APPS = [{ id: 'ticketbooth', name: 'Ticket Booth', where: 'In its Apps Script, open Project Settings, then Script properties, and add HIVE_NOTIFY_KEY with this as the value.' }];
+
+function AppKeys() {
+  const [owner, setOwner] = useState(false);
+  const [done, setDone] = useState(null); // { id, ok, text }
+  useEffect(() => { myHousehold().then((h) => setOwner(h?.role === 'owner')).catch(() => setOwner(false)); }, []);
+  if (!owner) return null;
+  const copyKey = async (a) => {
+    setDone(null);
+    const r = await callApi(`/api/notify/app-key?app=${a.id}`);
+    if (!r.ok) return setDone({ id: a.id, ok: false, text: r.data?.error || 'Hive couldn’t get that key. Try again in a moment.' });
+    try {
+      await navigator.clipboard.writeText(r.data.key);
+      setDone({ id: a.id, ok: true, text: 'Copied. Paste it into the app, then copy something else so it leaves your clipboard.' });
+    } catch {
+      setDone({ id: a.id, ok: false, text: 'Your browser blocked the clipboard. Try again from Hive in a browser tab.' });
+    }
+  };
+  return (
+    <Group label="App keys" foot="Each key lets that app send notifications through Hive. Treat it like a password: paste it only where the steps say, never into a chat.">
+      {MADE_KEY_APPS.map((a) => (
+        <div className="set-item" key={a.id}>
+          <span className="set-text"><b>{a.name}</b><small>{a.where}</small>
+            {done?.id === a.id && <span className={`auth-msg ${done.ok ? '' : 'bad'}`} role={done.ok ? 'status' : 'alert'}>{done.text}</span>}
+          </span>
+          <button className="pill" onClick={() => copyKey(a)}>Copy key</button>
+        </div>
+      ))}
+    </Group>
   );
 }
 

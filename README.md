@@ -206,6 +206,10 @@ person only.
   its own as `HIVE_NOTIFY_KEY`), naming the person by Hive id or confirmed
   email: `{ to: { email, household?: true }, title, message, click }`. With
   `household: true` it goes to everyone else in that person's household.
+  Apps that can't hold a Netlify variable (Ticket Booth, in Apps Script) get a
+  key Hive makes from its topic secret (`MADE_KEYS`): the household owner
+  copies it from Settings > Phone notifications > App keys into the app, so
+  the secret is never typed into Netlify or a chat.
 - Keep notification text short and free of private details: the public
   server holds messages for a few hours.
 

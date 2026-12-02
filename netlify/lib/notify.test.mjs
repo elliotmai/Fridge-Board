@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NotifyError, notify, shape, subscription, topicFor } from './notify.mjs';
 import { notifyMessage } from './brain.mjs';
-import { allKeys, appFor, handle, target } from '../functions/notify.mjs';
+import { allKeys, appFor, handle, madeKey, target } from '../functions/notify.mjs';
 
 const U1 = '11111111-1111-4111-8111-111111111111';
 const U2 = '22222222-2222-4222-8222-222222222222';
@@ -167,4 +167,26 @@ test('a Brain message notifies its recipient with who it is from, never what it 
   assert.equal(await notifyMessage(call, 'not-an-id', { send }), false);
   delete process.env.NTFY_TOPIC_SECRET;
   assert.equal(await notifyMessage(call, id, { send }), false);
+});
+
+test('Hive makes Ticket Booth its key: only the owner can copy it, and Hive accepts it', async () => {
+  process.env.NTFY_TOPIC_SECRET = 'test-secret';
+  const r = (path) => new Request(`http://x${path}`);
+  const me = async () => ({ user: { uid: U1 } });
+  const owner = { session: me, role: async () => 'owner' };
+  const res = await handle(r('/api/notify/app-key?app=ticketbooth'), owner);
+  assert.equal(res.status, 200);
+  const { key } = await res.json();
+  assert.equal(key, madeKey('ticketbooth', 'test-secret'));
+  assert.ok(key.length >= 24);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.equal((await handle(r('/api/notify/app-key?app=ticketbooth'), { session: me, role: async () => 'member' })).status, 403);
+  assert.equal((await handle(r('/api/notify/app-key?app=kitchenhub'), owner)).status, 404);
+  assert.equal((await handle(r('/api/notify/app-key?app=ticketbooth'), { session: async () => ({ user: null }) })).status, 401);
+  const keys = allKeys({ NTFY_TOPIC_SECRET: 'test-secret' });
+  const req = new Request('http://x/api/notify', { method: 'POST', headers: { 'x-hive-notify-key': key } });
+  assert.equal(appFor(req, keys), 'ticketbooth');
+  assert.equal(appFor(req, allKeys({ NTFY_TOPIC_SECRET: 'other' })), null);
+  assert.equal(allKeys({}), '');
+  delete process.env.NTFY_TOPIC_SECRET;
 });

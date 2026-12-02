@@ -9,6 +9,8 @@
  *        message you just sent them is waiting (Brain's page calls this after sending)
  *   GET  /api/notify/prefs  → { prefs, apps }              your own settings
  *   POST /api/notify/prefs  { apps_off, quiet_start, quiet_end, time_zone } → { prefs }
+ *   GET  /api/notify/app-key?app=ticketbooth → { app, key }  household owners only:
+ *        the key Hive made for an app in MADE_KEYS, to paste into that app
  *
  * A notification may also say `app` (one of APPS in netlify/lib/notifyCenter.mjs),
  * so people who switched that app off don't get it, and `digest: true` to hold
@@ -27,12 +29,14 @@
  *
  * Environment (Netlify → Project configuration → Environment variables):
  *   HIVE_NOTIFY_KEY_<APP> one more app's key on its own (allKeys below).
+ *                     Apps in MADE_KEYS need none: Hive makes their key from
+ *                     its topic secret, and the owner copies it from Settings.
  *   HIVE_NOTIFY_KEYS  `app=key` pairs, comma separated, one long random key
  *                     per app (e.g. `wander=…,kitchenhub=…`). Each app keeps
  *                     its own as HIVE_NOTIFY_KEY. Secret.
  *   NTFY_TOPIC_SECRET, NTFY_SERVER, NTFY_TOKEN: see netlify/lib/notify.mjs.
  */
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { NotifyError, notify, subscription, topicSecret } from '../lib/notify.mjs';
 import { APPS, cleanPrefs, isApp, prefsFor, savePrefs } from '../lib/notifyCenter.mjs';
 import { admin, adminRead, householdMembers, householdOf } from '../lib/household.mjs';
@@ -41,9 +45,21 @@ import { hiveSession } from '../lib/hiveUser.mjs';
 import { isScreen } from '../lib/screens.mjs';
 import { env, json } from '../lib/shared.mjs';
 
-export const config = { path: ['/api/notify', '/api/notify/me', '/api/notify/test', '/api/notify/message', '/api/notify/prefs'] };
+export const config = { path: ['/api/notify', '/api/notify/me', '/api/notify/test', '/api/notify/message', '/api/notify/prefs', '/api/notify/app-key'] };
 
 const digest = (s) => createHash('sha256').update(String(s)).digest();
+
+/**
+ * Apps whose key Hive makes itself, so the secret never has to be carried to
+ * Netlify by hand: a household owner copies it from Hive Settings straight
+ * into the app (Ticket Booth: its Apps Script properties).
+ */
+export const MADE_KEYS = ['ticketbooth'];
+
+/** The key Hive made for `app` from its topic secret, or null without one. */
+export function madeKey(app, secret = topicSecret()) {
+  return secret ? createHmac('sha256', secret).update(`hive-notify-app:${app}`).digest('base64url') : null;
+}
 
 /**
  * Every app key: HIVE_NOTIFY_KEYS (`app=key,…`) plus one variable per app,
@@ -54,7 +70,9 @@ export function allKeys(vars = process.env) {
   const extra = Object.entries(vars)
     .filter(([k, v]) => /^HIVE_NOTIFY_KEY_[A-Z0-9]+$/.test(k) && v)
     .map(([k, v]) => `${k.slice('HIVE_NOTIFY_KEY_'.length).toLowerCase()}=${v}`);
-  return [vars.HIVE_NOTIFY_KEYS || '', ...extra].filter(Boolean).join(',');
+  const secret = vars === process.env ? topicSecret() : vars.NTFY_TOPIC_SECRET || vars.HIVE_SIGNING_KEY || null;
+  const made = secret ? MADE_KEYS.map((app) => `${app}=${madeKey(app, secret)}`) : [];
+  return [vars.HIVE_NOTIFY_KEYS || '', ...extra, ...made].filter(Boolean).join(',');
 }
 
 /** The app whose key this request carries, or null. */
@@ -70,6 +88,12 @@ export function appFor(req, keys = allKeys()) {
     if (key.length >= 24 && timingSafeEqual(digest(got), digest(key)) && !hit) hit = app;
   }
   return hit;
+}
+
+/** This person's role in their household ('owner', 'member', …), or null. */
+async function roleOf(uid, read = adminRead) {
+  const rows = await read(`household_members?select=role&user_id=eq.${encodeURIComponent(uid)}&order=joined_at&limit=1`, 'core');
+  return rows[0]?.role || null;
 }
 
 /** A Hive id by confirmed email (profiles), or null. */
@@ -108,7 +132,7 @@ export async function target(to, caller, { read = adminRead, household = househo
 }
 
 export async function handle(req, {
-  session = hiveSession, household = householdOf, send = notify, deps = {}, onMessage = sentMessage, readPrefs = prefsFor, writePrefs = savePrefs,
+  session = hiveSession, household = householdOf, send = notify, deps = {}, onMessage = sentMessage, readPrefs = prefsFor, writePrefs = savePrefs, role = roleOf,
 } = {}) {
   const path = new URL(req.url).pathname;
   const app = path === '/api/notify' ? appFor(req) : null;
@@ -123,6 +147,16 @@ export async function handle(req, {
       if (req.method !== 'GET') return json(405, { error: 'GET this' });
       if (!topicSecret()) return json(503, { error: 'Notifications are not set up on Hive' });
       return json(200, subscription(user.uid));
+    }
+    if (path === '/api/notify/app-key') {
+      if (req.method !== 'GET') return json(405, { error: 'GET this' });
+      const which = new URL(req.url).searchParams.get('app');
+      if (!MADE_KEYS.includes(which)) return json(404, { error: 'Hive doesn’t make a key for that app' });
+      if (await role(user.uid) !== 'owner') return json(403, { error: 'Only the household owner can copy app keys' });
+      const key = madeKey(which);
+      if (!key) return json(503, { error: 'Notifications are not set up on Hive' });
+      console.log('[notify] app key copied for', which);
+      return json(200, { app: which, key });
     }
     if (path === '/api/notify/prefs') {
       const apps = APPS.map(([id, name]) => ({ id, name }));
