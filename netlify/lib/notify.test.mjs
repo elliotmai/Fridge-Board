@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NotifyError, notify, shape, subscription, topicFor } from './notify.mjs';
 import { notifyMessage } from './brain.mjs';
-import { appFor, handle, target } from '../functions/notify.mjs';
+import { allKeys, appFor, handle, target } from '../functions/notify.mjs';
 
 const U1 = '11111111-1111-4111-8111-111111111111';
 const U2 = '22222222-2222-4222-8222-222222222222';
@@ -70,6 +70,9 @@ test('app keys: each app its own, long keys only', () => {
   assert.equal(appFor(req('w'.repeat(32)), keys), 'wander');
   assert.equal(appFor(req('abc'), keys), null);
   assert.equal(appFor(req('nope'), keys), null);
+  const all = allKeys({ HIVE_NOTIFY_KEYS: `kitchenhub=${'k'.repeat(32)}`, HIVE_NOTIFY_KEY_TICKETBOOTH: 't'.repeat(32), HIVE_NOTIFY_KEY: 'mine' });
+  assert.equal(appFor(req('t'.repeat(32)), all), 'ticketbooth');
+  assert.equal(appFor(req('k'.repeat(32)), all), 'kitchenhub');
   assert.equal(appFor(req(), keys), null);
 });
 

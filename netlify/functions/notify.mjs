@@ -26,6 +26,7 @@
  *     `to: { user }` for someone in their household.
  *
  * Environment (Netlify → Project configuration → Environment variables):
+ *   HIVE_NOTIFY_KEY_<APP> one more app's key on its own (allKeys below).
  *   HIVE_NOTIFY_KEYS  `app=key` pairs, comma separated, one long random key
  *                     per app (e.g. `wander=…,kitchenhub=…`). Each app keeps
  *                     its own as HIVE_NOTIFY_KEY. Secret.
@@ -44,8 +45,20 @@ export const config = { path: ['/api/notify', '/api/notify/me', '/api/notify/tes
 
 const digest = (s) => createHash('sha256').update(String(s)).digest();
 
+/**
+ * Every app key: HIVE_NOTIFY_KEYS (`app=key,…`) plus one variable per app,
+ * HIVE_NOTIFY_KEY_<APP> (say HIVE_NOTIFY_KEY_TICKETBOOTH), so an app can be
+ * added without rewriting the secret list it can't read back.
+ */
+export function allKeys(vars = process.env) {
+  const extra = Object.entries(vars)
+    .filter(([k, v]) => /^HIVE_NOTIFY_KEY_[A-Z0-9]+$/.test(k) && v)
+    .map(([k, v]) => `${k.slice('HIVE_NOTIFY_KEY_'.length).toLowerCase()}=${v}`);
+  return [vars.HIVE_NOTIFY_KEYS || '', ...extra].filter(Boolean).join(',');
+}
+
 /** The app whose key this request carries, or null. */
-export function appFor(req, keys = env('HIVE_NOTIFY_KEYS', '')) {
+export function appFor(req, keys = allKeys()) {
   const got = req.headers.get('x-hive-notify-key') || '';
   if (!got) return null;
   let hit = null;
