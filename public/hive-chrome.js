@@ -55,7 +55,7 @@
     + '.hive-btn svg{width:18px;height:18px;flex:none}'
     + '.hive-btn.tab{flex-direction:column;gap:3px;height:auto;padding:4px 10px;background:none;font-size:11px;font-weight:500}'
     + '.hive-btn.tab:hover{background:none;opacity:.8}.hive-btn.tab svg{width:20px;height:20px}'
-    + '[data-hive-slot]:empty{display:none}[data-hive-slot]{display:inline-flex;flex:none}';
+    + '[data-hive-slot]:empty{display:none}[data-hive-slot]{display:inline-flex;align-items:center;justify-content:center}';
 
   function button(kind) {
     var b = document.createElement('button');
