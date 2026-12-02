@@ -424,8 +424,9 @@ export async function analyze(text, { claude, today, emails, model = MODEL }) {
     fallbacks: 'default',
     system: SYSTEM.replace('{TODAY}', today),
     tools: [RECORD_TOOL],
-    tool_choice: { type: 'tool', name: RECORD_TOOL.name },
-    messages: [{ role: 'user', content: text }],
+    // This model refuses forced tool_choice ("tool"/"any"), so ask in words and check below.
+    tool_choice: { type: 'auto', disable_parallel_tool_use: true },
+    messages: [{ role: 'user', content: `${text}\n\nRecord what you found by calling record_findings once, even if you found nothing.` }],
   });
   if (response.stop_reason === 'refusal') throw new FinanceError(502, 'Claude declined to read these emails.');
   const use = response.content.find((b) => b.type === 'tool_use' && b.name === RECORD_TOOL.name);

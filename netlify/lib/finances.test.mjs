@@ -139,7 +139,8 @@ test('runScan reads each account, asks Claude once, and saves only what it found
   const sent = [];
   const out = await runScan(ctx, 'scan-1', { claude, f, now: new Date('2026-12-02T12:00:00Z'), send: async (to, n) => sent.push([to, n]) });
   assert.deepEqual(out, { ok: true, found: { recurring: 1, ideas: 0 } });
-  assert.equal(asked.tool_choice.name, 'record_findings');
+  assert.equal(asked.tool_choice.type, 'auto'); // forced tool_choice is a 400 on this model
+  assert.match(asked.messages[0].content, /record_findings/);
   assert.match(asked.messages[0].content, /Netflix Standard \$15\.49/);
   const result = saved.find((x) => x && typeof x === 'object' && x.recurring);
   assert.equal(result.recurring[0].merchant, 'Netflix');
