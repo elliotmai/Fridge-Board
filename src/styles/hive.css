@@ -466,6 +466,9 @@ p.w-note { text-decoration: none; }
    (an app's bottom tabs would sit under it, and fight the swipe home) and, turned
    sideways, the notch. The bar's color fills the inset; it's 0 elsewhere. */
 .frame { flex: 1; min-height: 0; width: auto; border: 0; background: var(--surface); margin: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+/* An app that draws its own Hive button (public/hive-chrome.js): no Hive bar, so the frame keeps clear of the notch itself. */
+.frame-bar[hidden] { display: none; }
+.frame-view.owned .frame { margin-top: env(safe-area-inset-top, 0px); }
 .frame-missing { flex: 1; display: grid; place-content: center; justify-items: center; gap: 10px; text-align: center; padding: var(--s5); color: var(--muted); }
 .frame-missing h2 { color: var(--ink); font-size: var(--t-lg); font-weight: 800; margin: var(--s2) 0 0; }
 

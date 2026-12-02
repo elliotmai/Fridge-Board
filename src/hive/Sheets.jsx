@@ -257,20 +257,22 @@ export function StackSheet({ stack, layout, setLayout, onClose }) {
  * Open in its own tab. (No swipe-up home bar at the bottom: it fought the
  * device's own home gesture.)
  */
-export function AppFrame({ id, visible, onHome, path, desk, pane, custom, onPath, onBeside, onClosePane, picker }) {
+export function AppFrame({ id, visible, onHome, path, desk, pane, custom, onPath, onBeside, onClosePane, picker, ownBar, reload = 0 }) {
   const a = CATALOG[id];
   const [nonce, setNonce] = useState(0);
   const src = appUrl(id, path?.path);
   // A fresh load (reload, or a shortcut to another page) isn't ready until it loads; an app not online yet is ready at once.
-  useEffect(() => { if (a.url) forgetFrame(id); else markFrameReady(id); }, [id, nonce, path?.n, a.url]);
+  useEffect(() => { if (a.url) forgetFrame(id); else markFrameReady(id); }, [id, nonce, reload, path?.n, a.url]);
   // On a laptop the sidebar is the way home, so the bar holds the app's own
   // pages instead (its shortcuts, opened right here) and "Open beside".
   const jumps = desk ? (a.shortcuts || []).filter((s) => s.path.startsWith('/')) : [];
   return (
     // Parked, not removed, when not showing: kept laid out and loaded (hidden
     // with visibility), so opening it again is instant and costs no layout.
-    <div className={`frame-view ${visible ? '' : 'parked'}${pane ? ` pane-${pane}` : ''}`} data-app-view={id} aria-hidden={visible ? undefined : 'true'} inert={visible ? undefined : ''}>
-      <div className="frame-bar" style={{ '--c': a.color }}>
+    <div className={`frame-view ${visible ? '' : 'parked'}${pane ? ` pane-${pane}` : ''}${ownBar ? ' owned' : ''}`} data-app-view={id} aria-hidden={visible ? undefined : 'true'} inert={visible ? undefined : ''}>
+      {/* An app with its own Hive button (public/hive-chrome.js) is the only header: Hive's bar steps aside. */}
+      {ownBar && picker && <div className="frame-pickhost">{picker}</div>}
+      <div className="frame-bar" style={{ '--c': a.color }} hidden={ownBar}>
         {desk ? (
           <span className="frame-who"><AppIcon id={id} custom={custom} size={26} /><b>{appLook(id, custom).name}</b></span>
         ) : (
@@ -304,10 +306,10 @@ export function AppFrame({ id, visible, onHome, path, desk, pane, custom, onPath
             )}
           </span>
         )}
-        {picker}
+        {!ownBar && picker}
       </div>
       {a.url ? (
-        <iframe key={`${nonce}:${path?.n || 0}`} className="frame" src={src} title={a.name} data-app={id}
+        <iframe key={`${nonce + reload}:${path?.n || 0}`} className="frame" src={src} title={a.name} data-app={id}
           onLoad={() => markFrameReady(id)}
           allow="geolocation; camera; microphone; clipboard-read; clipboard-write; fullscreen; web-share" />
       ) : (
