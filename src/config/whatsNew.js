@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.02.3',
+    date: 'December 2026',
+    items: [
+      'The Pool app is now House Sensors, with a thermometer tile. Its alerts only come from sensors you have switched on, and the freeze warning no longer mentions a pool.',
+    ],
+  },
+  {
     version: '2026.12.02.2',
     date: 'December 2026',
     items: [
@@ -24,7 +31,6 @@ export const WHATS_NEW = [
     date: 'December 2026',
     items: [
       'Phone notifications from every app: Wander, Our Den, KitchenHub, GalaxyFarm, Pool, LearnLeaf, Side Quest and Ticket Booth all buzz the same ntfy topic. In Settings, then Phone notifications, choose which apps can notify you and set quiet hours. Reminders that can wait come together at 9 AM.',
-      'The Pool app is now House Sensors, with a thermometer tile. Its alerts only come from sensors you have switched on, and the freeze warning no longer mentions a pool.',
       'Household owners can copy Ticket Booth its notification key from Settings, so it never has to be pasted anywhere else.',
     ],
   },
