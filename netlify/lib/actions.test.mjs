@@ -363,3 +363,32 @@ test('farm_sires lists the bulls for a cow, blocked ones with why, and asks when
   assert.match(await action.run(ctx, { cow: 'waller' }), /Name one\.\n- Waller 52 · id A1\n- Waller 61 · id A2/);
   assert.equal(await action.run(ctx, {}), 'Name the cow.');
 });
+
+test('farm_tank, farm_tank_matches and farm_tank_link: the tank, who a bull could be, and a drafted link', async () => {
+  const find = (name) => farmActions.find((a) => a.name === name);
+  const calls = [];
+  const answers = {
+    '/api/board/v1/tank?unlinked=1': { bulls: [{ sire: 'Montego Bay', breeds: ['Maine-Anjou'], straws: 29, lines: [{ id: 'S1', straws: 20, where: 'Gold tank, canister 1' }, { id: 'S2', straws: 9 }], partlyLinked: false }], lines: 2, linked: 0, unlinked: 1, breeds: ['Maine-Anjou'] },
+    '/api/board/v1/tank/matches?sire=Montego': { catalog: 'searched', notLookedUp: [], bulls: [{ sire: 'Montego Bay', breeds: ['Maine-Anjou'], straws: 29, otherBreeds: ['Montego Bay (Angus)'], matches: [{ source: 'catalog', association: 'Maine-Anjou', regNumber: 'MA400001', name: 'ZNT Montego Bay', breeds: ['Maine-Anjou'], confidence: 'likely', reason: 'Same name apart from a herd prefix.', tests: ['TH free'] }] }] },
+    '/api/board/v1/tank/link': { ok: true, saved: false, sire: 'Montego Bay', bull: { id: 'E1', name: 'ZNT Montego Bay', regNumber: 'MA400001' }, lines: [{ id: 'S1', straws: 20 }, { id: 'S2', straws: 9 }], linkedElsewhere: [], created: ['Old Sire (sire)', 'ZNT Montego Bay'], reused: [], suggested: [] },
+  };
+  const ctx = { now: () => 1000, async fetchApp(app, path, opts) { calls.push({ path, opts }); return { status: 200, body: answers[path] }; } };
+
+  const tank = await find('farm_tank').run(ctx, { unlinked_only: true });
+  assert.match(tank, /- Montego Bay: 29 straws \(20 in Gold tank, canister 1; 9\), Maine-Anjou; not linked/);
+
+  const matches = await find('farm_tank_matches').run(ctx, { sire: 'Montego' });
+  assert.match(matches, /- likely: ZNT Montego Bay \[catalog, Maine-Anjou MA400001\], Maine-Anjou\. Same name apart from a herd prefix\. Tests: TH free\./);
+  assert.match(matches, /Left out, other breeds: Montego Bay \(Angus\)/);
+
+  const link = find('farm_tank_link');
+  assert.match((await link.prepare(ctx, { sire: 'Montego Bay' })).error, /either id/);
+  const draft = await link.prepare(ctx, { sire: 'Montego Bay', association: 'Maine-Anjou', reg_number: 'MA400001' });
+  assert.deepEqual(calls.at(-1).opts.body, { sire: 'Montego Bay', association: 'Maine-Anjou', regNumber: 'MA400001', dryRun: true });
+  assert.match(draft.summary, /Link 2 straw lines of Montego Bay \(29 straws\) to ZNT Montego Bay \(MA400001\)\.\nBring across from the catalog: Old Sire \(sire\), ZNT Montego Bay\./);
+
+  answers['/api/board/v1/tank/link'] = { ...answers['/api/board/v1/tank/link'], saved: true };
+  const done = await commitFarmWrite(ctx, draft.plan, 'draft-key-1');
+  assert.deepEqual(calls.at(-1).opts.body, { sire: 'Montego Bay', association: 'Maine-Anjou', regNumber: 'MA400001', key: 'draft-key-1', at: 1000 });
+  assert.equal(done, 'Linked 2 straw lines of Montego Bay to ZNT Montego Bay, and brought 2 records across from the catalog.');
+});
