@@ -91,7 +91,7 @@ test('clean keeps only known shapes, within limits', () => {
   assert.deepEqual([n.key, n.merchant, n.currency, n.account, n.evidence, n.next_charge], ['sub:netflix', 'Netflix', 'USD', 'me@gmail.com', ['abc'], '2026-12-14']);
   assert.deepEqual([g.amount, g.currency, g.cadence, g.status, g.account, g.last_charged], [null, 'USD', 'irregular', 'active', null, null]);
   assert.equal(out.ideas.length, 1);
-  assert.equal(out.ideas[0].key, 'save:duplicate:hulu+netflix');
+  assert.equal(out.ideas[0].key, 'save:duplicate - hulu+netflix');
   assert.equal(out.ideas[0].monthly_savings, 7.99);
   assert.match(keyFor('sub', 'Disney+ / Hulu™'), /^(sub|save):[a-z0-9 ._&+-]{1,120}$/);
   assert.equal(monthly({ amount: 120, cadence: 'yearly' }), 10);
@@ -225,4 +225,43 @@ test('listIds retries a rate-limited call, then reads', async () => {
   };
   assert.deepEqual(await listIds('t', { f, max: 5 }), ['abc']);
   assert.equal(calls, 2);
+});
+
+test('keyFor: every key fits money.marks, including savings ideas and non-Latin names', async () => {
+  const { keyFor, fixKey, KEY_RE, clean } = await import('./finances.mjs');
+  const out = clean({
+    recurring: [{ merchant: 'Netflix', amount: 15.49, currency: 'USD', cadence: 'monthly', status: 'active' }, { merchant: 'ネットフリックス', amount: 9, currency: 'USD', cadence: 'monthly', status: 'active' }],
+    ideas: [{ kind: 'cancel', title: 'Drop the duplicate: music', detail: 'x', merchants: ['Spotify', 'Apple Music'] }, { kind: 'switch', title: 'Café plan', detail: 'y', merchants: [] }],
+  });
+  const keys = [...out.recurring, ...out.ideas].map((x) => x.key);
+  assert.ok(keys.length >= 3);
+  for (const k of keys) assert.match(k, KEY_RE);
+  assert.match(keyFor('sub', '日本'), KEY_RE);
+  assert.match(fixKey('save:cancel:apple music+spotify'), KEY_RE);
+  assert.equal(fixKey('sub:netflix'), 'sub:netflix');
+});
+
+test('end to end: every finding a scan makes, and every one an older scan saved, can be marked', async () => {
+  const { analyze } = await import('./finances.mjs');
+  const claude = { beta: { messages: { create: async () => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', name: 'record_findings', input: {
+    recurring: [{ merchant: 'Spotify', amount: 11.99, currency: 'USD', cadence: 'monthly', status: 'active' }, { merchant: 'Ünïcode Gym', amount: 30, currency: 'USD', cadence: 'monthly', status: 'trial' }],
+    ideas: [{ kind: 'duplicate', title: 'Two music apps', detail: 'Pick one.', merchants: ['Spotify', 'Apple Music'] }, { kind: 'annual', title: 'Pay yearly', detail: 'Cheaper.', merchants: [] }],
+  } }] }) } } };
+  const found = await analyze('digest', { claude, today: '2026-12-02', emails: [] });
+  const old = { recurring: [{ key: 'sub:netflix' }], ideas: [{ key: 'save:duplicate:apple music+spotify' }] };
+  const req = (body) => new Request('https://hive.test/api/finances/marks', { method: 'POST', body: JSON.stringify(body), headers: { authorization: 'Bearer t' } });
+  const saved = [];
+  const scanRow = { id: 's', result: old };
+  const me = { verify: async () => ({ uid: UID }), context: () => ({ as: async (fn) => fn(Object.assign(async (strings, ...vals) => {
+    const q = strings.join('?');
+    if (q.includes('insert into money.marks')) { saved.push(vals[0]); return []; }
+    if (q.includes("status = 'done'")) return [structuredClone(scanRow)];
+    return [];
+  }, { json: (v) => v })) }) };
+  const res = await handle(new Request('https://hive.test/api/finances', { headers: { authorization: 'Bearer t' } }), {}, me);
+  const got = (await res.json()).scan.result;
+  const keys = [...found.recurring, ...found.ideas, ...got.recurring, ...got.ideas].map((x) => x.key);
+  assert.equal(keys.length, 6);
+  for (const key of keys) assert.equal((await handle(req({ key, mark: 'hidden' }), {}, me)).status, 200, key);
+  assert.equal(saved.length, 6);
 });

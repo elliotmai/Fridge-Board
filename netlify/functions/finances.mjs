@@ -15,7 +15,7 @@
  */
 import { contextFor } from '../lib/actions/index.mjs';
 import {
-  FinanceError, authUrl, denFor, exchangeCode, hiveUrl, kickScan, latest, myAccounts, readState, removeAccount, saveAccount, setMark, startScan,
+  FinanceError, KEY_RE, authUrl, denFor, exchangeCode, hiveUrl, kickScan, latest, myAccounts, readState, removeAccount, saveAccount, setMark, startScan,
 } from '../lib/finances.mjs';
 import { json } from '../lib/shared.mjs';
 import { verifySupabaseToken } from '../lib/supabaseToken.mjs';
@@ -24,7 +24,7 @@ export const config = { path: ['/api/finances', '/api/finances/connect', '/api/f
 
 const ID = /^[0-9a-f-]{36}$/i;
 const MARKS = new Set(['canceled', 'not_recurring', 'hidden', 'keep']);
-const KEY = /^(sub|save):[a-z0-9 ._&+-]{1,120}$/;
+const KEY = KEY_RE;
 
 /** Back to Hive's Finances, with what happened. */
 const back = (q) => new Response(null, { status: 302, headers: { location: `${hiveUrl()}/?${new URLSearchParams(q)}#finances`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });

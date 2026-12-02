@@ -35,7 +35,7 @@
  *
  * Tokens are never logged. Outside calls take `f` (fetch) for the tests.
  */
-import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createHash, createDecipheriv, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
 import { GOOGLE_CLIENT_ID } from '../../src/config/google.js';
 import { env } from './shared.mjs';
 
@@ -443,9 +443,22 @@ const cur = (v) => (typeof v === 'string' && /^[A-Za-z]{3}$/.test(v) ? v.toUpper
 const oneOf = (v, list, d) => (list.includes(v) ? v : d);
 
 /** The key a mark is kept under: "sub:netflix", "save:duplicate:hulu+netflix". */
+export const KEY_RE = /^(sub|save):[a-z0-9 ._&+-]{1,120}$/;
+const keyText = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9 ._&+-]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** A stable key for marks: only the characters money.marks allows, never empty. */
 export function keyFor(kind, ...parts) {
-  const k = parts.map((p) => String(p || '').toLowerCase().replace(/[^a-z0-9 ._&+-]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean).join(kind === 'save' ? ':' : ' ');
-  return `${kind}:${k}`.slice(0, 124);
+  let k = parts.map(keyText).filter(Boolean).join(' - ').slice(0, 120).trim();
+  if (!k) k = `x${createHash('sha256').update(parts.map(String).join('|')).digest('hex').slice(0, 16)}`;
+  return `${kind}:${k}`;
+}
+
+/** Keys saved by older scans (save keys joined with ':') made valid the same way. */
+export function fixKey(key) {
+  const m = String(key || '').match(/^(sub|save):(.*)$/s);
+  if (!m) return key;
+  if (KEY_RE.test(key)) return key;
+  return keyFor(m[1], ...m[2].split(':'));
 }
 
 /** Only what the tool promised, within limits; anything else is dropped. Same merchant twice: the first stays. */
@@ -533,6 +546,7 @@ export async function startScan(ctx) {
 export async function latest(ctx) {
   return ctx.as(async (tx) => {
     const [done] = await tx`select id, started_at, finished_at, emails_read, result from money.scans where status = 'done' order by started_at desc limit 1`;
+    for (const list of [done?.result?.recurring, done?.result?.ideas]) for (const it of list || []) it.key = fixKey(it.key);
     const [last] = await tx`select id, status, started_at, finished_at, error from money.scans order by started_at desc limit 1`;
     const marks = await tx`select key, mark, marked_at from money.marks`;
     return { done: done || null, last: last || null, marks };
