@@ -76,7 +76,7 @@
     var named = el.getAttribute && el.getAttribute('data-track');
     if (named) return personal() ? slug(named) : short(named);
     if (personal()) return null;
-    return short(el.getAttribute('aria-label') || el.getAttribute('title') || (el.tagName === 'INPUT' ? el.value && el.type !== 'text' ? el.value : el.name : el.textContent));
+    return short(el.getAttribute('aria-label') || el.getAttribute('title') || (el.tagName === 'INPUT' ? (/^(submit|button)$/.test(el.type) ? el.value : el.name) : el.textContent));
   }
   function fieldName(el) {
     var n = el.getAttribute('data-track') || el.getAttribute('name') || el.id || '';
