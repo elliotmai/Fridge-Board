@@ -15,7 +15,7 @@
  */
 import { contextFor } from '../lib/actions/index.mjs';
 import {
-  FinanceError, authUrl, exchangeCode, hiveUrl, kickScan, latest, myAccounts, readState, removeAccount, saveAccount, setMark, startScan,
+  FinanceError, authUrl, denFor, exchangeCode, hiveUrl, kickScan, latest, myAccounts, readState, removeAccount, saveAccount, setMark, startScan,
 } from '../lib/finances.mjs';
 import { json } from '../lib/shared.mjs';
 import { verifySupabaseToken } from '../lib/supabaseToken.mjs';
@@ -52,7 +52,7 @@ export function callback(url) {
 export async function finish(person, body, { ctx, exchange = exchangeCode, save = saveAccount, kick = kickScan, start = startScan } = {}) {
   const uid = readState(body?.state);
   if (uid !== person.uid) throw new FinanceError(403, 'That Google link was started by someone else’s Hive account, so nothing was connected.');
-  const { email, refreshToken } = await exchange(body?.code);
+  const { email, refreshToken } = await exchange(body?.code, { den: denFor(ctx) });
   await save(ctx, email, refreshToken);
   // A first look straight away, so the list fills in while they watch.
   const scan = await start(ctx).catch(() => null);

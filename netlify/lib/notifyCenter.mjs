@@ -25,7 +25,7 @@ export const APPS = [
   ['den', 'Our Den'],
   ['kitchenhub', 'KitchenHub'],
   ['galaxyfarm', 'GalaxyFarm'],
-  ['pool', 'Pool'],
+  ['pool', 'House Sensors'],
   ['learnleaf', 'LearnLeaf'],
   ['sidequest', 'Side Quest'],
   ['ticketbooth', 'Ticket Booth'],

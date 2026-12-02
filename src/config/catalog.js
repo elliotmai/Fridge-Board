@@ -35,7 +35,7 @@ export const CATALOG = {
     shortcuts: [{ label: 'Shopping list', path: APPS.kitchenhub.paths.shopping }, { label: 'Meal plan', path: APPS.kitchenhub.paths.mealPlan }, { label: 'Events', path: APPS.kitchenhub.paths.events }, { label: 'What’s in the fridge', path: APPS.kitchenhub.paths.inventory }] },
   // Let's Eat is part of KitchenHub now: the tile opens KitchenHub's events.
   letseat: { name: "Let's Eat", url: `${APPS.kitchenhub.url}${APPS.kitchenhub.paths.events}`, color: '#c2553a', glyph: 'fork', audience: 'anyone', blurb: 'Holiday meals and shopping by store, in KitchenHub.' },
-  pool: { name: 'Pool Heater', url: 'https://pool.flyingdoublemranch.com', color: '#1f7fa6', glyph: 'wave', audience: 'household', blurb: 'Live pool and heater temperatures.' },
+  pool: { name: 'House Sensors', url: 'https://sensors.flyingdoublemranch.com', color: '#1f7fa6', glyph: 'thermo', audience: 'household', blurb: 'Live temperature and humidity from sensors around the house.' },
   // hive: existing Property Care accounts sign in with Hive (inside Hive and on its own address).
   property: { name: 'Property Care', url: 'https://landlord-property-maintenance.netlify.app', hive: true, color: '#56606b', glyph: 'wrench', audience: 'anyone', blurb: 'Work orders for landlords and residents.' },
   ourden: { name: 'Our Den', url: 'https://den.flyingdoublemranch.com', color: '#4b3b78', glyph: 'moon', audience: 'invite', blurb: 'A private space for two, across the distance.' },

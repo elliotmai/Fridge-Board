@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  authUrl, clean, digest, emailFromIdToken, exchangeCode, keyFor, makeState, messageText, monthly, readState, runScan, scanKeyOk, scanKey, seal, senderOf, unseal,
+  accessToken, authUrl, clean, digest, emailFromIdToken, exchangeCode, keyFor, makeState, messageText, monthly, readState, runScan, scanKeyOk, scanKey, seal, senderOf, unseal,
 } from './finances.mjs';
 import { handle, callback, finish } from '../functions/finances.mjs';
 import { GOOGLE_CLIENT_ID } from '../../src/config/google.js';
@@ -47,6 +47,25 @@ test('exchangeCode needs Gmail read, a refresh token, and an email for our clien
   await assert.rejects(exchangeCode('a-long-code-123', { f: f('openid email') }), /Read your email/);
   await assert.rejects(exchangeCode('a-long-code-123', { f: f('https://www.googleapis.com/auth/gmail.readonly', null) }), /lasting key/);
   assert.equal(emailFromIdToken(`x.${b64({ aud: 'someone-else', email: 'a@b.c' })}.y`), null);
+});
+
+test('without a secret on Hive, Our Den does the Google steps', async () => {
+  const saved = process.env.GOOGLE_CLIENT_SECRET;
+  delete process.env.GOOGLE_CLIENT_SECRET;
+  try {
+    const idt = `x.${b64({ aud: GOOGLE_CLIENT_ID, email: 'me@gmail.com', email_verified: true })}.y`;
+    const asked = [];
+    const den = async (body) => { asked.push(body); return body.action === 'exchange'
+      ? { status: 200, body: { scope: 'openid email https://www.googleapis.com/auth/gmail.readonly', refresh_token: 'r-token', id_token: idt } }
+      : { status: 200, body: { access_token: 'fresh' } }; };
+    const google = async () => { throw new Error('Hive must not call Google’s token endpoint itself'); };
+    assert.deepEqual(await exchangeCode('a-long-code-123', { f: google, den }), { email: 'me@gmail.com', refreshToken: 'r-token' });
+    assert.equal(asked[0].action, 'exchange');
+    assert.match(asked[0].redirectUri, /\/api\/finances\/google\/callback$/);
+    assert.equal(await accessToken('1//refresh', { f: google, den }), 'fresh');
+    await assert.rejects(accessToken('1//refresh', { den: async () => ({ status: 409, body: { error: 'revoked', revoked: true } }) }), (e) => e.revoked === true);
+    await assert.rejects(accessToken('1//refresh', {}), /can’t reach/);
+  } finally { process.env.GOOGLE_CLIENT_SECRET = saved; }
 });
 
 test('email text: plain first, HTML stripped, links dropped', () => {

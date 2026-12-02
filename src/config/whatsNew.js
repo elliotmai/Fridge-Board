@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.02.3',
+    date: 'December 2026',
+    items: [
+      'The Pool app is now House Sensors, with a thermometer tile. Its alerts only come from sensors you have switched on, and the freeze warning no longer mentions a pool.',
+    ],
+  },
+  {
     version: '2026.12.02.2',
     date: 'December 2026',
     items: [

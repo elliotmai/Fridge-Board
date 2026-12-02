@@ -111,3 +111,37 @@ export function listenForUsage(onBatch) {
   window.addEventListener('message', onMessage);
   return () => window.removeEventListener('message', onMessage);
 }
+
+/**
+ * One header per app (public/hive-chrome.js): an app with a Hive button in
+ * its own header asks Hive to step aside (`hive:chrome?`, or `has: false` on a
+ * page without one, to bring Hive's bar back), then reports taps
+ * on it (`hive:home`) and asks for Hive's menu beside it (`hive:menu`, with
+ * the button's rect in the app's viewport). Only a frame Hive opened, only
+ * from that app's own address. Hive answers the ask with `hive:chrome`.
+ * Returns a function that stops listening.
+ */
+export function listenForChrome({ onAsk, onHome, onMenu }) {
+  const onMessage = (e) => {
+    const t = e.data?.type;
+    if (t !== 'hive:chrome?' && t !== 'hive:home' && t !== 'hive:menu') return;
+    const frame = frameFor(e.source);
+    const id = frame?.dataset.app;
+    const origin = id && originOf(id);
+    if (!origin || e.origin !== origin) return;
+    if (t === 'hive:chrome?') {
+      const has = e.data.has !== false;
+      onAsk(id, has);
+      if (has) frame.contentWindow.postMessage({ type: 'hive:chrome', v: 1 }, origin);
+    } else if (t === 'hive:home') {
+      onHome(id);
+    } else {
+      const r = e.data.rect || {};
+      const f = frame.getBoundingClientRect();
+      const n = (v) => (Number.isFinite(v) ? v : 0);
+      onMenu(id, { left: f.left + n(r.left), top: f.top + n(r.top), width: n(r.width), height: n(r.height), right: f.left + n(r.left) + n(r.width), bottom: f.top + n(r.top) + n(r.height) });
+    }
+  };
+  window.addEventListener('message', onMessage);
+  return () => window.removeEventListener('message', onMessage);
+}

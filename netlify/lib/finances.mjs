@@ -24,9 +24,13 @@
  * money), nothing goes to Hive Brain, and usage tracking never names what's
  * on these screens (the view is [data-private]).
  *
- * Environment: GOOGLE_CLIENT_SECRET (the secret of the Google OAuth client in
- * src/config/google.js, the same one Our Den has), ANTHROPIC_API_KEY,
- * HIVE_SIGNING_KEY, HIVE_ACTOR_DATABASE_URL. Optional: GOOGLE_CLIENT_ID.
+ * The OAuth client's secret lives in Our Den (the same client as its Google
+ * link), so trading Google's code and refreshing a token go through Our Den
+ * (ourden /api/board/google/finances, as the person, storing nothing).
+ * Setting GOOGLE_CLIENT_SECRET on Hive makes Hive do those itself.
+ *
+ * Environment: ANTHROPIC_API_KEY, HIVE_SIGNING_KEY, HIVE_ACTOR_DATABASE_URL.
+ * Optional: GOOGLE_CLIENT_SECRET, GOOGLE_CLIENT_ID.
  * Google Cloud must list `${URL}/api/finances/google/callback` as a redirect.
  *
  * Tokens are never logged. Outside calls take `f` (fetch) for the tests.
@@ -50,10 +54,28 @@ export class FinanceError extends Error {
 export const hiveUrl = () => env('URL', 'https://hive.flyingdoublemranch.com').replace(/\/$/, '');
 export const redirectUri = () => `${hiveUrl()}${CALLBACK_PATH}`;
 const clientId = () => env('GOOGLE_CLIENT_ID', GOOGLE_CLIENT_ID);
-function clientSecret() {
-  const s = env('GOOGLE_CLIENT_SECRET');
-  if (!s) throw new FinanceError(503, 'Hive needs GOOGLE_CLIENT_SECRET before it can connect email accounts.');
-  return s;
+/** Hive's own copy of the client secret, if it has one; otherwise Our Den does the steps that need it. */
+const localSecret = () => env('GOOGLE_CLIENT_SECRET');
+
+/**
+ * The two Google steps that need the client secret, done by Our Den, which
+ * holds it (ourden netlify/lib/financesGoogle.mjs). `den(body)` posts to Our
+ * Den as the person (ctx.fetchApp) and resolves { status, body }.
+ */
+export const denFor = (ctx) => (body) => ctx.fetchApp('ourden', '/api/board/google/finances', { method: 'POST', body, timeoutMs: 15000 });
+
+async function tokenCall(params, { f, den }) {
+  if (localSecret()) return postForm(f, TOKEN, { client_id: clientId(), client_secret: localSecret(), ...params });
+  if (!den) throw new FinanceError(503, 'Hive can’t reach Google’s sign-in just now.');
+  const body = params.grant_type === 'authorization_code'
+    ? { action: 'exchange', code: params.code, redirectUri: params.redirect_uri }
+    : { action: 'refresh', refreshToken: params.refresh_token };
+  let r;
+  try { r = await den(body); } catch { throw new FinanceError(502, 'Couldn’t reach Our Den, which talks to Google for Finances. Try again.'); }
+  if (r.status === 200) return { ok: true, data: r.body || {} };
+  if (r.body?.revoked) return { ok: false, data: { error: 'invalid_grant' } };
+  console.warn('[finances] Our Den answered', r.status, r.body?.error || '');
+  return { ok: false, data: { error: r.body?.error || `Our Den answered ${r.status}` } };
 }
 
 /* ------------------------------------------------------ token encryption -- */
@@ -142,9 +164,9 @@ export function emailFromIdToken(idToken) {
 }
 
 /** Trade Google's code for { email, refreshToken }; refuses a grant without read-only Gmail. */
-export async function exchangeCode(code, { f = fetch } = {}) {
+export async function exchangeCode(code, { f = fetch, den } = {}) {
   if (typeof code !== 'string' || code.length < 10 || code.length > 2048) throw new FinanceError(400, 'Google didn’t send a code. Try again.');
-  const { ok, data } = await postForm(f, TOKEN, { client_id: clientId(), client_secret: clientSecret(), code, redirect_uri: redirectUri(), grant_type: 'authorization_code' });
+  const { ok, data } = await tokenCall({ code, redirect_uri: redirectUri(), grant_type: 'authorization_code' }, { f, den });
   if (!ok) throw new FinanceError(502, 'Google wouldn’t finish connecting that account. Try again.');
   const scopes = new Set(String(data.scope || '').split(/\s+/));
   if (!scopes.has(GMAIL_READ)) throw new FinanceError(400, 'Tick “Read your email” on Google’s screen so Finances can look for subscriptions.');
@@ -155,8 +177,8 @@ export async function exchangeCode(code, { f = fetch } = {}) {
 }
 
 /** A fresh access token; `revoked` on the error when Google no longer accepts the refresh token. */
-export async function accessToken(refreshToken, { f = fetch } = {}) {
-  const { ok, data } = await postForm(f, TOKEN, { client_id: clientId(), client_secret: clientSecret(), refresh_token: refreshToken, grant_type: 'refresh_token' });
+export async function accessToken(refreshToken, { f = fetch, den } = {}) {
+  const { ok, data } = await tokenCall({ refresh_token: refreshToken, grant_type: 'refresh_token' }, { f, den });
   if (ok && data.access_token) return data.access_token;
   if (data.error === 'invalid_grant') throw Object.assign(new FinanceError(409, 'Google stopped accepting this account. Connect it again.'), { revoked: true });
   throw new FinanceError(502, `Google answered: ${data.error || 'no token'}`);
@@ -510,7 +532,7 @@ export async function runScan(ctx, scanId, { claude, f = fetch, now = new Date()
     const problems = [];
     for (const a of accounts) {
       try {
-        const token = await accessToken(unseal(a.token_cipher), { f });
+        const token = await accessToken(unseal(a.token_cipher), { f, den: ctx.fetchApp ? denFor(ctx) : undefined });
         read.push({ email: a.email, ...(await readAccount(token, a.email, { f })) });
         await ctx.as((tx) => tx`update money.accounts set last_error = null where id = ${a.id}`);
       } catch (e) {

@@ -22,6 +22,7 @@ changed.
 | **Clock screen** | For the fridge: the time, big, beside (landscape) or above (portrait) two widget stacks that still work. Dim red from 9 pm. Tap the clock on a tablet, or Settings → When left alone → Show the clock screen. Choose what it shows in Wallpaper & home screen. |
 | **Search** | Swipe down, or tap the dots. Finds apps and what's in them: tasks (LearnLeaf and Google), calendar events, trips, shopping, meals, chores. Each result opens the app it comes from, at the right page (Google Calendar and Google Tasks in a new tab). With nothing typed: recent apps and today. |
 | **Inside or in a tab** | Apps open inside Hive by default. In a frame a browser gives an app separate storage, so it asks you to sign in again unless it supports Sign in with Hive. Settings → Open apps inside Hive turns that off for all apps; an app's long-press menu does it for one. |
+| **One header** | An app that includes Hive's `public/hive-chrome.js` and puts `<span data-hive-slot></span>` at the left of its own header gets a Hive button there inside Hive, and Hive's bar steps aside, so there is one header, not two. Tap it for home; right-click or hold it for the app's pages, Reload, Open in its own tab and Open beside. Apps without it keep Hive's bar. |
 | **Badges** | Live counts: chores left (Fridge Board), things to buy (KitchenHub), tasks due (LearnLeaf). |
 | **Customize** | Settings (an app on the home screen) → Wallpaper & home screen: wallpapers or your own photo (labels turn white on dark ones), color from the wallpaper, dimming, icon style (color, dark, tinted), icon size, columns, compact rows, names on or off, badges (numbers, dot, off), the line under the clock, dock, search, App Library, light or dark, the clock screen. **Edit icon** renames any app and changes its color and symbol. |
 
@@ -78,7 +79,7 @@ household, only you, or by invite). Board deep links stay in `src/config/apps.js
 | Cattle Graph | cattle-registrations.netlify.app | Household | Opens in its own tab (`X-Frame-Options: DENY`) |
 | KitchenHub | mykitchenhub.netlify.app | Anyone | |
 | Let's Eat | lets-go-eat.netlify.app | Anyone | |
-| Pool Heater | pool-heater-monitor.netlify.app | Household | |
+| House Sensors | sensors.flyingdoublemranch.com | Household | |
 | Property Care | landlord-property-maintenance.netlify.app | Anyone | |
 | Our Den | ourden.netlify.app | By invite | Opens in its own tab (`X-Frame-Options: DENY`) |
 | Wander | wander-tripplanner.netlify.app | Anyone | |
@@ -260,8 +261,13 @@ Everything runs as the person (`hive_actor` with their claims), so row security
 decides. Migration: `supabase/migrations/20261202040000_finances.sql` (schema
 `money`, not exposed to the Data API).
 
-**Setup:** `GOOGLE_CLIENT_SECRET` on Hive's Netlify site (the same Google OAuth
-client as Our Den's), and `https://hive.flyingdoublemranch.com/api/finances/google/callback`
+**Google's secret stays in Our Den.** The OAuth client (the same one as Our
+Den's Google link) has its secret only on Our Den's site, so trading Google's
+code and refreshing tokens go through Our Den (`/api/board/google/finances`,
+with a Hive pass for the person; it stores nothing). Setting
+`GOOGLE_CLIENT_SECRET` on Hive would make Hive do those itself.
+
+**Setup:** `https://hive.flyingdoublemranch.com/api/finances/google/callback`
 as an authorized redirect URI on that client in Google Cloud. While the OAuth
 consent screen is in Testing, each Gmail account has to be listed as a test
 user. `ANTHROPIC_API_KEY` and `HIVE_ACTOR_DATABASE_URL` are already set.

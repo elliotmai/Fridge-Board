@@ -1,0 +1,116 @@
+/*
+ * hive-chrome.js: one header per app inside Hive. Served by Hive, so every
+ * app gets the same one:
+ *
+ *   <script src="https://hive.flyingdoublemranch.com/hive-chrome.js" defer></script>
+ *
+ * and a slot at the left of the app's own header, where the Hive button goes:
+ *
+ *   <span data-hive-slot hidden></span>
+ *
+ * (`hidden`, so it takes no room until the button is in it: this removes it.)
+ * An app with no top header but a bottom tab bar puts the slot first in the
+ * tab bar instead, as data-hive-slot="tab": the button then looks like a tab
+ * (icon over its name) and takes the tabs' color.
+ *
+ * Opened on its own, nothing happens and the slot stays empty. Inside Hive,
+ * once a slot is on the page, it asks Hive whether to take over; Hive says
+ * yes, hides its own bar over the app, and this draws the Hive button in the
+ * slot (and in any slot added later: single-page apps re-render headers).
+ * The page gets `html.hive-chrome` too, for anything the app wants to tidy.
+ *
+ *   tap                      back to the Hive home screen
+ *   right-click, long press  Hive's menu: Home, the app's pages, Reload,
+ *                            Open in its own tab, Open beside (on a laptop)
+ *
+ *   app → Hive  { type: 'hive:chrome?', v: 1, has }     "I have a Hive button (has: true), hide your bar?"
+ *                                                       or "this page has none (has: false), show it again"
+ *   Hive → app  { type: 'hive:chrome', v: 1 }           "Yes: show it"
+ *   app → Hive  { type: 'hive:home', v: 1 }             the button was tapped
+ *   app → Hive  { type: 'hive:menu', v: 1, rect }       its menu, beside the button (rect in the app's viewport)
+ *
+ * Hive only listens to frames it opened, from that app's own address.
+ * The icon is Phosphor's House (fill), Hive's own mark.
+ */
+(function () {
+  'use strict';
+  if (typeof window === 'undefined' || window.hiveChrome || window.parent === window) return;
+
+  var HIVE = (function () {
+    try { return new URL(document.currentScript.src).origin; } catch { return 'https://hive.flyingdoublemranch.com'; }
+  })();
+  var HOUSE = 'M224,120v96a8,8,0,0,1-8,8H160a8,8,0,0,1-8-8V164a4,4,0,0,0-4-4H108a4,4,0,0,0-4,4v52a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V120a16,16,0,0,1,4.69-11.31l80-80a16,16,0,0,1,22.62,0l80,80A16,16,0,0,1,224,120Z';
+  var on = false;
+  var had = false; // whether the page had a slot when Hive was last told
+  var gone = null;
+
+  var send = function (msg) { msg.v = 1; window.parent.postMessage(msg, HIVE); };
+
+  var css = '.hive-btn{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 10px 0 8px;border-radius:10px;'
+    + 'cursor:pointer;font:600 14px/1 system-ui,-apple-system,"Segoe UI",sans-serif;color:inherit;-webkit-tap-highlight-color:transparent;'
+    + 'background:color-mix(in srgb,currentColor 9%,transparent);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;flex:none}'
+    + '.hive-btn:hover{background:color-mix(in srgb,currentColor 15%,transparent)}'
+    + '.hive-btn:active{transform:scale(.96)}'
+    + '.hive-btn:focus-visible{outline:2px solid currentColor;outline-offset:2px}'
+    + '.hive-btn svg{width:18px;height:18px;flex:none}'
+    + '.hive-btn.tab{flex-direction:column;gap:3px;height:auto;padding:4px 10px;background:none;font-size:11px;font-weight:500}'
+    + '.hive-btn.tab:hover{background:none;opacity:.8}.hive-btn.tab svg{width:20px;height:20px}'
+    + '[data-hive-slot]:empty{display:none}[data-hive-slot]{display:inline-flex;align-items:center;justify-content:center}';
+
+  function button(kind) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = kind === 'tab' ? 'hive-btn tab' : 'hive-btn';
+    b.setAttribute('aria-label', 'Hive home. Right-click or hold for more');
+    b.setAttribute('data-track', 'hive-home');
+    b.innerHTML = '<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="' + HOUSE + '"/></svg><span>Hive</span>';
+    var timer = null, held = false;
+    var menu = function () {
+      var r = b.getBoundingClientRect();
+      send({ type: 'hive:menu', rect: { left: r.left, top: r.top, width: r.width, height: r.height } });
+    };
+    b.addEventListener('click', function (e) { e.preventDefault(); if (held) { held = false; return; } send({ type: 'hive:home' }); });
+    b.addEventListener('contextmenu', function (e) { e.preventDefault(); if (!held) menu(); });
+    b.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse') return;
+      held = false;
+      timer = setTimeout(function () { held = true; menu(); }, 450);
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) { b.addEventListener(t, function () { clearTimeout(timer); }); });
+    b.addEventListener('keydown', function (e) { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); menu(); } });
+    return b;
+  }
+
+  function fill() {
+    var slots = document.querySelectorAll('[data-hive-slot]');
+    // Tell Hive whenever the page gains or loses its slot (a page without a
+    // header, like a kiosk screen, gets Hive's bar back).
+    // A header that re-renders between pages is gone only for a moment: wait before saying so.
+    if (slots.length && !had) { had = true; send({ type: 'hive:chrome?', has: true }); }
+    if (!slots.length && had && !gone) gone = setTimeout(function () {
+      gone = null;
+      if (had && !document.querySelector('[data-hive-slot]')) { had = false; send({ type: 'hive:chrome?', has: false }); }
+    }, 600);
+    if (!on) return;
+    for (var i = 0; i < slots.length; i++) if (!slots[i].querySelector('.hive-btn')) { slots[i].appendChild(button(slots[i].getAttribute('data-hive-slot'))); slots[i].removeAttribute('hidden'); }
+  }
+
+  window.addEventListener('message', function (e) {
+    if (e.origin !== HIVE || e.source !== window.parent || !e.data || e.data.type !== 'hive:chrome') return;
+    if (on) return;
+    on = true;
+    document.documentElement.classList.add('hive-chrome');
+    fill();
+  });
+
+  var style = document.createElement('style');
+  style.textContent = css;
+  (document.head || document.documentElement).appendChild(style);
+  var start = function () {
+    fill();
+    new MutationObserver(fill).observe(document.body, { childList: true, subtree: true });
+  };
+  if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+
+  window.hiveChrome = { get on() { return on; } };
+})();
