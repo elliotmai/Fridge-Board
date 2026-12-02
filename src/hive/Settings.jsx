@@ -890,8 +890,80 @@ function NotifyPage() {
             </li>
           </ol>
           <p className="set-warn">Your topic works like a password: anyone who has it can read your notifications. Keep it to yourself, and don&rsquo;t paste it into chats.</p>
+          <NotifyChoices />
         </>
       )}
+    </>
+  );
+}
+
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+const hourLabel = (h) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
+/** The browser's zone when it is a plain IANA name Hive takes, else null (keep what's saved). */
+const browserZone = () => {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return /^[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(tz || '') ? tz : null;
+  } catch { return null; }
+};
+
+/**
+ * Which apps may notify you, and quiet hours (netlify/lib/notifyCenter.mjs).
+ * Every app shares the one topic above. Reminders that can wait come in one
+ * 9 AM batch; anything during quiet hours waits until they end.
+ */
+function NotifyChoices() {
+  const [state, setState] = useState(undefined); // undefined: loading; null: couldn't read
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => { callApi('/api/notify/prefs').then((r) => setState(r.ok ? r.data : null)); }, []);
+  if (state === undefined) return <p className="sheet-note">Loading…</p>;
+  if (state === null) return <p className="auth-msg bad" role="alert">Hive couldn&rsquo;t load your notification choices. Try again in a moment.</p>;
+  const { prefs, apps } = state;
+  const quietOn = Number.isInteger(prefs.quiet_start) && Number.isInteger(prefs.quiet_end);
+  const save = async (next) => {
+    setBusy(true); setErr('');
+    const body = { ...prefs, ...next, time_zone: browserZone() || prefs.time_zone };
+    const r = await callApi('/api/notify/prefs', { method: 'POST', body });
+    setBusy(false);
+    if (r.ok) setState((s) => ({ ...s, prefs: r.data.prefs }));
+    else setErr(r.data?.error || 'Hive couldn’t save that. Try again in a moment.');
+  };
+  const flipApp = (id) => save({ apps_off: prefs.apps_off.includes(id) ? prefs.apps_off.filter((a) => a !== id) : [...prefs.apps_off, id] });
+  return (
+    <>
+      <Group label="Quiet hours" foot="Anything that arrives in quiet hours waits until they end. Reminders that can wait come together in one notification at 9 AM.">
+        <label className="set-item">
+          <span className="set-text"><b>Hold notifications overnight</b><small>{quietOn ? `${hourLabel(prefs.quiet_start)} to ${hourLabel(prefs.quiet_end)}` : 'Off'}</small></span>
+          <input type="checkbox" className="switch-input" role="switch" checked={quietOn} disabled={busy}
+            onChange={() => save(quietOn ? { quiet_start: null, quiet_end: null } : { quiet_start: 22, quiet_end: 7 })} />
+        </label>
+        {quietOn && (
+          <>
+            <label className="set-item">
+              <span className="set-text"><b>From</b></span>
+              <select value={prefs.quiet_start} disabled={busy} onChange={(e) => save({ quiet_start: Number(e.target.value) })}>
+                {HOURS.filter((h) => h !== prefs.quiet_end).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+              </select>
+            </label>
+            <label className="set-item">
+              <span className="set-text"><b>Until</b></span>
+              <select value={prefs.quiet_end} disabled={busy} onChange={(e) => save({ quiet_end: Number(e.target.value) })}>
+                {HOURS.filter((h) => h !== prefs.quiet_start).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+              </select>
+            </label>
+          </>
+        )}
+      </Group>
+      <Group label="Apps that can notify you">
+        {apps.map((a) => (
+          <label className="set-item" key={a.id}>
+            <span className="set-text"><b>{a.name}</b></span>
+            <input type="checkbox" className="switch-input" role="switch" checked={!prefs.apps_off.includes(a.id)} disabled={busy} onChange={() => flipApp(a.id)} />
+          </label>
+        ))}
+      </Group>
+      {err && <p className="auth-msg bad" role="alert">{err}</p>}
     </>
   );
 }

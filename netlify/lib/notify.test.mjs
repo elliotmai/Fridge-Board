@@ -2,11 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NotifyError, notify, shape, subscription, topicFor } from './notify.mjs';
 import { notifyMessage } from './brain.mjs';
-import { appFor, handle, target } from '../functions/notify.mjs';
+import { allKeys, appFor, handle, target } from '../functions/notify.mjs';
 
 const U1 = '11111111-1111-4111-8111-111111111111';
 const U2 = '22222222-2222-4222-8222-222222222222';
 const U3 = '33333333-3333-4333-8333-333333333333';
+// Noon in Texas: outside everyone's default quiet hours.
+const NOON = new Date('2026-12-02T18:00:00Z');
+const noPrefs = async (ids) => Object.fromEntries(ids.map((id) => [id, undefined]));
 
 /** A fake ntfy: records what it was sent. */
 function ntfy(ok = true) {
@@ -38,8 +41,8 @@ test('a notification needs a message; links must be https; tags and priority are
 test('a household notification reaches every person but the one who did it', async () => {
   const { f, sent } = ntfy();
   const members = async (hid) => (hid === 'h1' ? [{ id: U1 }, { id: U2 }, { id: U3 }] : []);
-  const out = await notify({ household: 'h1', except: U1 }, { message: 'Bins go out tonight' }, { members, f, secret: 's' });
-  assert.deepEqual(out, { sent: 2, failed: 0 });
+  const out = await notify({ household: 'h1', except: U1 }, { message: 'Bins go out tonight' }, { members, f, secret: 's', prefs: noPrefs, now: NOON });
+  assert.deepEqual(out, { sent: 2, failed: 0, queued: 0, skipped: 0 });
   assert.deepEqual(sent.map((s) => s.body.topic).sort(), [topicFor(U2, 's'), topicFor(U3, 's')].sort());
   assert.equal(sent[0].url, 'https://ntfy.sh/');
   assert.equal(sent[0].body.message, 'Bins go out tonight');
@@ -47,8 +50,8 @@ test('a household notification reaches every person but the one who did it', asy
 
 test('a personal notification reaches only that person; ntfy refusing is counted, not thrown', async () => {
   const { f, sent } = ntfy(false);
-  const out = await notify({ user: U2 }, { message: 'Your trip starts tomorrow' }, { f, secret: 's', members: async () => { throw new Error('not asked'); } });
-  assert.deepEqual(out, { sent: 0, failed: 1 });
+  const out = await notify({ user: U2 }, { message: 'Your trip starts tomorrow' }, { f, secret: 's', prefs: noPrefs, now: NOON, members: async () => { throw new Error('not asked'); } });
+  assert.deepEqual(out, { sent: 0, failed: 1, queued: 0, skipped: 0 });
   assert.equal(sent[0].body.topic, topicFor(U2, 's'));
   await assert.rejects(() => notify({}, { message: 'x' }, { f, secret: 's' }), /who it is for/);
   await assert.rejects(() => notify({ user: U1 }, { message: 'x' }, { f, secret: null }), /not set up/);
@@ -67,6 +70,9 @@ test('app keys: each app its own, long keys only', () => {
   assert.equal(appFor(req('w'.repeat(32)), keys), 'wander');
   assert.equal(appFor(req('abc'), keys), null);
   assert.equal(appFor(req('nope'), keys), null);
+  const all = allKeys({ HIVE_NOTIFY_KEYS: `kitchenhub=${'k'.repeat(32)}`, HIVE_NOTIFY_KEY_TICKETBOOTH: 't'.repeat(32), HIVE_NOTIFY_KEY: 'mine' });
+  assert.equal(appFor(req('t'.repeat(32)), all), 'ticketbooth');
+  assert.equal(appFor(req('k'.repeat(32)), all), 'kitchenhub');
   assert.equal(appFor(req(), keys), null);
 });
 
@@ -107,6 +113,41 @@ test('the endpoint: signed out is refused, screens are refused, a person gets th
   assert.deepEqual(asked.to, { user: U1 });
   const bad = await handle(r('/api/notify', { method: 'POST', body: JSON.stringify({ to: 'household', message: 'x' }) }), { session: me, send, household: async () => null });
   assert.equal(bad.status, 403);
+  delete process.env.NTFY_TOPIC_SECRET;
+});
+
+test('a person reads and saves their own notification settings, checked first', async () => {
+  process.env.NTFY_TOPIC_SECRET = 'test-secret';
+  const r = (path, init) => new Request(`http://x${path}`, init);
+  const me = async () => ({ user: { uid: U1 } });
+  let saved;
+  const deps = { session: me, readPrefs: async (ids) => ({ [ids[0]]: { apps_off: [], quiet_start: 22, quiet_end: 7, time_zone: 'America/Chicago' } }),
+    writePrefs: async (uid, p) => { saved = { uid, p }; return p; } };
+  const got = await (await handle(r('/api/notify/prefs'), deps)).json();
+  assert.equal(got.prefs.quiet_start, 22);
+  assert.ok(got.apps.some((a) => a.id === 'wander'));
+  const body = JSON.stringify({ apps_off: ['sidequest'], quiet_start: null, quiet_end: null, time_zone: 'America/Chicago' });
+  const ok = await handle(r('/api/notify/prefs', { method: 'POST', body }), deps);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(saved, { uid: U1, p: { apps_off: ['sidequest'], quiet_start: null, quiet_end: null, time_zone: 'America/Chicago' } });
+  const bad = await handle(r('/api/notify/prefs', { method: 'POST', body: JSON.stringify({ apps_off: ['x'] }) }), deps);
+  assert.equal(bad.status, 400);
+  delete process.env.NTFY_TOPIC_SECRET;
+});
+
+test('an app key names the app, so a person’s switch for it works', async () => {
+  process.env.NTFY_TOPIC_SECRET = 'test-secret';
+  process.env.HIVE_NOTIFY_KEYS = `galaxyfarm=${'g'.repeat(32)}`;
+  let asked;
+  const send = async (to, note) => { asked = note; return { sent: 1, failed: 0, queued: 0, skipped: 0 }; };
+  const body = JSON.stringify({ to: { user: U2 }, message: 'Freeze tonight' });
+  const res = await handle(new Request('http://x/api/notify', { method: 'POST', body, headers: { 'x-hive-notify-key': 'g'.repeat(32) } }), { send });
+  assert.equal(res.status, 200);
+  assert.equal(asked.app, 'galaxyfarm');
+  const odd = JSON.stringify({ to: { user: U2 }, message: 'x', app: 'galaxy-farm' });
+  await handle(new Request('http://x/api/notify', { method: 'POST', body: odd, headers: { 'x-hive-notify-key': 'g'.repeat(32) } }), { send });
+  assert.equal(asked.app, 'galaxyfarm');
+  delete process.env.HIVE_NOTIFY_KEYS;
   delete process.env.NTFY_TOPIC_SECRET;
 });
 

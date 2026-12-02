@@ -197,6 +197,7 @@ export async function runFor(watch, {
       message: `${lines.slice(0, 4).join('\n')}\nTap to approve.`.slice(0, 400),
       click: `${hiveUrl.replace(/\/$/, '')}/?open=email`,
       tags: ['envelope'],
+      app: 'drafts',
     }).catch((e) => console.warn('[inbox] notify failed:', e.message));
   }
   return { read: todo.length, drafted, lines };
