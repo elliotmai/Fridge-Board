@@ -147,19 +147,32 @@ export async function runEvents({ take = (n) => rpc('notify_take_events', { max_
 
 /* ------------------------------------------------- 2. held, now due -- */
 
-export async function runDue({ take = (n) => rpc('notify_take_due', { max_: n }), publishTo = sendNow } = {}) {
+export const MAX_TRIES = 6;
+
+export async function runDue({
+  take = (n) => rpc('notify_take_due', { max_: n }), publishTo = sendNow, rehold = (rows) => rpc('notify_hold', { rows }), now = () => new Date(),
+} = {}) {
   const due = (await take(500)) || [];
   const byPerson = new Map();
   for (const row of due) {
     if (!byPerson.has(row.user_id)) byPerson.set(row.user_id, []);
     byPerson.get(row.user_id).push(row);
   }
-  let sent = 0;
+  let sent = 0, retried = 0;
   for (const [uid, rows] of byPerson) {
     const note = combine(rows.map((r) => r.note), { hive: SITES.hive(), morning: rows.some((r) => r.reason === 'digest') });
-    try { sent += (await publishTo(uid, note)).sent; } catch (e) { console.warn('[notify-run] a held notification failed:', e.message); }
+    let ok = false;
+    try { ok = (await publishTo(uid, note)).sent > 0; } catch (e) { console.warn('[notify-run] a held notification failed:', e.message); }
+    if (ok) { sent += 1; continue; }
+    // ntfy didn't take it: hold it again for ten minutes, a few times, rather than lose it.
+    const again = rows.map((r) => ({ ...r, note: { ...r.note, tries: (r.note.tries || 0) + 1 } })).filter((r) => r.note.tries < MAX_TRIES);
+    if (again.length) {
+      const due_at = new Date(now().getTime() + 10 * 60000).toISOString();
+      try { await rehold(again.map((r) => ({ user_id: r.user_id, app: r.app ?? null, reason: r.reason, note: r.note, due_at }))); retried += again.length; }
+      catch (e) { console.error('[notify-run] could not hold again:', e.message); }
+    }
   }
-  return { due: due.length, people: byPerson.size, sent };
+  return { due: due.length, people: byPerson.size, sent, retried };
 }
 
 /** Straight to the phone: it already waited for its time, and its app was checked when it was held. */
@@ -171,11 +184,13 @@ const HOME_TZ = () => env('HOME_TZ', 'America/Chicago');
 
 /** True in the few minutes before the 9:10 batch on the farm's clock, once a day per job. */
 export async function morningSlot(job, now, { once = (j, d) => rpc('notify_once', { job_: j, day_: d }) } = {}) {
+  // Returns the day it claimed (truthy), so a failed job can give it back.
   const tz = HOME_TZ();
   const w = wall(now, tz);
   const minutes = w.h * 60 + w.mi;
   if (minutes < 8 * 60 + 45 || minutes > 9 * 60 + 6) return false;
-  return Boolean(await once(job, dayIn(now, tz)));
+  const day = dayIn(now, tz);
+  return (await once(job, day)) ? day : false;
 }
 
 /** LearnLeaf: what is due tomorrow, today, or overdue, for everyone with a LearnLeaf account. */
@@ -237,11 +252,13 @@ export async function runFreeze({ place = homePlace, low = lowNext24, pools = ()
   if (lo === null || lo > FREEZE_F) return { low: lo, sent: 0 };
   let sent = 0;
   for (const { household_id: hid } of (await pools()) || []) {
-    const out = await send({ household: hid }, {
-      title: 'Pool: freeze tonight', message: `Low near ${lo}°F in the next day. Keep the pool pump running overnight.`,
-      click: `${SITES.pool()}/`, tags: ['snowflake'], app: 'pool', digest: true,
-    });
-    sent += out.queued + out.sent;
+    try {
+      const out = await send({ household: hid }, {
+        title: 'Pool: freeze tonight', message: `Low near ${lo}°F in the next day. Keep the pool pump running overnight.`,
+        click: `${SITES.pool()}/`, tags: ['snowflake'], app: 'pool', digest: true,
+      });
+      sent += out.queued + out.sent;
+    } catch (e) { console.warn('[notify-run] freeze warning for a household failed:', e.message); }
   }
   return { low: lo, sent };
 }
@@ -250,10 +267,15 @@ export async function runFreeze({ place = homePlace, low = lowNext24, pools = ()
 
 export async function runAll(now = new Date(), deps = {}) {
   const out = {};
-  const step = async (name, fn) => { try { out[name] = await fn(); } catch (e) { out[name] = { error: e.message }; console.error(`[notify-run] ${name}:`, e.message); } };
+  const step = async (name, fn) => { try { out[name] = await fn(); return true; } catch (e) { out[name] = { error: e.message }; console.error(`[notify-run] ${name}:`, e.message); return false; } };
+  const forget = deps.forget || ((job, day) => rpc('notify_forget_run', { job_: job, day_: day }));
+  const morning = async (job, name, fn) => {
+    const day = await morningSlot(job, now, deps).catch(() => false);
+    if (day && !(await step(name, fn))) await forget(job, day).catch(() => {}); // failed: the next run tries again
+  };
   await step('events', () => (deps.runEvents || runEvents)());
-  if (await morningSlot('learnleaf', now, deps).catch(() => false)) await step('learnleaf', () => (deps.runLearnleaf || runLearnleaf)());
-  if (await morningSlot('pool-freeze', now, deps).catch(() => false)) await step('freeze', () => (deps.runFreeze || runFreeze)());
+  await morning('learnleaf', 'learnleaf', () => (deps.runLearnleaf || runLearnleaf)());
+  await morning('pool-freeze', 'freeze', () => (deps.runFreeze || runFreeze)());
   await step('due', () => (deps.runDue || runDue)());
   return out;
 }

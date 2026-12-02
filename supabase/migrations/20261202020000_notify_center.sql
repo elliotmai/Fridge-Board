@@ -27,7 +27,7 @@ create table notify.prefs (
   apps_off    text[] not null default '{}',
   quiet_start smallint check (quiet_start between 0 and 23),
   quiet_end   smallint check (quiet_end between 0 and 23),
-  time_zone   text not null default 'America/Chicago' check (time_zone ~ '^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$'),
+  time_zone   text not null default 'America/Chicago' check (time_zone ~ '^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$'),
   updated_at  timestamptz not null default now()
 );
 
@@ -79,13 +79,18 @@ $$;
 -- Imports (wander.trusted) are history, not news.
 create function notify.on_wander() returns trigger
 language plpgsql security definer set search_path = '' as $$
+declare
+  -- Who did it: the signed-in person, or for a change made on someone's
+  -- behalf (Hive Brain, the service role) the actor the activity log names.
+  actor uuid := coalesce(auth.uid(), case when new.data ->> 'actor_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                          then (new.data ->> 'actor_id')::uuid end);
 begin
   begin
     if current_setting('wander.trusted', true) = 'on' then return null; end if;
     if new.collection = 'trip_activity' then
       if new.data ->> 'entity' in ('event', 'poll', 'trip')
          and not (new.data ->> 'entity' = 'poll' and new.data ->> 'action' <> 'create') then
-        insert into notify.events (app, kind, actor, ref) values ('wander', 'activity', auth.uid(), jsonb_build_object(
+        insert into notify.events (app, kind, actor, ref) values ('wander', 'activity', actor, jsonb_build_object(
           'trip_id', new.data ->> 'trip_id', 'entity', new.data ->> 'entity', 'action', new.data ->> 'action',
           'summary', left(new.data ->> 'summary', 200), 'actor_name', left(new.data ->> 'actor_name', 80)));
       end if;
@@ -241,6 +246,12 @@ exception when unique_violation then
   return false;
 end $$;
 
+/* A once-a-day job that failed: forget it ran, so the next run tries again. */
+create function core.notify_forget_run(job_ text, day_ date) returns void
+language sql set search_path = '' as $$
+  delete from notify.runs where job = job_ and day = day_;
+$$;
+
 /* What an event needs to become a notification: a trip's name and travelers, a den's partners. */
 create function core.notify_trip(trip text) returns jsonb
 language sql stable set search_path = '' as $$
@@ -265,10 +276,10 @@ language sql stable set search_path = '' as $$
 $$;
 
 revoke execute on function core.notify_prefs_for(uuid[]), core.notify_prefs_set(uuid, text[], smallint, smallint, text),
-  core.notify_hold(jsonb), core.notify_take_due(integer), core.notify_take_events(integer), core.notify_once(text, date),
+  core.notify_hold(jsonb), core.notify_take_due(integer), core.notify_take_events(integer), core.notify_once(text, date), core.notify_forget_run(text, date),
   core.notify_trip(text), core.notify_den_partners(text), core.notify_people() from public, anon, authenticated;
 grant execute on function core.notify_prefs_for(uuid[]), core.notify_prefs_set(uuid, text[], smallint, smallint, text),
-  core.notify_hold(jsonb), core.notify_take_due(integer), core.notify_take_events(integer), core.notify_once(text, date),
+  core.notify_hold(jsonb), core.notify_take_due(integer), core.notify_take_events(integer), core.notify_once(text, date), core.notify_forget_run(text, date),
   core.notify_trip(text), core.notify_den_partners(text), core.notify_people() to service_role;
 
 revoke execute on all functions in schema notify from public, anon, authenticated;

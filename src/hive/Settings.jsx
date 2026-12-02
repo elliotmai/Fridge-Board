@@ -899,7 +899,13 @@ function NotifyPage() {
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 const hourLabel = (h) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
-const browserZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago'; } catch { return 'America/Chicago'; } };
+/** The browser's zone when it is a plain IANA name Hive takes, else null (keep what's saved). */
+const browserZone = () => {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return /^[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(tz || '') ? tz : null;
+  } catch { return null; }
+};
 
 /**
  * Which apps may notify you, and quiet hours (netlify/lib/notifyCenter.mjs).
@@ -917,7 +923,7 @@ function NotifyChoices() {
   const quietOn = Number.isInteger(prefs.quiet_start) && Number.isInteger(prefs.quiet_end);
   const save = async (next) => {
     setBusy(true); setErr('');
-    const body = { ...prefs, ...next, time_zone: browserZone() };
+    const body = { ...prefs, ...next, time_zone: browserZone() || prefs.time_zone };
     const r = await callApi('/api/notify/prefs', { method: 'POST', body });
     setBusy(false);
     if (r.ok) setState((s) => ({ ...s, prefs: r.data.prefs }));

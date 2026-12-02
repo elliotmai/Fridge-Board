@@ -69,7 +69,7 @@ test('held notifications go out one per person', async () => {
   ];
   const got = [];
   const out = await runDue({ take, publishTo: async (uid, note) => { got.push({ uid, note }); return { sent: 1 }; } });
-  assert.deepEqual(out, { due: 3, people: 2, sent: 2 });
+  assert.deepEqual(out, { due: 3, people: 2, sent: 2, retried: 0 });
   assert.equal(got[0].note.title, 'Good morning: 2 things today');
   assert.deepEqual(got[1].note, { title: 'Wander', message: 'Changed' });
 });
@@ -97,9 +97,27 @@ test('freeze warning only at or below freezing, to each pool household', async (
 test('morning checks run once, just before the batch', async () => {
   let asked = 0;
   const once = async () => { asked += 1; return asked === 1; };
-  assert.equal(await morningSlot('x', new Date('2026-12-02T14:50:00Z'), { once }), true); // 8:50 Chicago
+  assert.equal(await morningSlot('x', new Date('2026-12-02T14:50:00Z'), { once }), '2026-12-02'); // 8:50 Chicago
   assert.equal(await morningSlot('x', new Date('2026-12-02T14:52:00Z'), { once }), false); // already ran
   assert.equal(await morningSlot('x', new Date('2026-12-02T18:00:00Z'), { once }), false); // noon
   const out = await runAll(new Date('2026-12-02T18:00:00Z'), { once, runEvents: async () => ({ events: 0 }), runDue: async () => { throw new Error('db down'); } });
   assert.deepEqual(out, { events: { events: 0 }, due: { error: 'db down' } });
+});
+
+test('a held batch ntfy refuses is held again, a few times, not lost', async () => {
+  const rows = [{ user_id: ELI, app: 'pool', reason: 'digest', note: { title: 'Pool', message: 'Freeze' } }, { user_id: ELI, app: null, reason: 'digest', note: { message: 'old', tries: 5 } }];
+  const held = [];
+  const out = await runDue({ take: async () => rows, publishTo: async () => ({ sent: 0 }), rehold: async (r) => held.push(...r), now: () => new Date('2026-12-02T15:10:00Z') });
+  assert.equal(out.retried, 1);
+  assert.deepEqual(held[0], { user_id: ELI, app: 'pool', reason: 'digest', note: { title: 'Pool', message: 'Freeze', tries: 1 }, due_at: '2026-12-02T15:20:00.000Z' });
+});
+
+test('a morning check that fails gives its day back so the next run retries', async () => {
+  const forgot = [];
+  const out = await runAll(new Date('2026-12-02T14:50:00Z'), {
+    once: async () => true, forget: async (job, day) => forgot.push([job, day]),
+    runEvents: async () => ({}), runDue: async () => ({}), runLearnleaf: async () => ({ ok: 1 }), runFreeze: async () => { throw new Error('open-meteo timeout'); },
+  });
+  assert.deepEqual(out.freeze, { error: 'open-meteo timeout' });
+  assert.deepEqual(forgot, [['pool-freeze', '2026-12-02']]);
 });

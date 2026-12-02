@@ -34,7 +34,7 @@
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { NotifyError, notify, subscription, topicSecret } from '../lib/notify.mjs';
-import { APPS, cleanPrefs, prefsFor, savePrefs } from '../lib/notifyCenter.mjs';
+import { APPS, cleanPrefs, isApp, prefsFor, savePrefs } from '../lib/notifyCenter.mjs';
 import { admin, adminRead, householdMembers, householdOf } from '../lib/household.mjs';
 import { brainCaller, notifyMessage } from '../lib/brain.mjs';
 import { hiveSession } from '../lib/hiveUser.mjs';
@@ -130,7 +130,10 @@ export async function handle(req, {
       if (req.method !== 'POST') return json(405, { error: 'GET or POST this' });
       let clean;
       try { clean = cleanPrefs(await req.json().catch(() => null)); } catch (e) { return json(e.status || 400, { error: e.message }); }
-      return json(200, { prefs: await writePrefs(user.uid, clean), apps });
+      try { return json(200, { prefs: await writePrefs(user.uid, clean), apps }); } catch (e) {
+        console.error('[notify] saving settings failed:', e.message);
+        return json(503, { error: 'Hive couldn’t save your notification settings just now. Try again in a moment.' });
+      }
     }
     if (req.method !== 'POST') return json(405, { error: 'POST a notification' });
     if (path === '/api/notify/test') {
@@ -144,6 +147,12 @@ export async function handle(req, {
     if (!app) hid = await household(user.uid);
     const to = await target(body.to, app ? { app } : { user, household: hid }, deps);
     const { to: _drop, ...note } = body;
+    // An app's key says which app it is: that's what a person's switch for it
+    // turns off. A name Hive doesn't know falls back to the key's app.
+    if (app) {
+      if (!isApp(note.app)) delete note.app;
+      if (note.app === undefined && isApp(app)) note.app = app;
+    }
     const out = await send(to, note);
     console.log('[notify]', app ? `app ${app}` : 'a person', `sent ${out.sent}, failed ${out.failed}`);
     return json(200, out);

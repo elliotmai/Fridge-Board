@@ -96,3 +96,15 @@ test('settings are checked before they are saved', () => {
   assert.throws(() => cleanPrefs({ apps_off: [], quiet_start: 22 }), /start and an end/);
   assert.throws(() => cleanPrefs({ apps_off: [], quiet_start: 22, quiet_end: 7, time_zone: 'Mars/Base' }), /time zone/);
 });
+
+test('urgent notifications skip quiet hours; a late-morning digest goes now; priority survives a batch', () => {
+  const p = withDefaults(undefined);
+  const night = at('2026-12-03T05:00:00Z');
+  assert.deepEqual(decide(p, { priority: 4 }, night), { now: true });
+  assert.equal(decide(p, { priority: 3 }, night).hold, 'quiet');
+  // 9:50 in New York: past the batch, still morning → now, not tomorrow.
+  const ny = withDefaults({ apps_off: [], quiet_start: 22, quiet_end: 7, time_zone: 'America/New_York' });
+  assert.deepEqual(decide(ny, { digest: true }, at('2026-12-02T14:50:00Z')), { now: true });
+  assert.equal(decide(ny, { digest: true }, at('2026-12-02T18:00:00Z')).hold, 'digest'); // 1 PM → tomorrow
+  assert.equal(combine([{ message: 'a' }, { message: 'b', priority: 4 }]).priority, 4);
+});

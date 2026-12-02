@@ -130,7 +130,7 @@ export async function notify(to, note, {
   const now_ = [], held = [];
   let skipped = 0;
   for (const id of ids) {
-    const d = decide(withDefaults(settings[id] ?? DEFAULT_PREFS), { app, digest: note.digest === true }, now);
+    const d = decide(withDefaults(settings[id] ?? DEFAULT_PREFS), { app, digest: note.digest === true, priority: body.priority }, now);
     if (d.skip) skipped += 1;
     else if (d.hold) held.push({ user_id: id, app, reason: d.hold, note: body, due_at: d.due.toISOString() });
     else now_.push(id);

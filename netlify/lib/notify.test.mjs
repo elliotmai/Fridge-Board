@@ -135,6 +135,22 @@ test('a person reads and saves their own notification settings, checked first', 
   delete process.env.NTFY_TOPIC_SECRET;
 });
 
+test('an app key names the app, so a person’s switch for it works', async () => {
+  process.env.NTFY_TOPIC_SECRET = 'test-secret';
+  process.env.HIVE_NOTIFY_KEYS = `galaxyfarm=${'g'.repeat(32)}`;
+  let asked;
+  const send = async (to, note) => { asked = note; return { sent: 1, failed: 0, queued: 0, skipped: 0 }; };
+  const body = JSON.stringify({ to: { user: U2 }, message: 'Freeze tonight' });
+  const res = await handle(new Request('http://x/api/notify', { method: 'POST', body, headers: { 'x-hive-notify-key': 'g'.repeat(32) } }), { send });
+  assert.equal(res.status, 200);
+  assert.equal(asked.app, 'galaxyfarm');
+  const odd = JSON.stringify({ to: { user: U2 }, message: 'x', app: 'galaxy-farm' });
+  await handle(new Request('http://x/api/notify', { method: 'POST', body: odd, headers: { 'x-hive-notify-key': 'g'.repeat(32) } }), { send });
+  assert.equal(asked.app, 'galaxyfarm');
+  delete process.env.HIVE_NOTIFY_KEYS;
+  delete process.env.NTFY_TOPIC_SECRET;
+});
+
 test('a Brain message notifies its recipient with who it is from, never what it says', async () => {
   process.env.NTFY_TOPIC_SECRET = 'test-secret';
   const id = '44444444-4444-4444-8444-444444444444';

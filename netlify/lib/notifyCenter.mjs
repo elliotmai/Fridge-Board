@@ -50,7 +50,7 @@ export function withDefaults(p) {
 }
 
 export function validZone(tz) {
-  if (typeof tz !== 'string' || !/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(tz)) return false;
+  if (typeof tz !== 'string' || !/^[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(tz)) return false;
   try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; }
 }
 
@@ -111,17 +111,31 @@ export function quietEnds(now, p) {
   return at;
 }
 
+/** Priority 4 and up (urgent, like a sensor going offline) is never held for quiet hours. */
+export const URGENT = 4;
+
 /**
  * For one person and one notification: 'skip' (app switched off), or when
  * to send it: { now: true } or { hold: reason, due: Date }.
+ *
+ * A digest waits for the next 9:10 on the person's clock, except in the
+ * morning after it (9:10 to noon), when it goes now: it's morning already, and
+ * the farm-clock morning checks would otherwise land a day late for anyone
+ * east of the farm.
  */
-export function decide(p, { app, digest }, now = new Date()) {
+export function decide(p, { app, digest, priority }, now = new Date()) {
   if (app && p.apps_off.includes(app)) return { skip: true };
-  if (digest) {
-    const due = nextDigest(now, p.time_zone);
-    return { hold: 'digest', due: inQuiet(due, p) ? quietEnds(due, p) : due };
+  const urgent = Number.isInteger(priority) && priority >= URGENT;
+  if (digest && !urgent) {
+    const w = wall(now, p.time_zone);
+    const minutes = w.h * 60 + w.mi;
+    const lateMorning = minutes >= DIGEST_HOUR * 60 + DIGEST_MINUTE && minutes < 12 * 60;
+    if (!lateMorning) {
+      const due = nextDigest(now, p.time_zone);
+      return { hold: 'digest', due: inQuiet(due, p) ? quietEnds(due, p) : due };
+    }
   }
-  if (inQuiet(now, p)) return { hold: 'quiet', due: quietEnds(now, p) };
+  if (!urgent && inQuiet(now, p)) return { hold: 'quiet', due: quietEnds(now, p) };
   return { now: true };
 }
 
@@ -142,7 +156,9 @@ export function combine(notes, { hive = 'https://hive.flyingdoublemranch.com', m
   const shown = lines.slice(0, 8);
   if (lines.length > shown.length) shown.push(`…and ${lines.length - shown.length} more`);
   const clicks = new Set(notes.map((n) => n.click).filter(Boolean));
+  const priority = Math.max(0, ...notes.map((n) => (Number.isInteger(n.priority) ? n.priority : 0)));
   return {
+    ...(priority ? { priority } : {}),
     title: morning ? `Good morning: ${notes.length} things today` : `${notes.length} notifications while you were away`,
     message: clip(shown.join('\n'), 1000),
     click: clicks.size === 1 ? [...clicks][0] : hive,
