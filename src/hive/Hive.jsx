@@ -63,6 +63,7 @@ const idleOf = (s) => s.idle ?? (s.idleToBoard ? 'board' : 'off');
 // The Brain app loads only when it's opened: most screens never open it.
 const Brain = lazy(() => import('./Brain').then((m) => ({ default: m.Brain })));
 const Insights = lazy(() => import('./Insights').then((m) => ({ default: m.Insights })));
+const Finances = lazy(() => import('./Finances').then((m) => ({ default: m.Finances })));
 
 const isView = (h) => !!CATALOG[h] && CATALOG[h].frame !== false;
 const viewFromHash = () => viewIn(window.location, isView);
@@ -363,6 +364,13 @@ export function Hive() {
       {view === 'insights' && (
         <div className="hive-view insights-view" data-app-view="insights">
           <Suspense fallback={null}><Insights onHome={goHome} signedIn={!!user} /></Suspense>
+        </div>
+      )}
+
+      {view === 'finances' && (
+        // data-private: usage tracking never names anything tapped in here (public/hive-track.js).
+        <div className="hive-view finances-view" data-app-view="finances" data-private="">
+          <Suspense fallback={null}><Finances onHome={goHome} signedIn={!!user} /></Suspense>
         </div>
       )}
 

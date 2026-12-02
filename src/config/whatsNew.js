@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.02.1',
+    date: 'December 2026',
+    items: [
+      'New app: Finances. Connect your Gmail accounts and it lists every subscription and recurring bill it finds in your email, what each costs a month, when each charges next, and where you could pay less. Only you see yours.',
+    ],
+  },
+  {
     version: '2026.12.02',
     date: 'December 2026',
     items: [

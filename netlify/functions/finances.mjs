@@ -1,0 +1,102 @@
+/*
+ * Finances (src/hive/Finances.jsx; netlify/lib/finances.mjs):
+ *
+ *   GET    /api/finances                       → { accounts, scan, last, marks }
+ *   POST   /api/finances/connect   { hint? }   → { url }  Google's consent screen for one more email account
+ *   GET    /api/finances/google/callback       ← Google, then back to Hive (#finances)
+ *   DELETE /api/finances/accounts/:id          → { ok }   forget an account (and revoke its token)
+ *   POST   /api/finances/scan                  → { started }
+ *   POST   /api/finances/marks     { key, mark } → { ok }  mark: canceled | not_recurring | hidden | keep | null
+ *
+ * Signed in with your Hive session (`Authorization: Bearer <Supabase access
+ * token>`), except Google's callback, which carries Hive's signed state.
+ * Everything runs as you, so you only ever see your own.
+ */
+import { contextFor } from '../lib/actions/index.mjs';
+import { personById } from '../lib/actions/person.mjs';
+import {
+  FinanceError, authUrl, exchangeCode, hiveUrl, kickScan, latest, myAccounts, readState, removeAccount, saveAccount, setMark, startScan,
+} from '../lib/finances.mjs';
+import { json } from '../lib/shared.mjs';
+import { verifySupabaseToken } from '../lib/supabaseToken.mjs';
+
+export const config = { path: ['/api/finances', '/api/finances/connect', '/api/finances/google/callback', '/api/finances/accounts/:id', '/api/finances/scan', '/api/finances/marks'] };
+
+const ID = /^[0-9a-f-]{36}$/i;
+const MARKS = new Set(['canceled', 'not_recurring', 'hidden', 'keep']);
+const KEY = /^(sub|save):[a-z0-9 ._&+-]{1,120}$/;
+
+/** Back to Hive's Finances, with what happened. */
+const back = (q) => new Response(null, { status: 302, headers: { location: `${hiveUrl()}/?${new URLSearchParams(q)}#finances`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+
+export async function callback(url, { context = contextFor, lookup = personById, exchange = exchangeCode, save = saveAccount, kick = kickScan, start = startScan } = {}) {
+  if (url.searchParams.get('error')) return back({ finances: 'canceled' });
+  try {
+    const uid = readState(url.searchParams.get('state'));
+    const { email, refreshToken } = await exchange(url.searchParams.get('code'));
+    const person = await lookup(uid);
+    const ctx = context(person);
+    await save(ctx, email, refreshToken);
+    // A first look straight away, so the list fills in while they watch.
+    const scan = await start(ctx).catch(() => null);
+    if (scan) await kick(uid, scan);
+    return back({ finances: 'added' });
+  } catch (e) {
+    if (!(e instanceof FinanceError)) console.error('[finances] connect failed:', e.message);
+    return back({ finances: 'error', why: (e instanceof FinanceError ? e.message : 'Couldn’t connect that account. Try again.').slice(0, 200) });
+  }
+}
+
+export async function handle(req, params = {}, { verify = verifySupabaseToken, context = contextFor, kick = kickScan, ...deps } = {}) {
+  const url = new URL(req.url);
+  const path = url.pathname.replace(/\/$/, '');
+  if (path.endsWith('/google/callback')) return req.method === 'GET' ? callback(url, { context, kick, ...deps }) : json(405, { error: 'Not allowed' });
+
+  const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
+  let person;
+  try { person = await verify(token); } catch { return json(401, { error: 'Sign in to Hive first.' }); }
+  if (person.screen) return json(403, { error: 'Finances is personal: a household screen can’t open it.' });
+  const ctx = context(person);
+  try {
+    if (path.endsWith('/connect')) {
+      if (req.method !== 'POST') return json(405, { error: 'Not allowed' });
+      const body = await req.json().catch(() => ({}));
+      return json(200, { url: authUrl(person.uid, { hint: typeof body.hint === 'string' ? body.hint : undefined }) });
+    }
+    if (params.id) {
+      if (req.method !== 'DELETE') return json(405, { error: 'Not allowed' });
+      if (!ID.test(params.id)) return json(404, { error: 'No such account.' });
+      return (await removeAccount(ctx, params.id)) ? json(200, { ok: true }) : json(404, { error: 'No such account.' });
+    }
+    if (path.endsWith('/scan')) {
+      if (req.method !== 'POST') return json(405, { error: 'Not allowed' });
+      if (!(await myAccounts(ctx)).some((a) => a.status === 'ok')) return json(409, { error: 'Connect an email account first.' });
+      const scan = await startScan(ctx);
+      if (!scan) return json(200, { started: true, already: true });
+      const started = await kick(person.uid, scan);
+      if (!started) {
+        await ctx.as((tx) => tx`update money.scans set status = 'failed', finished_at = now(), error = 'Couldn’t start' where id = ${scan}`);
+        return json(502, { error: 'Hive couldn’t start the scan. Try again.' });
+      }
+      return json(200, { started: true });
+    }
+    if (path.endsWith('/marks')) {
+      if (req.method !== 'POST') return json(405, { error: 'Not allowed' });
+      const body = await req.json().catch(() => ({}));
+      if (typeof body.key !== 'string' || !KEY.test(body.key)) return json(400, { error: 'Unknown finding.' });
+      if (body.mark !== null && !MARKS.has(body.mark)) return json(400, { error: 'Unknown mark.' });
+      await setMark(ctx, body.key, body.mark);
+      return json(200, { ok: true });
+    }
+    if (req.method !== 'GET') return json(405, { error: 'Not allowed' });
+    const [accounts, l] = await Promise.all([myAccounts(ctx), latest(ctx)]);
+    return json(200, { accounts, scan: l.done, last: l.last, marks: l.marks });
+  } catch (e) {
+    if (e instanceof FinanceError) return json(e.status, { error: e.message });
+    if (e.constructor?.name === 'Unconfigured') return json(503, { error: e.message });
+    console.error('[finances]', e.message);
+    return json(502, { error: 'Hive couldn’t do that just now. Try again.' });
+  }
+}
+
+export default (req, context) => handle(req, context?.params || {});
