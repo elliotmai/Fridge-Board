@@ -37,19 +37,18 @@ async function api(path, { method = 'GET', body } = {}) {
   }
 }
 
-/** What Google's round trip left in the address (?finances=added), read once and cleared. */
+/** What Google's round trip left in the address (?finances=…), read once and cleared. */
 function takeReturn() {
   const q = new URLSearchParams(window.location.search);
   const how = q.get('finances');
   if (!how) return null;
-  const why = q.get('why');
-  q.delete('finances'); q.delete('why');
+  const out = { how, why: q.get('why'), code: q.get('fcode'), state: q.get('fstate') };
+  ['finances', 'why', 'fcode', 'fstate'].forEach((k) => q.delete(k));
   const rest = q.toString();
   window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`);
-  if (how === 'added') return { ok: true, text: 'Account connected. Finances is reading it now.' };
-  if (how === 'canceled') return { ok: false, text: 'Nothing connected: Google’s screen was closed.' };
-  return { ok: false, text: why || 'Couldn’t connect that account. Try again.' };
+  return out;
 }
+const RETURN = typeof window !== 'undefined' ? takeReturn() : null;
 
 const when = (iso) => {
   if (!iso) return '';
@@ -68,7 +67,8 @@ const ago = (iso) => {
 export function Finances({ onHome, signedIn }) {
   const [tab, setTab] = useState('recurring');
   const [state, setState] = useState({ loading: true });
-  const [note, setNote] = useState(() => takeReturn());
+  const [note, setNote] = useState(() => (RETURN?.how === 'canceled' ? { ok: false, text: 'Nothing connected: Google’s screen was closed.' }
+    : RETURN?.how === 'error' ? { ok: false, text: RETURN.why || 'Couldn’t connect that account. Try again.' } : null));
   const [busy, setBusy] = useState(null);
   const live = useRef(true);
   useEffect(() => () => { live.current = false; }, []);
@@ -79,6 +79,19 @@ export function Finances({ onHome, signedIn }) {
     setState(r.ok ? { loading: false, ...r.data } : { loading: false, error: r.data?.error || 'Finances couldn’t load. Try again.' });
   }, []);
   useEffect(() => { if (signedIn) load(); }, [signedIn, load]);
+
+  // Back from Google: keep the account, with this person's own session.
+  const finishing = useRef(RETURN?.how === 'finish' ? RETURN : null);
+  useEffect(() => {
+    const r = finishing.current;
+    if (!signedIn || !r) return;
+    finishing.current = null;
+    api('/finish', { method: 'POST', body: { code: r.code, state: r.state } }).then((res) => {
+      if (!live.current) return;
+      setNote(res.ok ? { ok: true, text: `${res.data.email} is connected. Finances is reading it now.` } : { ok: false, text: res.data?.error || 'Couldn’t connect that account. Try again.' });
+      load();
+    });
+  }, [signedIn, load]);
 
   const scanning = state.last?.status === 'running';
   // While a scan runs, look again every few seconds.

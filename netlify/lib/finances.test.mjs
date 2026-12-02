@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   authUrl, clean, digest, emailFromIdToken, exchangeCode, keyFor, makeState, messageText, monthly, readState, runScan, scanKeyOk, scanKey, seal, senderOf, unseal,
 } from './finances.mjs';
-import { handle, callback } from '../functions/finances.mjs';
+import { handle, callback, finish } from '../functions/finances.mjs';
 import { GOOGLE_CLIENT_ID } from '../../src/config/google.js';
 
 process.env.HIVE_SIGNING_KEY = 'test-signing-key-for-finances';
@@ -153,19 +153,31 @@ test('the API refuses strangers and household screens, and checks marks', async 
   assert.equal((await handle(req('/api/finances/accounts/not-an-id', { method: 'DELETE' }), { id: 'not-an-id' }, me)).status, 404);
 });
 
-test('Google’s callback keeps the account for the person in the state, then starts a scan', async () => {
+test('Google’s callback saves nothing and hands the code back to the page', async () => {
+  const st = makeState(UID);
+  const res = callback(new URL(`https://hive.test/api/finances/google/callback?code=abcdefghijk&state=${encodeURIComponent(st)}`));
+  assert.equal(res.status, 302);
+  const loc = new URL(res.headers.get('location'));
+  assert.equal(loc.searchParams.get('finances'), 'finish');
+  assert.equal(loc.searchParams.get('fcode'), 'abcdefghijk');
+  assert.equal(loc.hash, '#finances');
+  const bad = callback(new URL('https://hive.test/api/finances/google/callback?code=abcdefghijk&state=forged.state'));
+  assert.match(bad.headers.get('location'), /finances=error/);
+});
+
+test('finish keeps the account only for the person the state names', async () => {
   const kept = [];
   const kicked = [];
-  const url = new URL(`https://hive.test/api/finances/google/callback?code=abcdefghijk&state=${encodeURIComponent(makeState(UID))}`);
-  const res = await callback(url, {
-    lookup: async (uid) => ({ uid }), context: (p) => ({ person: p }),
+  const deps = {
+    ctx: { who: 'me' },
     exchange: async () => ({ email: 'me@gmail.com', refreshToken: 'r' }),
-    save: async (ctx, email) => kept.push([ctx.person.uid, email]), start: async () => 'scan-9', kick: async (uid, scan) => kicked.push([uid, scan]),
-  });
-  assert.equal(res.status, 302);
-  assert.match(res.headers.get('location'), /\?finances=added#finances$/);
-  assert.deepEqual(kept, [[UID, 'me@gmail.com']]);
+    save: async (ctx, email) => kept.push([ctx.who, email]), start: async () => 'scan-9', kick: async (uid, scan) => kicked.push([uid, scan]),
+  };
+  assert.deepEqual(await finish({ uid: UID }, { code: 'abcdefghijk', state: makeState(UID) }, deps), { ok: true, email: 'me@gmail.com' });
+  assert.deepEqual(kept, [['me', 'me@gmail.com']]);
   assert.deepEqual(kicked, [[UID, 'scan-9']]);
-  const bad = await callback(new URL('https://hive.test/api/finances/google/callback?code=abcdefghijk&state=forged.state'), { exchange: async () => { throw new Error('should not exchange'); } });
-  assert.match(bad.headers.get('location'), /finances=error/);
+  // A link started by someone else's account: nothing is exchanged or kept.
+  const other = makeState('99999999-2222-3333-4444-555555555555');
+  await assert.rejects(finish({ uid: UID }, { code: 'abcdefghijk', state: other }, { ...deps, exchange: async () => { throw new Error('should not exchange'); } }), /someone else/);
+  assert.equal(kept.length, 1);
 });

@@ -3,7 +3,8 @@
  *
  *   GET    /api/finances                       → { accounts, scan, last, marks }
  *   POST   /api/finances/connect   { hint? }   → { url }  Google's consent screen for one more email account
- *   GET    /api/finances/google/callback       ← Google, then back to Hive (#finances)
+ *   GET    /api/finances/google/callback       ← Google, then back to Hive (#finances) with the code
+ *   POST   /api/finances/finish   { code, state } → { ok, email }  keeps the account, only for the person the state names
  *   DELETE /api/finances/accounts/:id          → { ok }   forget an account (and revoke its token)
  *   POST   /api/finances/scan                  → { started }
  *   POST   /api/finances/marks     { key, mark } → { ok }  mark: canceled | not_recurring | hidden | keep | null
@@ -13,14 +14,13 @@
  * Everything runs as you, so you only ever see your own.
  */
 import { contextFor } from '../lib/actions/index.mjs';
-import { personById } from '../lib/actions/person.mjs';
 import {
   FinanceError, authUrl, exchangeCode, hiveUrl, kickScan, latest, myAccounts, readState, removeAccount, saveAccount, setMark, startScan,
 } from '../lib/finances.mjs';
 import { json } from '../lib/shared.mjs';
 import { verifySupabaseToken } from '../lib/supabaseToken.mjs';
 
-export const config = { path: ['/api/finances', '/api/finances/connect', '/api/finances/google/callback', '/api/finances/accounts/:id', '/api/finances/scan', '/api/finances/marks'] };
+export const config = { path: ['/api/finances', '/api/finances/connect', '/api/finances/finish', '/api/finances/google/callback', '/api/finances/accounts/:id', '/api/finances/scan', '/api/finances/marks'] };
 
 const ID = /^[0-9a-f-]{36}$/i;
 const MARKS = new Set(['canceled', 'not_recurring', 'hidden', 'keep']);
@@ -29,28 +29,41 @@ const KEY = /^(sub|save):[a-z0-9 ._&+-]{1,120}$/;
 /** Back to Hive's Finances, with what happened. */
 const back = (q) => new Response(null, { status: 302, headers: { location: `${hiveUrl()}/?${new URLSearchParams(q)}#finances`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
 
-export async function callback(url, { context = contextFor, lookup = personById, exchange = exchangeCode, save = saveAccount, kick = kickScan, start = startScan } = {}) {
+/**
+ * Google's callback saves nothing: it hands the code back to Hive's page,
+ * which posts it to /finish with the person's own session. The account is
+ * only kept when that session is the person the state was made for, so a
+ * consent link someone else started can't file your mail under their name.
+ */
+export function callback(url) {
   if (url.searchParams.get('error')) return back({ finances: 'canceled' });
   try {
-    const uid = readState(url.searchParams.get('state'));
-    const { email, refreshToken } = await exchange(url.searchParams.get('code'));
-    const person = await lookup(uid);
-    const ctx = context(person);
-    await save(ctx, email, refreshToken);
-    // A first look straight away, so the list fills in while they watch.
-    const scan = await start(ctx).catch(() => null);
-    if (scan) await kick(uid, scan);
-    return back({ finances: 'added' });
+    readState(url.searchParams.get('state')); // expired or forged: say so now
+    const code = url.searchParams.get('code') || '';
+    if (code.length < 10 || code.length > 2048) throw new FinanceError(400, 'Google didn’t send a code. Try again.');
+    // Not `code`/`state`: Supabase's sign-in reads those from Hive's address as its own.
+    return back({ finances: 'finish', fcode: code, fstate: url.searchParams.get('state') });
   } catch (e) {
-    if (!(e instanceof FinanceError)) console.error('[finances] connect failed:', e.message);
     return back({ finances: 'error', why: (e instanceof FinanceError ? e.message : 'Couldn’t connect that account. Try again.').slice(0, 200) });
   }
+}
+
+/** The person finishing the connect, with the code from Google's callback. */
+export async function finish(person, body, { ctx, exchange = exchangeCode, save = saveAccount, kick = kickScan, start = startScan } = {}) {
+  const uid = readState(body?.state);
+  if (uid !== person.uid) throw new FinanceError(403, 'That Google link was started by someone else’s Hive account, so nothing was connected.');
+  const { email, refreshToken } = await exchange(body?.code);
+  await save(ctx, email, refreshToken);
+  // A first look straight away, so the list fills in while they watch.
+  const scan = await start(ctx).catch(() => null);
+  if (scan) await kick(person.uid, scan);
+  return { ok: true, email };
 }
 
 export async function handle(req, params = {}, { verify = verifySupabaseToken, context = contextFor, kick = kickScan, ...deps } = {}) {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/$/, '');
-  if (path.endsWith('/google/callback')) return req.method === 'GET' ? callback(url, { context, kick, ...deps }) : json(405, { error: 'Not allowed' });
+  if (path.endsWith('/google/callback')) return req.method === 'GET' ? callback(url) : json(405, { error: 'Not allowed' });
 
   const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
   let person;
@@ -62,6 +75,10 @@ export async function handle(req, params = {}, { verify = verifySupabaseToken, c
       if (req.method !== 'POST') return json(405, { error: 'Not allowed' });
       const body = await req.json().catch(() => ({}));
       return json(200, { url: authUrl(person.uid, { hint: typeof body.hint === 'string' ? body.hint : undefined }) });
+    }
+    if (path.endsWith('/finish')) {
+      if (req.method !== 'POST') return json(405, { error: 'Not allowed' });
+      return json(200, await finish(person, await req.json().catch(() => ({})), { ctx, kick, ...deps }));
     }
     if (params.id) {
       if (req.method !== 'DELETE') return json(405, { error: 'Not allowed' });
