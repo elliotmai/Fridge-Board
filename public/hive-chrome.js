@@ -9,6 +9,9 @@
  *   <span data-hive-slot hidden></span>
  *
  * (`hidden`, so it takes no room until the button is in it: this removes it.)
+ * An app with no top header but a bottom tab bar puts the slot first in the
+ * tab bar instead, as data-hive-slot="tab": the button then looks like a tab
+ * (icon over its name) and takes the tabs' color.
  *
  * Opened on its own, nothing happens and the slot stays empty. Inside Hive,
  * once a slot is on the page, it asks Hive whether to take over; Hive says
@@ -50,12 +53,14 @@
     + '.hive-btn:active{transform:scale(.96)}'
     + '.hive-btn:focus-visible{outline:2px solid currentColor;outline-offset:2px}'
     + '.hive-btn svg{width:18px;height:18px;flex:none}'
+    + '.hive-btn.tab{flex-direction:column;gap:3px;height:auto;padding:4px 10px;background:none;font-size:11px;font-weight:500}'
+    + '.hive-btn.tab:hover{background:none;opacity:.8}.hive-btn.tab svg{width:20px;height:20px}'
     + '[data-hive-slot]:empty{display:none}[data-hive-slot]{display:inline-flex;flex:none}';
 
-  function button() {
+  function button(kind) {
     var b = document.createElement('button');
     b.type = 'button';
-    b.className = 'hive-btn';
+    b.className = kind === 'tab' ? 'hive-btn tab' : 'hive-btn';
     b.setAttribute('aria-label', 'Hive home. Right-click or hold for more');
     b.setAttribute('data-track', 'hive-home');
     b.innerHTML = '<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="' + HOUSE + '"/></svg><span>Hive</span>';
@@ -87,7 +92,7 @@
       if (had && !document.querySelector('[data-hive-slot]')) { had = false; send({ type: 'hive:chrome?', has: false }); }
     }, 600);
     if (!on) return;
-    for (var i = 0; i < slots.length; i++) if (!slots[i].querySelector('.hive-btn')) { slots[i].appendChild(button()); slots[i].removeAttribute('hidden'); }
+    for (var i = 0; i < slots.length; i++) if (!slots[i].querySelector('.hive-btn')) { slots[i].appendChild(button(slots[i].getAttribute('data-hive-slot'))); slots[i].removeAttribute('hidden'); }
   }
 
   window.addEventListener('message', function (e) {
