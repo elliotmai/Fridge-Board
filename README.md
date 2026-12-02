@@ -228,6 +228,44 @@ person only.
 - Keep notification text short and free of private details: the public
   server holds messages for a few hours.
 
+## Finances
+
+A personal app built into Hive (`src/hive/Finances.jsx`): each person sees only
+their own, a household screen can't open it, nothing from it goes to Hive
+Brain, and usage tracking never names anything on its screens (the view is
+`[data-private]`). Sections are tabs, so more can join later. The first one
+finds what you pay for again and again, and where you could pay less.
+
+1. **Email accounts → Connect a Gmail account**, as many as you like. Each goes
+   through Google's consent screen asking only for read-only Gmail. Google's
+   callback (`/api/finances/google/callback`) saves nothing: it hands the code
+   back to the page, which posts it to `/api/finances/finish` with the person's
+   own session, and the account is kept only if that session is who started
+   it. The refresh token is kept in `money.accounts`, encrypted (AES-256-GCM,
+   a key derived from `HIVE_SIGNING_KEY`; rotating that key means reconnecting).
+2. **Scan** (`netlify/functions/finances-scan.mjs`, background): 13 months of
+   receipts, renewals, bills, trials and price changes; the headers of up to
+   400 matches per account and the text of the newest three per sender. Claude
+   reads that once and records recurring charges and ways to save (a forced
+   tool call, no other tools; emails are untrusted text). Only the findings are
+   kept (`money.scans.result`), never an email. A scan runs after each new
+   account, on **Scan now**, and every Monday (`finances-weekly.mjs`).
+3. **Recurring**: what leaves a month and a year, the next 30 days as a strip,
+   and every charge with its next date, trial ends and price rises. **I canceled
+   it** and **Not a recurring charge** are kept across scans (`money.marks`); a
+   charge after "I canceled it" comes back with a warning. **Save money**: ideas
+   with an estimated monthly saving; Hide keeps one hidden.
+
+Everything runs as the person (`hive_actor` with their claims), so row security
+decides. Migration: `supabase/migrations/20261202040000_finances.sql` (schema
+`money`, not exposed to the Data API).
+
+**Setup:** `GOOGLE_CLIENT_SECRET` on Hive's Netlify site (the same Google OAuth
+client as Our Den's), and `https://hive.flyingdoublemranch.com/api/finances/google/callback`
+as an authorized redirect URI on that client in Google Cloud. While the OAuth
+consent screen is in Testing, each Gmail account has to be listed as a test
+user. `ANTHROPIC_API_KEY` and `HIVE_ACTOR_DATABASE_URL` are already set.
+
 ## Roadmap
 
 1. **Home screen** with folders, dock, widgets and the board as an app. *(done)*

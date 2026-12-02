@@ -53,6 +53,9 @@ export const CATALOG = {
   brain: { name: 'Brain', color: '#2b2f5e', glyph: 'orbit', audience: 'household', native: true, blurb: 'Every Claude session and agent at work, what needs you, usage, and what the brain knows.' },
   // Insights: how the household uses Hive and its apps (public/hive-track.js). Actions only, never what anyone typed.
   insights: { name: 'Insights', color: '#2a5890', glyph: 'chart', audience: 'owner', native: true, blurb: 'Which screens and buttons get used, the paths people take, and what gets in their way.' },
+  // Finances: personal (each person sees only their own). Its first section reads your own email accounts
+  // for subscriptions and ways to save (netlify/lib/finances.mjs). Never tracked by name, never in Hive Brain.
+  finances: { name: 'Finances', color: '#0e5c55', glyph: 'wallet', audience: 'anyone', native: true, personal: true, blurb: 'Your subscriptions and recurring bills, found in your email, and where you could pay less.' },
   muster: { name: 'Muster', url: 'https://muster.flyingdoublemranch.com', color: '#24292f', glyph: 'pulse', audience: 'owner', blurb: 'Every project you have going, and what Claude is waiting on.' },
   // Ticket Booth's admin page (passcode-protected): every app's bug reports and
   // requests. The "Report a bug" links in each app still go to the public form.
@@ -77,6 +80,7 @@ export const GROUPS = {
   Travel: ['wander', 'aerologger'],
   Together: ['ourden', 'journal', 'sidequest'],
   Health: ['stimultrack', 'alcohol'],
+  Money: ['finances'],
   School: ['learnleaf'],
   Tools: ['brain', 'insights', 'muster', 'feedback', 'settings'],
 };
