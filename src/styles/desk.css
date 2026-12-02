@@ -150,3 +150,6 @@
   .rail, .desk .home-view, .desk .frame-view { transition: none; }
 }
 .rail-home.on .rail-time { display: none; }
+
+/* An app drawing its own Hive button has no Hive bar: "Open beside" opens from the top right corner. */
+.frame-pickhost { position: absolute; top: 8px; right: 0; height: 0; z-index: 5; }

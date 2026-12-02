@@ -6,7 +6,7 @@ import { EggsSheet } from '@/components/board/EggsSheet';
 import { Footer } from '@/components/Footer';
 import { PullToRefresh } from '@/components/PullToRefresh';
 import { APP_KEY } from '@/config/app';
-import { CATALOG, appIds, appUrl, opensInTab } from '@/config/catalog';
+import { CATALOG, appIds, appLook, appUrl, opensInTab } from '@/config/catalog';
 import { useTheme } from '@/context/ThemeContext';
 import { mergeTodos } from '@/lib/agenda';
 import { useIsDesk, useIsPhone } from '@/hooks/useMedia';
@@ -18,7 +18,9 @@ import { connectRequest } from './googleReturn';
 import { Settings } from './Settings';
 import { useBrainBadge } from './brainBadge';
 import { rememberJoinCode } from './joinCode';
-import { announce, listenForBusy, listenForClose, listenForUsage, startBridge } from './bridge';
+import { announce, listenForBusy, listenForChrome, listenForClose, listenForUsage, startBridge } from './bridge';
+import { ContextMenu } from './Menu';
+import { ArrowClockwise, ArrowRight, ArrowSquareOut, House, SquareSplitHorizontal, X } from '@phosphor-icons/react';
 import { forwardBatch, hiveScreen, trackHive } from './usage';
 import { isBusy, markBusy } from './busy';
 import { AppearanceSheet, IconEditor } from './Customize';
@@ -103,9 +105,16 @@ export function Hive() {
   // The laptop workspace: a second app beside the first, the divider, the sidebar's width.
   const [deskPrefs, setDeskPrefs] = useStored('hive.desk', { slim: false, split: 0.5 });
   const [side, setSide] = useState(null);
+  const sideRef = useRef(side);
+  sideRef.current = side;
   const [picker, setPicker] = useState(false);
   const [keys, setKeys] = useState(false);
   const [dragging, setDragging] = useState(false);
+  // One header per app (public/hive-chrome.js): apps that draw their own Hive
+  // button, so Hive's bar steps aside; their menu; reloads asked from it.
+  const [owned, setOwned] = useState({});
+  const [appMenu, setAppMenu] = useState(null); // { id, rect }
+  const [reloads, setReloads] = useState({});
   const slim = !!deskPrefs.slim;
   const split = Math.min(0.75, Math.max(0.25, Number(deskPrefs.split) || 0.5));
 
@@ -352,6 +361,12 @@ export function Hive() {
     eggsFrom.current = viewRef.current;
     open('galaxyfarm', null, EGG_COUNT_PATH);
   }, [open]);
+  useEffect(() => listenForChrome({
+    onAsk: (id, has) => setOwned((o) => (!!o[id] === has ? o : { ...o, [id]: has })),
+    onHome: (id) => { setAppMenu(null); if (id === sideRef.current) setSide(null); else if (id === viewRef.current) goHome(); },
+    onMenu: (id, rect) => { if (id === viewRef.current || id === sideRef.current) setAppMenu({ id, rect }); },
+  }), [goHome]);
+
   useEffect(() => listenForClose((id) => {
     if (viewRef.current !== id) return;
     const back = eggsFrom.current;
@@ -441,7 +456,7 @@ export function Hive() {
       )}
 
       {[...new Set([...recent, side].filter(Boolean))].filter((id) => !CATALOG[id]?.native).map((id) => (
-        <AppFrame key={id} id={id} visible={view === id || side === id} onHome={goHome} path={paths[id]}
+        <AppFrame key={id} id={id} visible={view === id || side === id} onHome={goHome} path={paths[id]} ownBar={!!owned[id]} reload={reloads[id] || 0}
           desk={desk} custom={layout.custom} pane={side ? (id === side ? 'right' : id === view ? 'left' : null) : null}
           onPath={(p) => setPaths((x) => ({ ...x, [id]: { path: p, n: (x[id]?.n || 0) + 1 } }))}
           onBeside={desk && id === view && !side && paneable(id, inTab) ? () => setPicker((o) => !o) : null}
@@ -502,6 +517,25 @@ export function Hive() {
         <StackSheet stack={locate(layout, stackEdit).item} layout={layout} setLayout={setLayout} onClose={() => setStackEdit(null)} />
       )}
       {keys && <ShortcutsSheet onClose={() => setKeys(false)} />}
+      {appMenu && (view === appMenu.id || side === appMenu.id) && (() => {
+        const id = appMenu.id;
+        const a = CATALOG[id];
+        const close = () => setAppMenu(null);
+        const act = (f) => () => { close(); f(); };
+        const jumps = (a.shortcuts || []).filter((j) => j.path.startsWith('/'));
+        return (
+          <ContextMenu rect={appMenu.rect} preview={null} align="start" title={appLook(id, layout.custom).name} onClose={close}
+            actions={[
+              { label: 'Hive home', icon: House, onSelect: act(goHome) },
+              ...(jumps.length ? [{ divider: true }, ...jumps.map((j) => ({ label: j.label, icon: ArrowRight, onSelect: act(() => setPaths((x) => ({ ...x, [id]: { path: j.path, n: (x[id]?.n || 0) + 1 } }))) }))] : []),
+              { divider: true },
+              { label: 'Reload', icon: ArrowClockwise, onSelect: act(() => setReloads((r) => ({ ...r, [id]: (r[id] || 0) + 1 }))) },
+              { label: 'Open in its own tab', icon: ArrowSquareOut, onSelect: act(() => window.open(appUrl(id, paths[id]?.path), '_blank', 'noopener')) },
+              ...(desk && id === view && !side && paneable(id, inTab) ? [{ label: 'Open beside…', icon: SquareSplitHorizontal, onSelect: act(() => setPicker(true)) }] : []),
+              ...(side ? [{ label: 'Close this side', icon: X, onSelect: act(() => { if (id === side) setSide(null); else { navigate(side); setSide(null); } }) }] : []),
+            ]} />
+        );
+      })()}
       {eggs && <EggsSheet onClose={closeEggs} onOpenFarm={eggsInFarm} />}
       {resting && (
         <ClockScreen data={data} now={now} sig={sig} rest={look.rest} custom={layout.custom}
