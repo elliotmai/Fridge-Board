@@ -18,7 +18,8 @@ import { connectRequest } from './googleReturn';
 import { Settings } from './Settings';
 import { useBrainBadge } from './brainBadge';
 import { rememberJoinCode } from './joinCode';
-import { announce, listenForBusy, listenForClose, startBridge } from './bridge';
+import { announce, listenForBusy, listenForClose, listenForUsage, startBridge } from './bridge';
+import { forwardBatch, hiveScreen, trackHive } from './usage';
 import { isBusy, markBusy } from './busy';
 import { AppearanceSheet, IconEditor } from './Customize';
 import { ClockScreen } from './ClockScreen';
@@ -61,6 +62,7 @@ const idleOf = (s) => s.idle ?? (s.idleToBoard ? 'board' : 'off');
 // Apps that can't be framed open in a tab, never here.
 // The Brain app loads only when it's opened: most screens never open it.
 const Brain = lazy(() => import('./Brain').then((m) => ({ default: m.Brain })));
+const Insights = lazy(() => import('./Insights').then((m) => ({ default: m.Insights })));
 
 const isView = (h) => !!CATALOG[h] && CATALOG[h].frame !== false;
 const viewFromHash = () => viewIn(window.location, isView);
@@ -304,6 +306,10 @@ export function Hive() {
   const touched = useRef(Date.now());
   const busy = useRef({});
   useEffect(() => listenForBusy((id, on) => { busy.current = markBusy(busy.current, id, on); }), []);
+  // Usage: Hive's own screens, and the batches its apps send through their frames.
+  useEffect(() => (accountsOn ? trackHive() : undefined), []);
+  useEffect(() => (accountsOn ? listenForUsage((b) => { forwardBatch(b); }) : undefined), []);
+  useEffect(() => { hiveScreen(view, sheet); }, [view, sheet]);
   useEffect(() => {
     if (idle === 'off' || resting) return;
     const touch = () => (touched.current = Date.now());
@@ -351,6 +357,12 @@ export function Hive() {
       {view === 'brain' && (
         <div className="hive-view brain-view" data-app-view="brain">
           <Suspense fallback={null}><Brain onHome={goHome} signedIn={!!user} me={user?.uid} myName={user?.name} /></Suspense>
+        </div>
+      )}
+
+      {view === 'insights' && (
+        <div className="hive-view insights-view" data-app-view="insights">
+          <Suspense fallback={null}><Insights onHome={goHome} signedIn={!!user} /></Suspense>
         </div>
       )}
 

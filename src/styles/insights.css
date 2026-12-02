@@ -1,0 +1,81 @@
+/* Insights (src/hive/Insights.jsx). Colors come from tokens.css, so it follows
+   the light and dark themes. Bars are blue (--ahead); what gets in the way is
+   red (--late), the one loud thing on the page. No gold. */
+.insights-view { position: fixed; inset: 0; z-index: 30; background: var(--bg); color: var(--ink); overflow: hidden; }
+.ins { height: 100%; display: flex; flex-direction: column; font-family: var(--font); }
+
+.ins .ins-top {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4);
+  padding: calc(var(--s2) + env(safe-area-inset-top, 0px)) max(var(--s4), env(safe-area-inset-right, 0px)) var(--s2) max(var(--s4), env(safe-area-inset-left, 0px));
+  background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.ins .ins-top h1 { font-size: var(--t-lg); margin: 0; }
+.ins .ins-home { display: inline-flex; align-items: center; gap: 2px; background: none; border: 0; color: var(--ink); font: inherit; font-size: var(--t-md); padding: var(--s2); min-height: 44px; cursor: pointer; }
+.ins .ins-filters { display: flex; flex-wrap: wrap; gap: var(--s2); margin-left: auto; }
+.ins .ins-seg { display: inline-flex; background: var(--sunken); border-radius: var(--r-sm); padding: 3px; }
+.ins .ins-seg button { font: inherit; font-size: var(--t-sm); min-height: 38px; padding: 0 var(--s3); border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+.ins .ins-seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 650; box-shadow: 0 1px 2px rgba(20, 26, 22, .12); }
+.ins .ins-pick select { font: inherit; font-size: var(--t-sm); min-height: 44px; padding: 0 var(--s3); border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.ins button:focus-visible, .ins select:focus-visible { outline: 3px solid var(--ahead); outline-offset: 2px; }
+
+.ins .ins-body { flex: 1; overflow: auto; padding: var(--s5) max(var(--s4), env(safe-area-inset-right, 0px)) calc(var(--s6) + env(safe-area-inset-bottom, 0px)) max(var(--s4), env(safe-area-inset-left, 0px)); }
+.ins .ins-report { max-width: 1120px; margin: 0 auto; transition: opacity .2s; }
+.ins .ins-report.is-busy { opacity: .55; }
+.ins .num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.ins h2 { font-size: var(--t-md); margin: 0 0 var(--s3); display: flex; align-items: center; gap: var(--s2); }
+.ins small { display: block; color: var(--muted); font-size: var(--t-xs); margin-top: 2px; }
+.ins .ins-quiet { color: var(--muted); margin: 0; line-height: 1.5; }
+.ins .ins-empty { max-width: 34rem; margin: 12vh auto; text-align: center; }
+.ins .ins-empty h2 { font-size: var(--t-lg); justify-content: center; }
+.ins .ins-empty p { color: var(--muted); line-height: 1.5; }
+
+/* The sentence at the top: the period at a glance, in words. */
+.ins .ins-lede { font-size: var(--t-xl); line-height: 1.25; font-weight: 400; max-width: 30ch; margin: 0 0 var(--s6); letter-spacing: -.01em; }
+.ins .ins-lede b { font-weight: 700; }
+@media (max-width: 600px) { .ins .ins-lede { font-size: var(--t-lg); } }
+
+/* Getting in the way: the loud part. A ranked list on a red rule. */
+.ins .ins-friction { border-left: 6px solid var(--late); padding: var(--s1) 0 var(--s1) var(--s4); margin-bottom: var(--s7); }
+.ins .ins-friction h2 { font-size: var(--t-lg); color: var(--late); }
+.ins .ins-rank { list-style: none; margin: 0; padding: 0; }
+.ins .ins-rank li { display: grid; grid-template-columns: 15rem minmax(0, 1fr) auto; gap: var(--s2) var(--s4); align-items: center; padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
+.ins .ins-rank li:last-child { border-bottom: 0; }
+.ins .ins-kind { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--t-sm); font-weight: 650; color: var(--late); }
+.ins .ins-kind.k-back, .ins .ins-kind.k-form { color: var(--kitchen); }
+.ins .ins-where b { font-weight: 650; overflow-wrap: anywhere; }
+.ins .ins-n { font-size: var(--t-xl); font-weight: 700; text-align: right; line-height: 1; }
+.ins .ins-n small { font-family: var(--font); font-weight: 400; }
+@media (max-width: 700px) {
+  .ins .ins-rank li { grid-template-columns: minmax(0, 1fr) auto; }
+  .ins .ins-kind { grid-column: 1 / -1; }
+}
+
+.ins .ins-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s6) var(--s7); }
+@media (max-width: 860px) { .ins .ins-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Bars sit behind the label, so long names keep their room. */
+.ins .ins-bars, .ins .ins-forms, .ins .ins-plain { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s1); }
+.ins .ins-bars li { position: relative; display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--r-xs); isolation: isolate; }
+.ins .ins-bars li::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--w); background: var(--ahead-zone); border-radius: var(--r-xs); z-index: -1; }
+.ins .ins-bars li:first-child::before { background: color-mix(in srgb, var(--ahead) 28%, var(--ahead-zone)); }
+.ins .ins-label { flex: 1; min-width: 0; }
+.ins .ins-label b { font-weight: 600; overflow-wrap: anywhere; }
+.ins .ins-paths b svg { vertical-align: -2px; color: var(--ahead); }
+.ins .ins-bars .num, .ins .ins-forms .num { font-weight: 700; }
+
+.ins .ins-forms li { display: grid; grid-template-columns: minmax(0, 1fr) 6rem 3rem; gap: var(--s3); align-items: center; padding: var(--s2) 0; }
+.ins .ins-split { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--sunken); }
+.ins .ins-split i { background: var(--ok); }
+.ins .ins-split i.left { background: var(--late); }
+.ins .ins-forms .num { text-align: right; }
+
+.ins .ins-plain li { padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
+.ins .ins-plain li:last-child { border-bottom: 0; }
+
+.ins .ins-hours { margin-top: var(--s7); }
+.ins .ins-strip { display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px; }
+.ins .ins-strip span { height: 40px; border-radius: 4px; background: color-mix(in srgb, var(--ahead) calc(var(--a) * 100%), var(--sunken)); }
+.ins .ins-strip-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: var(--t-xs); margin-top: var(--s1); }
+.ins .ins-foot { display: flex; align-items: center; gap: var(--s2); color: var(--muted); font-size: var(--t-sm); margin-top: var(--s5); }
+
+@media (prefers-reduced-motion: reduce) { .ins .ins-report { transition: none; } }

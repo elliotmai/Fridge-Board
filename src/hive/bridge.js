@@ -93,3 +93,21 @@ export function listenForBusy(onBusy) {
   window.addEventListener('message', onMessage);
   return () => window.removeEventListener('message', onMessage);
 }
+
+/**
+ * Listen for an app's usage batch (public/hive-track.js) and hand it on to
+ * Hive's server as whoever is signed in here. Only a frame Hive opened, only
+ * from that app's own address, and the app is named by Hive, not by the
+ * frame, so one app can't file events as another. Returns a function that
+ * stops listening.
+ */
+export function listenForUsage(onBatch) {
+  const onMessage = (e) => {
+    if (e.data?.type !== 'hive:usage' || !e.data.batch || typeof e.data.batch !== 'object') return;
+    const frame = frameFor(e.source);
+    if (!frame || e.origin !== originOf(frame.dataset.app)) return;
+    onBatch({ ...e.data.batch, app: frame.dataset.app, in_hive: true });
+  };
+  window.addEventListener('message', onMessage);
+  return () => window.removeEventListener('message', onMessage);
+}
