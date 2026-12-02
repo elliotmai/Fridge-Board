@@ -76,7 +76,22 @@
     var named = el.getAttribute && el.getAttribute('data-track');
     if (named) return personal() ? slug(named) : short(named);
     if (personal()) return null;
-    return short(el.getAttribute('aria-label') || el.getAttribute('title') || (el.tagName === 'INPUT' ? (/^(submit|button)$/.test(el.type) ? el.value : el.name) : el.textContent));
+    return short(el.getAttribute('aria-label') || el.getAttribute('title') || (el.tagName === 'INPUT' ? (/^(submit|button)$/.test(el.type) ? el.value : el.name) : firstText(el, 0)));
+  }
+  /* The first piece of text inside, so a card reads "Insights" and not its title, blurb
+     and badge run together, and a label around a menu never picks up the menu's choices. */
+  function firstText(el, depth) {
+    var kids = el && el.childNodes;
+    if (!kids) return el && el.textContent;
+    for (var i = 0; i < kids.length && depth < 8; i++) {
+      var k = kids[i];
+      if (k.nodeType === 3 && /\S/.test(k.nodeValue)) return k.nodeValue;
+      if (k.nodeType === 1 && !/^(select|option|datalist|script|style|svg|textarea)$/i.test(k.tagName) && !(k.getAttribute && k.getAttribute('aria-hidden') === 'true')) {
+        var t = firstText(k, depth + 1);
+        if (t) return t;
+      }
+    }
+    return '';
   }
   function fieldName(el) {
     var n = el.getAttribute('data-track') || el.getAttribute('name') || el.id || '';
@@ -236,7 +251,7 @@
     push('error', { target: name, detail: 'promise' });
   }
 
-  function onRoute(back) { return function () { setTimeout(function () { arrive(screenName(), back); }, 0); }; }
+  function onRoute(back) { return function () { setTimeout(function () { if (opts) arrive(screenName(), back); }, 0); }; }
 
   var observer = null;
   var api = {

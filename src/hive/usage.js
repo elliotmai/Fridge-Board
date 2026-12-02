@@ -19,15 +19,19 @@ export function trackHive() {
   let stopped = false;
   const go = () => {
     if (stopped || !window.hiveTrack) return;
-    window.hiveTrack.start({ app: 'hive', token: async () => (await hiveSession().catch(() => null))?.token || null });
+    // Hive names its own screens: its address and history moves (opening and closing an
+    // app) aren't screens, and reading them as such logged false quick back-outs.
+    window.hiveTrack.start({ app: 'hive', screen: () => current, token: async () => (await hiveSession().catch(() => null))?.token || null });
   };
   if (window.hiveTrack) go(); else window.addEventListener('load', go, { once: true });
   return () => { stopped = true; window.removeEventListener('load', go); window.hiveTrack?.stop(); };
 }
 
 /** Name the screen Hive is showing: an open app, a sheet, or home. */
+let current = 'home';
 export function hiveScreen(view, sheet) {
-  window.hiveTrack?.screen(view ? `app/${view}` : sheet ? `home/${sheet}` : 'home');
+  current = view ? `app/${view}` : sheet ? `home/${sheet}` : 'home';
+  window.hiveTrack?.screen(current);
 }
 
 /* Settings → Insights & usage */

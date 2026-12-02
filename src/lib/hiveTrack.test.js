@@ -114,3 +114,35 @@ test('device from screen size and pointer', () => {
   assert.equal(t._.deviceOf(1024, 768, true), 'tablet');
   assert.equal(t._.deviceOf(390, 844, true), 'phone');
 });
+
+const node = (tagName, kids = [], attrs = {}) => ({ nodeType: 1, tagName, childNodes: kids, getAttribute: (k) => attrs[k] ?? null });
+const text = (v) => ({ nodeType: 3, nodeValue: v });
+
+test('a tap is named by its first text, never a badge, blurb or menu choices run together', () => {
+  const b = browser();
+  b.t.start({ app: 'kitchenhub' });
+  const tap = (kids) => {
+    const el = { ...node('BUTTON', kids), closest: (s) => (s.includes('data-private') ? null : el) };
+    b.fire('click', { target: el, clientX: 10, clientY: 10 });
+  };
+  tap([node('svg', [text('icon')]), text('  '), node('SPAN', [text('Needs you')]), node('SPAN', [text('7')])]);
+  tap([node('SPAN', [text('Insights')]), node('SPAN', [text('Which screens and buttons get used')])]);
+  tap([node('SELECT', [node('OPTION', [text('Every app')])]), node('SPAN', [text('App')])]);
+  b.t.stop();
+  assert.deepEqual(b.events().filter((e) => e.kind === 'tap').map((e) => e.target), ['Needs you', 'Insights', 'App']);
+});
+
+test('an app that names its own screens ignores address changes in between', () => {
+  const b = browser();
+  let name = 'home';
+  b.t.start({ app: 'hive', screen: () => name });
+  name = 'app/kitchenhub';
+  b.t.screen(name);
+  b.fire('popstate', {}); // Hive moving history as it opens the app
+  return new Promise((r) => setTimeout(r, 5)).then(() => {
+    b.t.stop();
+    const ev = b.events();
+    assert.equal(ev.filter((e) => e.kind === 'back').length, 0);
+    assert.deepEqual(ev.filter((e) => e.kind === 'screen').map((e) => e.screen), ['home', 'app/kitchenhub']);
+  });
+});
