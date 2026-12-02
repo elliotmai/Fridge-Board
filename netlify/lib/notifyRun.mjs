@@ -8,13 +8,13 @@
  *        den        your partner answered today's question  → the other partner
  *        sidequest  a friend invited you to a game          → that friend
  *        kitchenhub someone added to the shopping list      → the rest of the household
- *        pool       a sensor went offline                   → the pool's household
+ *        pool       a sensor went offline                   → the sensors' household
  *      Several of the same kind for one person in one run become one
  *      notification ("Eli added milk, eggs and 2 more to the shopping list").
  *   2. Held notifications that are due (the 9 AM batch, quiet hours ending),
  *      one per person.
  *   3. Once a morning, just before the batch: LearnLeaf work due tomorrow,
- *      today or overdue, and a freeze warning for the pool. Both join the batch.
+ *      today or overdue, and a freeze warning for the house. Both join the batch.
  *
  * Notification text says what happened and who did it, never what someone
  * wrote: a Den answer's text never leaves Our Den.
@@ -31,7 +31,7 @@ export const SITES = {
   den: () => urls.ourden(),
   sidequest: () => env('SIDEQUEST_URL', 'https://sidequest.flyingdoublemranch.com'),
   kitchen: () => env('KITCHEN_APP_URL', 'https://kitchen.flyingdoublemranch.com'),
-  pool: () => env('POOL_URL', 'https://pool.flyingdoublemranch.com'),
+  pool: () => env('POOL_URL', 'https://sensors.flyingdoublemranch.com'),
   learnleaf: () => urls.learnleaf(),
 };
 
@@ -88,7 +88,7 @@ export async function itemsFor(ev, look) {
   }
   if (ev.app === 'pool' && ev.kind === 'offline' && r.household_id) {
     return (await look.household(r.household_id)).map((to) => ({
-      to, app: 'pool', group: 'offline', title: 'Pool', line: r.name || 'A sensor', priority: 4,
+      to, app: 'pool', group: 'offline', title: 'House Sensors', line: r.name || 'A sensor', priority: 4,
       merge: (names) => `${list(names)} ${names.length > 1 ? 'have' : 'has'} gone quiet for 20 minutes. Check the sensors and the Pi.`,
       click: `${SITES.pool()}/`, tags: ['warning'],
     }));
@@ -224,7 +224,7 @@ export async function runLearnleaf({ people = () => rpc('notify_people', {}), fe
   return { people: everyone.length, sent };
 }
 
-/** Pool: freeze tonight, from the farm's forecast. */
+/** Freeze tonight, from the farm's forecast. */
 export async function homePlace() {
   try {
     const r = await asUser(null, 'galaxyfarm', 'GALAXYFARM_TOKEN', (headers) => getJson(`${urls.galaxyfarm()}/api/board/v1`, { headers }));
@@ -254,7 +254,7 @@ export async function runFreeze({ place = homePlace, low = lowNext24, pools = ()
   for (const { household_id: hid } of (await pools()) || []) {
     try {
       const out = await send({ household: hid }, {
-        title: 'Pool: freeze tonight', message: `Low near ${lo}°F in the next day. Keep the pool pump running overnight.`,
+        title: 'Freeze tonight', message: `Low near ${lo}°F in the next day. Protect pipes, hoses and anything else that can freeze.`,
         click: `${SITES.pool()}/`, tags: ['snowflake'], app: 'pool', digest: true,
       });
       sent += out.queued + out.sent;

@@ -63,7 +63,7 @@ household, only you, or by invite). Board deep links stay in `src/config/apps.js
 | Cattle Graph | cattle-registrations.netlify.app | Household | Opens in its own tab (`X-Frame-Options: DENY`) |
 | KitchenHub | mykitchenhub.netlify.app | Anyone | |
 | Let's Eat | lets-go-eat.netlify.app | Anyone | |
-| Pool Heater | pool-heater-monitor.netlify.app | Household | |
+| House Sensors | sensors.flyingdoublemranch.com | Household | |
 | Property Care | landlord-property-maintenance.netlify.app | Anyone | |
 | Our Den | ourden.netlify.app | By invite | Opens in its own tab (`X-Frame-Options: DENY`) |
 | Wander | wander-tripplanner.netlify.app | Anyone | |
