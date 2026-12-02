@@ -114,7 +114,8 @@ export function listenForUsage(onBatch) {
 
 /**
  * One header per app (public/hive-chrome.js): an app with a Hive button in
- * its own header asks Hive to step aside (`hive:chrome?`), then reports taps
+ * its own header asks Hive to step aside (`hive:chrome?`, or `has: false` on a
+ * page without one, to bring Hive's bar back), then reports taps
  * on it (`hive:home`) and asks for Hive's menu beside it (`hive:menu`, with
  * the button's rect in the app's viewport). Only a frame Hive opened, only
  * from that app's own address. Hive answers the ask with `hive:chrome`.
@@ -129,8 +130,9 @@ export function listenForChrome({ onAsk, onHome, onMenu }) {
     const origin = id && originOf(id);
     if (!origin || e.origin !== origin) return;
     if (t === 'hive:chrome?') {
-      onAsk(id);
-      frame.contentWindow.postMessage({ type: 'hive:chrome', v: 1 }, origin);
+      const has = e.data.has !== false;
+      onAsk(id, has);
+      if (has) frame.contentWindow.postMessage({ type: 'hive:chrome', v: 1 }, origin);
     } else if (t === 'hive:home') {
       onHome(id);
     } else {

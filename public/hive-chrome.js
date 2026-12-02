@@ -18,7 +18,8 @@
  *   right-click, long press  Hive's menu: Home, the app's pages, Reload,
  *                            Open in its own tab, Open beside (on a laptop)
  *
- *   app → Hive  { type: 'hive:chrome?', v: 1 }          "I have a Hive button; hide your bar?"
+ *   app → Hive  { type: 'hive:chrome?', v: 1, has }     "I have a Hive button (has: true), hide your bar?"
+ *                                                       or "this page has none (has: false), show it again"
  *   Hive → app  { type: 'hive:chrome', v: 1 }           "Yes: show it"
  *   app → Hive  { type: 'hive:home', v: 1 }             the button was tapped
  *   app → Hive  { type: 'hive:menu', v: 1, rect }       its menu, beside the button (rect in the app's viewport)
@@ -35,7 +36,8 @@
   })();
   var HOUSE = 'M224,120v96a8,8,0,0,1-8,8H160a8,8,0,0,1-8-8V164a4,4,0,0,0-4-4H108a4,4,0,0,0-4,4v52a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V120a16,16,0,0,1,4.69-11.31l80-80a16,16,0,0,1,22.62,0l80,80A16,16,0,0,1,224,120Z';
   var on = false;
-  var asked = false;
+  var had = false; // whether the page had a slot when Hive was last told
+  var gone = null;
 
   var send = function (msg) { msg.v = 1; window.parent.postMessage(msg, HIVE); };
 
@@ -74,7 +76,14 @@
 
   function fill() {
     var slots = document.querySelectorAll('[data-hive-slot]');
-    if (!asked && slots.length) { asked = true; send({ type: 'hive:chrome?' }); }
+    // Tell Hive whenever the page gains or loses its slot (a page without a
+    // header, like a kiosk screen, gets Hive's bar back).
+    // A header that re-renders between pages is gone only for a moment: wait before saying so.
+    if (slots.length && !had) { had = true; send({ type: 'hive:chrome?', has: true }); }
+    if (!slots.length && had && !gone) gone = setTimeout(function () {
+      gone = null;
+      if (had && !document.querySelector('[data-hive-slot]')) { had = false; send({ type: 'hive:chrome?', has: false }); }
+    }, 600);
     if (!on) return;
     for (var i = 0; i < slots.length; i++) if (!slots[i].querySelector('.hive-btn')) slots[i].appendChild(button());
   }

@@ -362,7 +362,7 @@ export function Hive() {
     open('galaxyfarm', null, EGG_COUNT_PATH);
   }, [open]);
   useEffect(() => listenForChrome({
-    onAsk: (id) => setOwned((o) => (o[id] ? o : { ...o, [id]: true })),
+    onAsk: (id, has) => setOwned((o) => (!!o[id] === has ? o : { ...o, [id]: has })),
     onHome: (id) => { setAppMenu(null); if (id === sideRef.current) setSide(null); else if (id === viewRef.current) goHome(); },
     onMenu: (id, rect) => { if (id === viewRef.current || id === sideRef.current) setAppMenu({ id, rect }); },
   }), [goHome]);
