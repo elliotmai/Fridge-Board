@@ -169,3 +169,15 @@
 .fin .fin-privacy svg { color: var(--fin); font-size: 22px; flex: none; }
 .fin .fin-privacy p { margin: 0; color: var(--muted); font-size: var(--t-sm); line-height: 1.55; }
 .fin .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* iCloud Mail connect form */
+.fin .fin-icloud { margin: 0 0 var(--s5); padding: var(--s4); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); max-width: 520px; }
+.fin .fin-icloud h3 { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s3); font-size: var(--t-md); }
+.fin .fin-icloud ol { margin: 0 0 var(--s4); padding-left: 1.3em; color: var(--muted); line-height: 1.55; font-size: var(--t-sm); }
+.fin .fin-icloud ol a { color: var(--fin); }
+.fin .fin-icloud label { display: grid; gap: var(--s1); margin-bottom: var(--s3); }
+.fin .fin-icloud label span { font-size: var(--t-sm); font-weight: 600; }
+.fin .fin-icloud input { min-height: 48px; padding: 0 var(--s3); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg, transparent); color: var(--ink); font: inherit; font-size: 16px; }
+.fin .fin-icloud input:focus-visible { outline: 2px solid var(--fin); outline-offset: 1px; border-color: var(--fin); }
+.fin .fin-icloud-err { color: var(--late); margin: 0 0 var(--s3); font-size: var(--t-sm); }
+.fin .fin-icloud-note { color: var(--muted); margin: 0 0 var(--s3); font-size: var(--t-sm); }
