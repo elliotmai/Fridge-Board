@@ -103,12 +103,17 @@ export function foldIn(d, add) {
   };
 }
 
+/** Fired on window whenever the database says something in the brain changed (TV extras listen). */
+export const BRAIN_PING = 'hive:brain-ping';
+
 const POLL_MS = 30_000;     // a safety net under the live feed, while the page is in view
 const SLACK_MS = 120_000;   // catch-ups look this far back past the last one, for clock skew
 
 /**
- * The brain, kept current while it's open: loads once, then folds in
- * realtime changes. The live feed can drop (a tablet sleeps, wi-fi
+ * The brain, kept current while it's open: loads once, then catches up a
+ * quarter second after the database pings 'brain:<household>' (an empty
+ * broadcast on any change; supabase/migrations/20261203070000_brain_pings.sql),
+ * so what it sees is still decided by row-level security. The live feed can drop (a tablet sleeps, wi-fi
  * blinks, the socket times out), so it also reconnects with backoff and
  * catches up on everything since the last look whenever the feed comes
  * back, the page is shown again, the network returns, and every 30
@@ -154,8 +159,10 @@ export function useBrain(enabled = true) {
       for (const e of added) known.current.add(e.id);
       if (added.length) setFresh((f) => [...f, ...added.map((e) => ({ ...e, seenAt: Date.now() }))].slice(-40));
     };
+    let again = false;
     const catchUp = () => {
-      if (catching || !alive) return catching;
+      if (!alive) return catching;
+      if (catching) { again = true; return catching; } // a ping mid-fetch: look once more after
       const since = new Date(lastLook - SLACK_MS).toISOString();
       const started = Date.now();
       catching = changesSince(since).then((add) => {
@@ -163,26 +170,24 @@ export function useBrain(enabled = true) {
         lastLook = started;
         arrived(add.events);
         setData((d) => hold(foldIn(d, add)));
-      }).catch(() => {}).finally(() => { catching = null; });
+      }).catch(() => {}).finally(() => {
+        catching = null;
+        if (again && alive) { again = false; catchUp(); }
+      });
       return catching;
     };
+    // The database pings 'brain:<household>' on every change; a burst of them is one catch-up.
+    let soon = null;
+    const ping = () => {
+      try { window.dispatchEvent(new Event(BRAIN_PING)); } catch { /* no window */ }
+      if (!soon) soon = setTimeout(() => { soon = null; catchUp(); }, 250);
+    };
 
-    const subscribe = (sb) => {
+    const subscribe = (sb, hid) => {
       if (!alive) return;
       if (channel) sb.removeChannel(channel);
-      channel = sb.channel(`brain-${Math.random().toString(36).slice(2)}`)
-        .on('postgres_changes', { event: 'INSERT', schema: 'brain', table: 'events' }, ({ new: e }) => {
-          if (!e?.id) return;
-          arrived([e]);
-          setData((d) => (d ? { ...d, events: mergeRows(d.events, [e], newest('at')) } : d));
-        })
-        .on('postgres_changes', { event: '*', schema: 'brain', table: 'nodes' }, ({ new: n, old }) => {
-          setData((d) => {
-            if (!d) return d;
-            if (!n?.id) return { ...d, nodes: d.nodes.filter((x) => x.id !== old?.id) };
-            return hold({ ...d, nodes: mergeRows(d.nodes, [n], newest('last_seen_at')) });
-          });
-        })
+      channel = sb.channel(`brain:${hid}`, { config: { private: true } })
+        .on('broadcast', { event: 'brain' }, ping)
         .subscribe((status) => {
           if (!alive) return;
           if (status === 'SUBSCRIBED') {
@@ -193,7 +198,7 @@ export function useBrain(enabled = true) {
             setLive(false);
             clearTimeout(retry);
             tries++;
-            retry = setTimeout(() => subscribe(sb), Math.min(30_000, 1000 * 2 ** Math.min(tries, 5)));
+            retry = setTimeout(() => subscribe(sb, hid), Math.min(30_000, 1000 * 2 ** Math.min(tries, 5)));
           }
         });
     };
@@ -204,7 +209,13 @@ export function useBrain(enabled = true) {
       lastLook = Date.now();
       setData(hold(d)); setError(null);
     }).catch((e) => alive && setError(e));
-    supabase().then((sb) => { sbRef = sb; subscribe(sb); }).catch(() => {});
+    supabase().then(async (sb) => {
+      sbRef = sb;
+      const { data: hid } = await sb.schema('core').rpc('my_household');
+      if (!hid) return; // no household: the 30-second catch-up still runs
+      try { await sb.realtime.setAuth(); } catch { /* newer clients set it themselves */ }
+      subscribe(sb, hid);
+    }).catch(() => {});
 
     const shown = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
     const onShow = () => { if (shown()) catchUp(); };
@@ -214,7 +225,7 @@ export function useBrain(enabled = true) {
     window.addEventListener('focus', onShow);
     return () => {
       alive = false;
-      clearInterval(poll); clearTimeout(retry);
+      clearInterval(poll); clearTimeout(retry); clearTimeout(soon);
       document.removeEventListener('visibilitychange', onShow);
       window.removeEventListener('online', onShow);
       window.removeEventListener('focus', onShow);
@@ -319,33 +330,37 @@ export function useMessages(enabled = true) {
       setState({ ready: true, messages: msgs.data ?? [], mates: mates.data ?? [] });
       return true;
     };
-    const subscribe = (sb) => {
+    let soon = null;
+    const ping = () => { if (!soon) soon = setTimeout(() => { soon = null; fetchAll().catch(() => {}); }, 250); };
+    const subscribe = (sb, uid) => {
       if (!alive) return;
       if (channel) sb.removeChannel(channel);
-      channel = sb.channel(`brain-msg-${Math.random().toString(36).slice(2)}`)
-        .on('postgres_changes', { event: '*', schema: 'brain', table: 'messages' }, ({ new: m, old }) => {
-          setState((s) => {
-            if (!m?.id) return { ...s, messages: s.messages.filter((x) => x.id !== old?.id) };
-            return { ...s, messages: mergeRows(s.messages, [m], newest('created_at')) };
-          });
-        })
+      channel = sb.channel(`brain-msg:${uid}`, { config: { private: true } })
+        .on('broadcast', { event: 'messages' }, ping)
         .subscribe((status) => {
           if (!alive) return;
           if (status === 'SUBSCRIBED') { if (tries > 0) fetchAll().catch(() => {}); tries = 0; }
           else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
             clearTimeout(retry); tries++;
-            retry = setTimeout(() => subscribe(sb), Math.min(30_000, 1000 * 2 ** Math.min(tries, 5)));
+            retry = setTimeout(() => subscribe(sb, uid), Math.min(30_000, 1000 * 2 ** Math.min(tries, 5)));
           }
         });
     };
-    fetchAll().then(async (ok) => { if (ok) { sbRef = await supabase(); subscribe(sbRef); } }).catch(() => {});
+    fetchAll().then(async (ok) => {
+      if (!ok) return;
+      sbRef = await supabase();
+      const uid = (await sbRef.auth.getSession()).data?.session?.user?.id;
+      if (!uid || !alive) return;
+      try { await sbRef.realtime.setAuth(); } catch { /* newer clients set it themselves */ }
+      subscribe(sbRef, uid);
+    }).catch(() => {});
     const shown = () => document.visibilityState !== 'hidden';
     const onShow = () => { if (shown()) fetchAll().catch(() => {}); };
     const poll = setInterval(onShow, POLL_MS);
     document.addEventListener('visibilitychange', onShow);
     window.addEventListener('online', onShow);
     return () => {
-      alive = false; clearInterval(poll); clearTimeout(retry);
+      alive = false; clearInterval(poll); clearTimeout(retry); clearTimeout(soon);
       document.removeEventListener('visibilitychange', onShow);
       window.removeEventListener('online', onShow);
       if (channel && sbRef) sbRef.removeChannel(channel);
