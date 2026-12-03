@@ -99,6 +99,7 @@ test('the build routine is fired with its token, or not at all without one', asy
   process.env.TICKETS_BUILD_TOKEN = 'tok';
   assert.equal(await startBuild('New issues', { f }), 'https://claude.ai/code/session_01abc');
   assert.equal(await startBuild('x', { f: async () => ({ ok: true, json: async () => ({}) }) }), '');
+  assert.equal(await startBuild('x', { f: async () => ({ ok: true, json: async () => ({ claude_code_session_id: 'cse_01B6G4iASHP2yf5XHTkB3DiS' }) }) }), 'https://claude.ai/code/session_01B6G4iASHP2yf5XHTkB3DiS', 'a cse_ id makes the session link');
   assert.match(sent[0].url, /\/v1\/claude_code\/routines\/trig_[A-Za-z0-9]+\/fire$/);
   assert.equal(sent[0].init.headers.authorization, 'Bearer tok');
   assert.equal(sent[0].init.headers['anthropic-beta'], 'experimental-cc-routine-2026-04-01');

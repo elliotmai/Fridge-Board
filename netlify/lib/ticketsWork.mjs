@@ -181,13 +181,17 @@ export async function startBuild(text, { f = fetch } = {}) {
   });
   if (!res.ok) throw new Error(`Build routine answered ${res.status}`);
   const data = await res.json().catch(() => ({}));
-  return sessionLink(data?.claude_code_session_url);
+  return sessionLink(data?.claude_code_session_url) || sessionLink(data?.claude_code_session_id);
 }
 
-const SESSION = /https:\/\/claude\.ai\/code\/session_[A-Za-z0-9_-]{1,120}/;
+// A run's id comes as session_… or cse_… (the same run); the link uses session_.
+const SESSION = /https:\/\/claude\.ai\/code\/(?:session|cse)_([A-Za-z0-9]{3,120})/;
+const SESSION_ID = /^(?:session|cse)_([A-Za-z0-9]{3,120})$/;
 /** The first claude.ai session link in some text, or ''. */
 export function sessionLink(text) {
-  return SESSION.exec(String(text || ''))?.[0] || '';
+  const t = String(text || '').trim();
+  const id = (SESSION.exec(t) || SESSION_ID.exec(t))?.[1];
+  return id ? `https://claude.ai/code/session_${id}` : '';
 }
 
 export async function closedTicketIds({ call = gh } = {}) {

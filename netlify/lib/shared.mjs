@@ -20,7 +20,7 @@ export const env = (k, d) => process.env[k] || d;
  */
 const SHARED_ORIGIN = /^https:\/\/([a-z0-9-]+\.)?flyingdoublemranch\.com$/;
 const OLD_SITES = ['fridge-board-7u23', 'stimultrack', 'wander-tripplanner', 'ourden', 'journaltogether', 'alcoholtracker',
-  'side-quest-games', 'lets-go-eat', 'zntmanager', 'learnleaf-organizer', 'mykitchenhub', 'pool-heater-monitor'];
+  'side-quest-games', 'lets-go-eat', 'zntmanager', 'learnleaf-organizer', 'mykitchenhub', 'pool-heater-monitor', 'ticketbooth'];
 const OLD_ORIGIN = new RegExp(`^https://([a-z0-9-]+--)?(${OLD_SITES.join('|')})\\.netlify\\.app$`);
 export const isAppOrigin = (o) => Boolean(o) && (SHARED_ORIGIN.test(o) || OLD_ORIGIN.test(o));
 
