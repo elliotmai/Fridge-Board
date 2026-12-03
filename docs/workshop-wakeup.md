@@ -43,6 +43,26 @@ changing the rules means editing this file.
    `event: done`, What's Next owner `nothing`, or `you` only if a real decision
    is needed) so the TV feed and the Usage view show the run and its cost.
 
+## Skipping, and asking for an extra run
+
+A run may always skip itself (step 4: nothing worth doing).
+
+A run may also ask for ONE extra run sooner than the next scheduled one, only
+when a follow-up would really help (for example, to check back on something it
+started). To do that, create a one-off scheduled task named
+"Claude's wake-up (follow-up)" with `create_trigger` (`run_once_at`, fresh
+session per fire, same prompt as the main wake-up task, notifications off).
+Rules, so it can never spiral:
+
+- At least 60 minutes from now, and before 10 PM Central.
+- Never from a run that was itself a follow-up (no chains).
+- At most 6 runs a day in total (the 3 scheduled ones plus extras). Count
+  today's `workshop` reports in Hive Brain activity before asking; if there are
+  already 5 or more, do not ask.
+- Only when the Workshop is not paused. A follow-up run still checks the pause
+  switch first (step 1) and stops if it is on.
+- Say in the journal why the extra run was requested.
+
 ## Guardrails (not negotiable)
 
 - No spending money. No messaging anyone (no email, texts, Slack, notify
