@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, CalendarCheck, CaretLeft, CaretRight, ChartBar, Envelope, House, Key, Monitor, Users } from '@phosphor-icons/react';
+import { Bell, CalendarCheck, CaretLeft, CaretRight, ChartBar, Envelope, GoogleLogo, House, Key, Monitor, Users } from '@phosphor-icons/react';
 import { forgetUsage, setUsageOn, usageOn } from './usage';
 import { FEEDBACK_URL } from '@/config/app';
 import { useTheme } from '@/context/ThemeContext';
@@ -18,6 +18,7 @@ import {
  *
  * Pages: account (sign in, your name), household (people, invites, event
  * partners), screen (household screens and what of yours they show), google,
+ * gaccounts (any number of linked Google accounts, each shown to the household or not),
  * email (order and booking emails become drafts to approve),
  * notify (phone notifications through ntfy), brain (Hive Brain keys) and
  * device (home screen, idle, theme). `start` opens straight to one of them.
@@ -26,7 +27,7 @@ export function Settings({ start = null, user, recovering, account, settings, se
   const wide = useWide();
   const signedIn = Boolean(user && !user.screen);
   const pages = visiblePages(account, user);
-  const fix = (p) => (p && pages.includes(p) ? p : p === 'google' || p === 'email' || p === 'household' ? (pages.includes('account') ? 'account' : null) : null);
+  const fix = (p) => (p && pages.includes(p) ? p : p === 'google' || p === 'gaccounts' || p === 'email' || p === 'household' ? (pages.includes('account') ? 'account' : null) : null);
   const [page, setPage] = useState(() => fix(recovering ? 'account' : start || (signedIn && pendingJoinCode() ? 'household' : null)));
   const valid = page && pages.includes(page) ? page : null;
   const shown = valid || (wide ? pages[0] : null);
@@ -82,7 +83,7 @@ function visiblePages(account, user) {
   if (!account?.on) return ['device'];
   if (!user) return ['account', 'screen', 'device'];
   if (user.screen) return ['account', 'device'];
-  return ['account', 'household', 'screen', 'google', 'email', 'notify', 'brain', 'usage', 'device'];
+  return ['account', 'household', 'screen', 'google', 'gaccounts', 'email', 'notify', 'brain', 'usage', 'device'];
 }
 
 function useWide() {
@@ -131,7 +132,7 @@ function Cell({ name, me = false, big = false }) {
   return <span className={`cell ${me ? 'me' : ''} ${big ? 'big' : ''}`} aria-hidden="true"><span>{initial(name)}</span></span>;
 }
 
-const I = { people: Users, screen: Monitor, calendar: CalendarCheck, bell: Bell, mail: Envelope, key: Key, home: House, chart: ChartBar };
+const I = { people: Users, screen: Monitor, calendar: CalendarCheck, google: GoogleLogo, bell: Bell, mail: Envelope, key: Key, home: House, chart: ChartBar };
 const Icon = ({ k }) => { const C = I[k]; return <span className="set-ico" aria-hidden="true">{C && <C weight="bold" />}</span>; };
 const Chev = () => <CaretRight className="set-chev" weight="bold" aria-hidden="true" />;
 
@@ -217,6 +218,7 @@ function SettingsList({ ctx, pages, current, onPick }) {
         <Group top label="Connected">
           <Row icon="calendar" title="Google Calendar & Tasks" current={current === 'google'} onClick={pick('google')}
             value={<span className="set-status"><Dot tone={gState.tone} /><span className="set-status-text">{gState.short}</span></span>} />
+          <Row icon="google" title="Linked Google accounts" sub="Calendar and Tasks, any number of accounts" current={current === 'gaccounts'} onClick={pick('gaccounts')} />
           <Row icon="mail" title="Email to drafts" sub="Orders and bookings, ready to approve" current={current === 'email'} onClick={pick('email')} />
           <Row icon="bell" title="Phone notifications" sub="With the free ntfy app" current={current === 'notify'} onClick={pick('notify')} />
           <Row icon="key" title="Brain keys" current={current === 'brain'} onClick={pick('brain')}
@@ -250,6 +252,7 @@ function Page({ id, ctx }) {
   if (id === 'household') return <HouseholdPage ctx={ctx} />;
   if (id === 'screen') return <ScreenPage ctx={ctx} />;
   if (id === 'google') return <GooglePage ctx={ctx} />;
+  if (id === 'gaccounts') return <GoogleAccountsPage />;
   if (id === 'email') return <EmailPage ctx={ctx} />;
   if (id === 'notify') return <NotifyPage />;
   if (id === 'brain') return <BrainPage ctx={ctx} />;
@@ -723,6 +726,129 @@ function GooglePage({ ctx }) {
           ))}
         </Group>
       )}
+    </>
+  );
+}
+
+/* ------------------------------------------------ linked Google accounts -- */
+
+const ACCOUNT_COLORS = { sky: '#4a8fc7', leaf: '#5a9a57', plum: '#8a5fa8', coral: '#d2664d', teal: '#389793', rose: '#c0577b', slate: '#68788a', clay: '#a56f50' };
+
+/** What Google's round trip left in the address (?gaccounts=…), read once and cleared. */
+function takeAccountsReturn() {
+  if (typeof window === 'undefined') return null;
+  const q = new URLSearchParams(window.location.search);
+  const how = q.get('gaccounts');
+  if (!how) return null;
+  const out = { how, why: q.get('why'), code: q.get('fcode'), state: q.get('fstate') };
+  ['gaccounts', 'why', 'fcode', 'fstate'].forEach((k) => q.delete(k));
+  const rest = q.toString();
+  window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`);
+  return out;
+}
+
+/**
+ * Any number of Google accounts for Calendar and Tasks (netlify/lib/googleAccounts.mjs).
+ * Each has a switch for whether the household sees it (off until you turn it
+ * on), and its own Calendar and Tasks switches. The page never holds a token.
+ */
+function GoogleAccountsPage() {
+  const [state, setState] = useState({ loading: true });
+  const [note, setNote] = useState(null);
+  const [working, setWorking] = useState(null);
+  const [confirm, setConfirm] = useState(null);
+  const back = useRef(takeAccountsReturn());
+  const live = useRef(true);
+  useEffect(() => () => { live.current = false; }, []);
+
+  const load = useCallback(async () => {
+    const r = await callApi('/api/google/accounts');
+    if (live.current) setState(r.ok ? { loading: false, accounts: r.data.accounts } : { loading: false, error: r.data?.error || 'Hive couldn’t load your Google accounts. Try again.' });
+  }, []);
+  useEffect(() => {
+    const r = back.current;
+    back.current = null;
+    if (!r) { load(); return; }
+    if (r.how === 'canceled') setNote({ ok: false, text: 'Nothing connected: Google’s screen was closed.' });
+    else if (r.how === 'error') setNote({ ok: false, text: r.why || 'Couldn’t connect that account. Try again.' });
+    if (r.how !== 'finish') { load(); return; }
+    callApi('/api/google/accounts/finish', { method: 'POST', body: { code: r.code, state: r.state } }).then((res) => {
+      if (!live.current) return;
+      setNote(res.ok ? { ok: true, text: `${res.data.email} is linked.` } : { ok: false, text: res.data?.error || 'Couldn’t connect that account. Try again.' });
+      load();
+    });
+  }, [load]);
+
+  const connect = async (hint) => {
+    setWorking('connect');
+    const r = await callApi('/api/google/accounts/connect', { method: 'POST', body: hint ? { hint } : {} });
+    if (r.ok && r.data.url) { window.location.assign(r.data.url); return; }
+    setWorking(null);
+    setNote({ ok: false, text: r.data?.error || 'Couldn’t open Google. Try again.' });
+  };
+  const change = async (a, patch) => {
+    setWorking(a.id);
+    setState((st) => ({ ...st, accounts: st.accounts.map((x) => (x.id === a.id ? { ...x, ...patch } : x)) })); // show it now; undone below if Hive says no
+    const r = await callApi(`/api/google/accounts/${a.id}`, { method: 'PATCH', body: patch });
+    setWorking(null);
+    if (!r.ok) { setNote({ ok: false, text: r.data?.error || 'Hive couldn’t change that. Try again.' }); load(); }
+  };
+  const remove = async (a) => {
+    setConfirm(null);
+    setWorking(a.id);
+    const r = await callApi(`/api/google/accounts/${a.id}`, { method: 'DELETE' });
+    setWorking(null);
+    setNote(r.ok ? { ok: true, text: `${a.email} is unlinked, and Google was told to forget it.` } : { ok: false, text: r.data?.error || 'Hive couldn’t remove that. Try again.' });
+    load();
+  };
+
+  const accounts = state.accounts || [];
+  const needs = accounts.filter((a) => a.status === 'reconnect');
+  return (
+    <>
+      <PageHead title="Linked Google accounts" intro="Link as many Google accounts as you like for Calendar and Tasks. Hive keeps each link going on its own. You choose, account by account, whether your household sees it." />
+      {note && <p className={`auth-msg ${note.ok ? '' : 'bad'}`} role={note.ok ? 'status' : 'alert'}>{note.text}</p>}
+      {state.error && <p className="auth-msg bad" role="alert">{state.error}</p>}
+      {needs.length > 0 && (
+        <div className="set-state warn" role="status">
+          <Dot tone="warn" />
+          <span className="set-text"><b>{needs.length === 1 ? `${needs[0].email} needs linking again` : `${needs.length} accounts need linking again`}</b><small>Google stopped accepting {needs.length === 1 ? 'it' : 'them'}. Link again to pick up where it left off.</small></span>
+          <button className="pill strong" disabled={working === 'connect'} onClick={() => connect(needs[0].email)}>Link again</button>
+        </div>
+      )}
+      <Group label={state.loading ? 'Loading…' : accounts.length ? 'Accounts' : null} foot="Google asks for Calendar (to read and add events) and Tasks. Hive only ever uses them for the pages and tools you open.">
+        {!state.loading && accounts.length === 0 && !state.error && <Row title="No Google accounts yet" sub="Link one to bring its calendar and tasks into Hive." />}
+        {accounts.map((a) => (
+          <div className="set-item set-draft" key={a.id}>
+            <span className="set-text">
+              <b><i className="set-dot" style={{ background: ACCOUNT_COLORS[a.color] || ACCOUNT_COLORS.sky }} aria-hidden="true" /> {a.email}</b>
+              <small>{a.status === 'ok' ? (a.last_ok_at ? `Working. Checked ${when(a.last_ok_at)}.` : 'Working.') : 'Needs linking again.'}</small>
+              <label className="set-sub">
+                <input type="checkbox" className="switch-input" role="switch" checked={a.share_household} disabled={working === a.id} onChange={(e) => change(a, { share_household: e.target.checked })} />
+                <span>Household can see this account</span>
+              </label>
+              <label className="set-sub">
+                <input type="checkbox" className="switch-input" role="switch" checked={a.calendar_on} disabled={working === a.id} onChange={(e) => change(a, { calendar_on: e.target.checked })} />
+                <span>Use its calendar</span>
+              </label>
+              <label className="set-sub">
+                <input type="checkbox" className="switch-input" role="switch" checked={a.tasks_on} disabled={working === a.id} onChange={(e) => change(a, { tasks_on: e.target.checked })} />
+                <span>Use its tasks</span>
+              </label>
+            </span>
+            <span className="row-actions">
+              {confirm === a.id
+                ? <><button className="pill" onClick={() => setConfirm(null)}>Keep</button><button className="pill strong" disabled={working === a.id} onClick={() => remove(a)}>Unlink</button></>
+                : <button className="pill" disabled={working === a.id} onClick={() => setConfirm(a.id)}>Unlink</button>}
+            </span>
+          </div>
+        ))}
+      </Group>
+      <Group>
+        <Row title="Link another Google account" sub="You'll choose the account on Google's screen.">
+          <button className="pill strong" disabled={working === 'connect' || state.loading} onClick={() => connect()}>{working === 'connect' ? 'Opening Google…' : 'Link account'}</button>
+        </Row>
+      </Group>
     </>
   );
 }

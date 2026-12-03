@@ -169,3 +169,7 @@ button.set-me:hover { background: color-mix(in srgb, var(--surface) 92%, var(--i
 .set-draft .set-text { flex: 1 1 280px; }
 .set-draft-body { display: block; margin-top: var(--s2); white-space: pre-wrap; font-size: var(--t-sm); line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
 .set-draft .row-actions { margin-left: auto; align-self: flex-end; }
+
+/* Linked Google accounts: a switch and its words on one line, under the account's address. */
+.set-sub { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s2); font-size: var(--t-sm); color: var(--ink); cursor: pointer; }
+.set-sub .switch-input { flex: none; }

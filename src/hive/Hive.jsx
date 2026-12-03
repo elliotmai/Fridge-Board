@@ -170,6 +170,20 @@ export function Hive() {
     setSheet(accountsOn && user && !user.screen ? 'email' : 'settings');
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Linked Google accounts: back from Google (`?gaccounts=…`, which the page reads and clears) or
+  // the "reconnect Google" phone notification (`?open=gaccounts`).
+  useEffect(() => {
+    if (!ready) return;
+    const q = new URLSearchParams(location.search);
+    if (!q.get('gaccounts') && q.get('open') !== 'gaccounts') return;
+    if (q.get('open') === 'gaccounts') {
+      const url = new URL(location.href);
+      url.searchParams.delete('open');
+      history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    }
+    setSheet(accountsOn && user && !user.screen ? 'gaccounts' : 'settings');
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // `?join=CODE`: a household invite link. Keep the code for the Account
   // sheet (it survives signing in or creating an account) and open it.
   useEffect(() => {
@@ -557,7 +571,7 @@ export function Hive() {
         <ClockScreen data={data} now={now} sig={sig} rest={look.rest} custom={layout.custom}
           onOpenWidget={openWidget} onClose={stopResting} />
       )}
-      {!view && (sheet === 'settings' || sheet === 'account' || sheet === 'google' || sheet === 'email') && (
+      {!view && (sheet === 'settings' || sheet === 'account' || sheet === 'google' || sheet === 'gaccounts' || sheet === 'email') && (
         <Settings start={sheet === 'settings' ? null : sheet} user={user} recovering={recovering} account={account} onClose={() => setSheet(null)}
           settings={{ ...s, idle }} setSettings={(f) => setSettings(f({ ...s, idle }))}
           onLook={() => setSheet('look')} onEdit={() => { setSheet(null); setEditing(true); }}
