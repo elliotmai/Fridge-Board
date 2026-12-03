@@ -1,0 +1,219 @@
+/*
+ * Ticket Booth's work around a ticket, done by Hive (it used to be the
+ * Google Apps Script): the GitHub issue the build routine works from, the
+ * LearnLeaf task the owner watches, the admin dashboard, and the timed jobs
+ * (closed issues and finished tasks close tickets; question emails; digests).
+ *
+ * GitHub needs TICKETS_GITHUB_TOKEN (a token with issues + contents write on
+ * the app repos and elliotmai/ticket-booth-attachments). Without it every
+ * GitHub step is skipped. LearnLeaf is reached as the household owner with a
+ * Hive pass, so it needs nothing new.
+ */
+import { passHeader } from './hiveUser.mjs';
+import { env, urls } from './shared.mjs';
+
+export const OWNER = 'elliotmai';
+export const ATTACH_REPO = 'elliotmai/ticket-booth-attachments';
+export const LEARNLEAF_PROJECT = '1768691536474'; // "Personal Projects"
+const LABEL = 'ticket-booth';
+
+/** App name → repo, where the name doesn't match the repo's own. */
+export const APP_REPOS = {
+  'Alcohol Tracker': 'elliotmai/AlcoholTracker', 'Galaxy Farm': 'elliotmai/GalaxyFarm',
+  'LearnLeaf Organizer': 'elliotmai/LearnLeaf-Organizer', "Let's Eat": 'elliotmai/lets-eat',
+  MyKitchenHub: 'elliotmai/mykitchenhub', 'Our Den': 'elliotmai/ourden', 'Side Quest': 'elliotmai/SideQuest',
+  'ZNT Manager': 'elliotmai/znt-manager', 'Landlord App': 'elliotmai/property-maintenance', Landlord: 'elliotmai/property-maintenance',
+  wander: 'elliotmai/tripplan', 'Weather Monitor': 'elliotmai/pool-heater-monitor', 'Ticket Booth': 'elliotmai/ticket-booth',
+};
+const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/* ------------------------------------------------------------- GitHub -- */
+
+export const githubReady = () => Boolean(env('TICKETS_GITHUB_TOKEN'));
+
+export async function gh(path, { method = 'GET', body, f = fetch } = {}) {
+  const token = env('TICKETS_GITHUB_TOKEN');
+  if (!token) throw Object.assign(new Error('TICKETS_GITHUB_TOKEN is not set'), { unconfigured: true });
+  const res = await f(`https://api.github.com${path}`, {
+    method,
+    headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'Hive-TicketBooth', ...(body ? { 'content-type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(10000),
+  });
+  const text = await res.text();
+  if (!res.ok) throw Object.assign(new Error(`GitHub ${res.status} ${path.split('?')[0]}`), { status: res.status });
+  return text ? JSON.parse(text) : {};
+}
+
+let repoCache = null;
+/** The owner's repos (cached for the life of the function). */
+async function ownRepos(fresh, call = gh) {
+  if (repoCache && !fresh) return repoCache;
+  const out = [];
+  for (let page = 1; page <= 5; page++) {
+    const batch = await call(`/user/repos?affiliation=owner&per_page=100&page=${page}`);
+    if (!Array.isArray(batch)) break;
+    batch.forEach((r) => { if (!r.archived && !r.fork) out.push(r.full_name); });
+    if (batch.length < 100) break;
+  }
+  repoCache = out;
+  return out;
+}
+
+/** "owner/repo" for an app name: an override, else a repo of the same name. Null if none. */
+export async function repoForApp(app, call = gh) {
+  if (APP_REPOS[app]) return APP_REPOS[app];
+  const key = Object.keys(APP_REPOS).find((k) => norm(k) === norm(app));
+  if (key) return APP_REPOS[key];
+  if (!norm(app)) return null;
+  const find = (list) => list.find((r) => norm(r.split('/')[1]) === norm(app)) || null;
+  return find(await ownRepos(false, call)) || find(await ownRepos(true, call));
+}
+
+export const repoToApp = (repo) => Object.keys(APP_REPOS).find((k) => APP_REPOS[k] === repo) || repo.split('/')[1] || repo;
+
+/**
+ * The GitHub issue the build routine works from. Images go to the
+ * attachments repo first so the routine (which reaches GitHub, not Hive's
+ * storage) can see them. Returns the issue's URL.
+ */
+export async function fileIssue(t, images, { call = gh } = {}) {
+  const repo = await repoForApp(t.app, call);
+  if (!repo) throw new Error(`No repo found for app "${t.app}"`);
+  const refs = [];
+  for (const img of images) {
+    const path = `${t.ticketId}/${img.name}`;
+    try {
+      await call(`/repos/${ATTACH_REPO}/contents/${path.split('/').map(encodeURIComponent).join('/')}`, { method: 'PUT', body: { message: `ticket ${t.ticketId} image`, content: img.base64 } });
+      refs.push({ name: img.name, path });
+    } catch (e) { console.warn('[tickets] image not copied to GitHub:', e.message); }
+  }
+  let body = `${t.details}\n\n---\n**Type:** ${t.type}\n**From:** ${t.name || '(no name)'} <${t.email}>\n**Ticket Booth:** ${t.ticketId}\n`;
+  if (refs.length) {
+    body += `\n**Images for the build agent** — fetch each from \`${ATTACH_REPO}\` (GitHub API get-file-contents) and view it before implementing:\n${refs.map((r) => `- ${r.name} → \`${r.path}\``).join('\n')}\n`;
+  }
+  body += '\n_Auto-filed by Ticket Booth for the build pipeline._';
+  const issue = await call(`/repos/${repo}/issues`, { method: 'POST', body: { title: `[${t.type}] ${t.title}`, body, labels: [LABEL] } });
+  return issue.html_url;
+}
+
+const search = async (q, call) => (await call(`/search/issues?per_page=100&q=${encodeURIComponent(q)}`)).items || [];
+const repoOf = (i) => String(i.repository_url || '').replace('https://api.github.com/repos/', '');
+const base = (i) => { const repo = repoOf(i); return { app: repoToApp(repo), repo, issue: i.number, title: i.title, url: i.html_url }; };
+const lastComment = async (repo, n, call) => {
+  const cs = await call(`/repos/${repo}/issues/${n}/comments?per_page=100`);
+  return Array.isArray(cs) && cs.length ? String(cs[cs.length - 1].body || '').slice(0, 2000) : '';
+};
+
+/** The build pipeline at a glance: failing, needs you, in review, backlog, later. */
+export async function dashboard({ call = gh } = {}) {
+  const empty = { failing: [], needsInfo: [], inReview: [], backlog: [], later: [] };
+  if (!githubReady()) return { ...empty, github: false };
+  const [items, prs] = await Promise.all([
+    search(`org:${OWNER} label:${LABEL} state:open type:issue`, call),
+    search(`org:${OWNER} type:pr state:open`, call).catch(() => []),
+  ]);
+  const out = { ...empty, github: true };
+  const needs = [];
+  for (const i of items) {
+    const labels = (i.labels || []).map((l) => l.name);
+    if (labels.includes('fix-failed')) out.failing.push(base(i));
+    else if (labels.includes('later')) out.later.push(base(i));
+    else if (labels.includes('needs-info')) needs.push(i);
+    else if (labels.includes('in-progress')) out.inReview.push(base(i));
+    else out.backlog.push(base(i));
+  }
+  const prMap = {};
+  for (const p of prs) {
+    for (const m of String(p.body || '').matchAll(/Fixes #(\d+)/gi)) prMap[`${repoOf(p)}#${m[1]}`] = { prUrl: p.html_url, pr: p.number, draft: Boolean(p.draft) };
+  }
+  for (const x of [...out.inReview, ...out.failing]) Object.assign(x, prMap[`${x.repo}#${x.issue}`] || {});
+  out.needsInfo = await Promise.all(needs.map(async (i) => ({ ...base(i), question: await lastComment(repoOf(i), i.number, call).catch(() => '') })));
+  return out;
+}
+
+const REPO = /^elliotmai\/[A-Za-z0-9._-]{1,100}$/;
+const LABELS = new Set(['later']);
+
+/** The owner's answer on a needs-info issue, which re-queues it. */
+export async function answer(repo, n, text, { call = gh } = {}) {
+  if (!REPO.test(repo) || !Number.isInteger(n)) throw Object.assign(new Error('Not a ticket issue'), { bad: true });
+  await call(`/repos/${repo}/issues/${n}/comments`, { method: 'POST', body: { body: `**Answer from owner:**\n\n${String(text).slice(0, 10000)}` } });
+  await call(`/repos/${repo}/issues/${n}/labels/needs-info`, { method: 'DELETE' }).catch(() => {});
+}
+
+/** Defer ("later") or bring back an issue. */
+export async function label(repo, n, { add = [], remove = [] }, { call = gh } = {}) {
+  if (!REPO.test(repo) || !Number.isInteger(n) || ![...add, ...remove].every((l) => LABELS.has(l))) throw Object.assign(new Error('Not a ticket issue'), { bad: true });
+  for (const l of add) await call(`/repos/${repo}/issues/${n}/labels`, { method: 'POST', body: { labels: [l] } });
+  for (const l of remove) await call(`/repos/${repo}/issues/${n}/labels/${encodeURIComponent(l)}`, { method: 'DELETE' }).catch(() => {});
+}
+
+/** Ticket ids of closed ticket-booth issues (however they were closed). */
+export async function closedTicketIds({ call = gh } = {}) {
+  const items = await search(`org:${OWNER} label:${LABEL} state:closed type:issue`, call);
+  return items.map((i) => /Ticket Booth:\**\s*([0-9]{6}-[0-9]+)/.exec(i.body || '')?.[1]).filter(Boolean);
+}
+
+/** Needs-info issues: [{ key, app, title, url, question }]. */
+export async function openQuestions({ call = gh } = {}) {
+  const items = await search(`org:${OWNER} label:${LABEL} label:needs-info state:open type:issue`, call);
+  return Promise.all(items.map(async (i) => ({ key: `q:${repoOf(i)}#${i.number}`, ...base(i), question: await lastComment(repoOf(i), i.number, call).catch(() => '') })));
+}
+
+/* ----------------------------------------------------------- LearnLeaf -- */
+
+/** Call LearnLeaf's API as this person (a Hive pass). */
+export async function learnleaf(person, path, { method = 'GET', body, f = fetch } = {}) {
+  const res = await f(`${urls.learnleaf()}/api/${path}`, {
+    method,
+    headers: { ...passHeader({ uid: person.id, email: person.email, email_verified: true, name: person.name }, 'learnleaf'), 'content-type': 'application/json' },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(9000),
+  });
+  const out = await res.json().catch(() => null);
+  if (!res.ok) throw Object.assign(new Error(`LearnLeaf ${res.status} ${path.split('?')[0]}`), { status: res.status });
+  return out || {};
+}
+
+/** The app picker from LearnLeaf: the active subjects of Personal Projects, [{ id, name }]. */
+export async function learnleafApps(person, opts = {}) {
+  const [{ project }, { subjects }] = await Promise.all([
+    learnleaf(person, `projects/${LEARNLEAF_PROJECT}`, opts),
+    learnleaf(person, 'subjects', opts),
+  ]);
+  const ids = new Set((project?.projectSubjects || []).map(String));
+  return (subjects || [])
+    .filter((s) => ids.has(String(s.subjectId)) && (s.subjectStatus || 'Active') === 'Active')
+    .map((s) => ({ id: s.subjectId, name: s.subjectName || '(unnamed)' }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The LearnLeaf task for a ticket, due today. Returns its id. */
+export async function learnleafTask(person, t, subjectId, today, opts = {}) {
+  const taskId = `TB-${t.ticketId}`;
+  const kind = t.type.charAt(0).toUpperCase() + t.type.slice(1);
+  try {
+    await learnleaf(person, 'tasks', {
+      ...opts,
+      method: 'POST',
+      body: {
+        taskId, taskName: t.title.slice(0, 200), taskPriority: 'Medium', taskStatus: 'Not Started',
+        taskDescription: `${kind} report from ${t.name || '(no name)'} <${t.email}>\nTicket ${t.ticketId}\n\n${t.details}`.slice(0, 5000),
+        taskSubject: /^[A-Za-z0-9_-]{1,100}$/.test(String(subjectId || '')) ? subjectId : 'None',
+        taskProject: LEARNLEAF_PROJECT, taskDueDate: today,
+      },
+    });
+  } catch (e) { if (e.status !== 409) throw e; } // already made by an earlier try
+  return taskId;
+}
+
+export const learnleafStatus = async (person, taskId, opts) => {
+  try { return (await learnleaf(person, `tasks/${encodeURIComponent(taskId)}`, opts)).task?.taskStatus || null; } catch (e) {
+    if (e.status === 404) return 'missing';
+    throw e;
+  }
+};
+
+export const learnleafDone = (person, taskId, opts) =>
+  learnleaf(person, `tasks/${encodeURIComponent(taskId)}`, { ...opts, method: 'PATCH', body: { taskStatus: 'Completed' } });

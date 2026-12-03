@@ -1,27 +1,57 @@
 /*
- * Ticket Booth's tickets, kept in Hive's database (tickets schema,
- * supabase/migrations/20261203010000_tickets.sql) instead of a Google Sheet.
- *
- * Only Ticket Booth's Apps Script calls this, with the app key Hive made it
- * for notifications (x-hive-notify-key, MADE_KEYS in notify.mjs), so no new
- * secret has to be carried anywhere. The Apps Script still sends the emails,
- * makes the LearnLeaf task and files the GitHub issue; this only stores.
+ * Ticket Booth, served by Hive: tickets are kept in Hive's database (tickets
+ * schema, supabase/migrations/20261203010000_tickets.sql), attachments in a
+ * private storage bucket, and both emails go out through Resend
+ * (netlify/lib/email.mjs). No Google Apps Script or sheet is involved.
  *
  *   POST /api/tickets { action, ... } → { ok, ... }
- *     create   { ticket: { app, type, title, details, email, name } } → { ticket }  (id made here)
- *     update   { ticketId, fields: { attachments?, taskId?, issueUrl?, pipeline? } } → { ticket }
- *     complete { ticketId } → { ticket, changed }  changed only the first time
- *     get      { ticketId } → { ticket }
- *     list     { filter: { status?, unpicked?, withTask?, since?, limit? } } → { tickets }
- *     apps     → { apps }  the picker's list when LearnLeaf isn't set up
+ *
+ * Anyone (Ticket Booth's form at tickets.flyingdoublemranch.com):
+ *     apps       → { apps: [{ id, name }] }       the form's app picker: the owner's
+ *                LearnLeaf "Personal Projects" subjects, else tickets.apps
+ *     uploads    { files: [{ name, type, size }] } → { uploads: [{ path, url }] }
+ *                one signed upload link per file; the page PUTs each file there
+ *     submit     { ticket: { app, type, title, details, email, name }, subjectId?, files: [path] }
+ *                → { ticketId }; emails and buzzes the household owners. The
+ *                LearnLeaf task and GitHub issue follow within five minutes
+ *                (netlify/functions/tickets-run.mjs).
+ *
+ * The household owner, from the admin page opened inside Hive (it sends a
+ * Hive pass made for 'feedback' in x-hive-pass):
+ *     admin      → { tickets, board }             open tickets (attachment links signed)
+ *                and the build pipeline from GitHub
+ *     resolve    { ticketId, quiet? } → { changed } marks it done and emails the
+ *                submitter once (quiet: no email, for spam and duplicates)
+ *     requeue    { ticketId }                     clears its build-pipeline state
+ *     answer     { repo, issue, answer }           answers a build question (re-queues it)
+ *     label      { repo, issue, add?, remove? }    "later" on or off
+ *
+ * Ticket Booth's automation, with the app key Hive made it (x-hive-notify-key,
+ * MADE_KEYS in notify.mjs):
+ *     create, update, complete, get, list, apps   as before
+ *
+ * Environment: SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY
+ * (EMAIL_FROM optional), NTFY_* for phone notifications.
  */
-import { appFor } from './notify.mjs';
+import { randomUUID } from 'node:crypto';
+import { appFor, target } from './notify.mjs';
 import { rpc } from '../lib/notifyCenter.mjs';
-import { json } from '../lib/shared.mjs';
+import { admin, adminRead } from '../lib/household.mjs';
+import { sendEmail } from '../lib/email.mjs';
+import { notify } from '../lib/notify.mjs';
+import { ADMIN_URL, buzz, resolveNotice } from '../lib/ticketsRun.mjs';
+import { answer, dashboard, label, learnleafApps } from '../lib/ticketsWork.mjs';
+import { verifyPass } from '../lib/hiveAssertion.mjs';
+import { HIVE_PUBLIC_KEY } from '../../src/config/hive.js';
+import { isAppOrigin, json } from '../lib/shared.mjs';
 
 export const config = { path: '/api/tickets' };
 
 const ID = /^[0-9]{6}-[0-9]{1,9}$/;
+const BUCKET = 'ticket-uploads';
+const UPLOAD = /^incoming\/[0-9a-f-]{36}\/[0-9]{1,2}-[A-Za-z0-9._-]{1,120}$/;
+const MAX_FILES = 10;
+const MAX_FILE = 20 * 1048576;
 const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 class BadRequest extends Error {}
@@ -34,6 +64,7 @@ export function cleanTicket(t) {
     details: str(t.details, 20000), email: str(t.email, 320), name: str(t.name, 200),
   };
   if (!out.app || !out.title || !out.details || !out.email) throw new BadRequest('app, title, details and email are needed');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(out.email)) throw new BadRequest('That email address doesn’t look right');
   return out;
 }
 
@@ -63,45 +94,204 @@ export function cleanFilter(f = {}) {
   return out;
 }
 
+/** The files a submitter wants to attach, checked. Throws BadRequest. */
+export function cleanUploads(files) {
+  if (!Array.isArray(files) || files.length < 1 || files.length > MAX_FILES) throw new BadRequest(`Attach 1 to ${MAX_FILES} files`);
+  return files.map((f, i) => {
+    const type = str(f?.type, 100);
+    if (!/^(image|video)\/[a-z0-9.+-]+$/i.test(type)) throw new BadRequest('Only photos and videos can be attached');
+    if (!Number.isInteger(f.size) || f.size < 1 || f.size > MAX_FILE) throw new BadRequest('Each file can be up to 20 MB');
+    const safe = (str(f.name, 200) || 'file').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^[._]+/, '').slice(-100) || 'file';
+    return { index: i, type, safe };
+  });
+}
+
 const ticketId = (body) => {
   if (!ID.test(String(body.ticketId || ''))) throw new BadRequest('ticketId must look like 261203-36');
   return body.ticketId;
 };
 
-export async function handle(req, { app = appFor, call = rpc } = {}) {
-  if (req.method !== 'POST') return json(405, { ok: false, error: 'POST this' });
-  if (app(req) !== 'ticketbooth') return json(401, { ok: false, error: 'unauthorized' });
+/* ------------------------------------------------------------ storage -- */
+
+async function storage(path, body, a = admin()) {
+  if (!a) throw Object.assign(new Error('Supabase is not set up for Hive'), { unconfigured: true });
+  const res = await fetch(`${a.url}/storage/v1/${path}`, {
+    method: 'POST',
+    headers: { ...a.headers, 'content-type': 'application/json' },
+    body: JSON.stringify(body || {}),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) throw new Error(`storage ${path.split('/')[1]} answered ${res.status}`);
+  return { out: await res.json(), base: `${a.url}/storage/v1` };
+}
+
+/** A link the browser can PUT one file to (good for two hours). */
+export async function uploadLink(path) {
+  const { out, base } = await storage(`object/upload/sign/${BUCKET}/${path}`);
+  return `${base}${out.url}`;
+}
+
+/** A link to read an attachment for `seconds`, or the stored link as it is (old Drive ones). */
+export async function readLink(stored, seconds = 7 * 86400) {
+  if (/^https:\/\//.test(stored)) return stored;
+  if (!UPLOAD.test(stored)) return null;
+  const { out, base } = await storage(`object/sign/${BUCKET}/${stored}`, { expiresIn: seconds });
+  return `${base}${out.signedURL}`;
+}
+
+/* ------------------------------------------------------------- people -- */
+
+/** Household owners: [{ id, email, name }]. */
+export async function owners(read = adminRead) {
+  const rows = await read('household_members?select=user_id&role=eq.owner', 'core');
+  if (!rows.length) return [];
+  const ids = rows.map((r) => r.user_id).join(',');
+  const people = await read(`profiles?select=id,email,display_name&id=in.(${ids})`, 'core');
+  return people.filter((p) => p.email).map((p) => ({ id: p.id, email: p.email, name: p.display_name || '' }));
+}
+
+/** The owner a Hive pass for 'feedback' belongs to, or null. */
+export async function ownerFromPass(req, { verify = verifyPass, list = owners, now = Date.now() } = {}) {
+  const pass = req.headers.get('x-hive-pass');
+  if (!pass) return null;
+  let claims;
+  try { claims = verify(pass, 'feedback', HIVE_PUBLIC_KEY, { now }); } catch (e) {
+    console.warn('[tickets] refused a pass:', e.message);
+    return null;
+  }
+  return (await list()).find((o) => o.id === claims.sub) || null;
+}
+
+/* ------------------------------------------------------------- emails -- */
+
+export function newTicketEmail(t, links) {
+  let text = `Ticket ${t.ticketId}\nApp: ${t.app}\nType: ${t.type}\nFrom: ${t.name || '(no name)'} <${t.email}>\n\n${t.title}\n\n${t.details}\n`;
+  if (links.length) text += `\nAttachments (links work for 7 days):\n${links.map((l) => `- ${l}`).join('\n')}\n`;
+  text += `\n---\nMark it resolved in the admin page to email the submitter that it's done:\n${ADMIN_URL}\n`;
+  return { subject: `[${t.app}] New ${t.type}: ${t.title}`, text, replyTo: t.email };
+}
+
+/* ------------------------------------------------------------ handler -- */
+
+const DEFAULTS = {
+  app: appFor, call: rpc, owner: ownerFromPass, people: owners, mail: sendEmail, upload: uploadLink, read: readLink,
+  send: notify, who: (email) => target({ email }, { app: 'ticketbooth' }), uuid: randomUUID,
+  subjects: learnleafApps, board: dashboard, reply: answer, relabel: label,
+};
+
+export async function handle(req, deps = {}) {
+  const d = { ...DEFAULTS, ...deps };
+  const origin = req.headers.get('origin');
+  const cors = isAppOrigin(origin) ? { 'access-control-allow-origin': origin, vary: 'origin' } : {};
+  const reply = (status, body) => json(status, body, cors);
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: { ...cors, 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type, x-hive-pass', 'access-control-max-age': '86400' } });
+  }
+  if (req.method !== 'POST') return reply(405, { ok: false, error: 'POST this' });
   const body = await req.json().catch(() => null);
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return json(400, { ok: false, error: 'Body must be a JSON object' });
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return reply(400, { ok: false, error: 'Body must be a JSON object' });
+  const action = body.action;
   try {
-    switch (body.action) {
+    /* Anyone: the form. */
+    if (action === 'apps') {
+      // The active subjects of the owner's LearnLeaf "Personal Projects", else Hive's own list.
+      try {
+        const [owner] = await d.people();
+        const apps = owner ? await d.subjects(owner) : [];
+        if (apps.length) return reply(200, { ok: true, apps });
+      } catch (e) { console.warn('[tickets] LearnLeaf apps unread:', e.message); }
+      return reply(200, { ok: true, apps: (await d.call('tickets_apps', {})).map((n) => ({ id: n, name: n })) });
+    }
+    if (action === 'uploads') {
+      const files = cleanUploads(body.files);
+      const folder = `incoming/${d.uuid()}`;
+      const uploads = await Promise.all(files.map(async (f) => {
+        const path = `${folder}/${f.index + 1}-${f.safe}`;
+        return { path, url: await d.upload(path) };
+      }));
+      return reply(200, { ok: true, uploads });
+    }
+    if (action === 'submit') {
+      const fields = cleanTicket(body.ticket);
+      const files = Array.isArray(body.files) ? body.files : [];
+      if (files.length > MAX_FILES || !files.every((p) => typeof p === 'string' && UPLOAD.test(p))) throw new BadRequest('Those attachments weren’t uploaded here');
+      const subjectId = /^[A-Za-z0-9_-]{1,100}$/.test(String(body.subjectId || '')) ? body.subjectId : '';
+      let ticket = await d.call('tickets_create', { t: fields });
+      if (files.length || subjectId) ticket = (await d.call('tickets_update', { id: ticket.ticketId, t: { attachments: files, subjectId } })) || ticket;
+      // The ticket is saved; nothing below may fail the submit.
+      try {
+        const links = (await Promise.all(files.map((p) => d.read(p).catch(() => null)))).filter(Boolean);
+        const people = await d.people();
+        const mail = newTicketEmail(ticket, links);
+        await Promise.all(people.map((p) => d.mail({ to: p.email, ...mail }).catch((e) => console.error('[tickets] new-ticket email failed:', e.message))));
+        await Promise.all(people.map((p) => buzz({ user: p.id }, { title: `New ${ticket.type} for ${ticket.app}`, message: ticket.title, click: ADMIN_URL, tags: ['ticket'] }, d.send)));
+      } catch (e) { console.error('[tickets] telling the owner failed:', e.message); }
+      return reply(200, { ok: true, ticketId: ticket.ticketId });
+    }
+
+    /* The owner: the admin page inside Hive. */
+    if (['admin', 'resolve', 'requeue', 'answer', 'label'].includes(action)) {
+      const me = await d.owner(req);
+      if (!me) return reply(401, { ok: false, error: 'Open the admin page inside Hive, signed in as the household owner' });
+      if (action === 'admin') {
+        const open = await d.call('tickets_list', { f: { status: 'Open' } });
+        const tickets = await Promise.all(open.map(async (t) => ({
+          ...t, attachments: (await Promise.all((t.attachments || []).map((a) => d.read(a, 3600).catch(() => null)))).filter(Boolean),
+        })));
+        let board = null;
+        try { board = await d.board(); } catch (e) { console.warn('[tickets] dashboard unread:', e.message); }
+        return reply(200, { ok: true, tickets, board, generated: new Date().toISOString() });
+      }
+      if (action === 'answer') {
+        if (!str(body.answer, 10000)) throw new BadRequest('Type an answer first');
+        await d.reply(String(body.repo || ''), body.issue, str(body.answer, 10000));
+        return reply(200, { ok: true });
+      }
+      if (action === 'label') {
+        await d.relabel(String(body.repo || ''), body.issue, { add: Array.isArray(body.add) ? body.add : [], remove: Array.isArray(body.remove) ? body.remove : [] });
+        return reply(200, { ok: true });
+      }
+      if (action === 'requeue') {
+        const t = await d.call('tickets_update', { id: ticketId(body), t: { pipeline: '' } });
+        return t ? reply(200, { ok: true }) : reply(404, { ok: false, error: 'No such ticket' });
+      }
+      const out = await d.call('tickets_complete', { id: ticketId(body) });
+      if (!out) return reply(404, { ok: false, error: 'No such ticket' });
+      if (out.changed && body.quiet !== true) await resolveNotice(out.ticket, d);
+      return reply(200, { ok: true, changed: out.changed });
+    }
+
+    /* Ticket Booth's automation, with its app key. */
+    if (d.app(req) !== 'ticketbooth') return reply(401, { ok: false, error: 'unauthorized' });
+    switch (action) {
       case 'create':
-        return json(200, { ok: true, ticket: await call('tickets_create', { t: cleanTicket(body.ticket) }) });
+        return reply(200, { ok: true, ticket: await d.call('tickets_create', { t: cleanTicket(body.ticket) }) });
       case 'update': {
-        const ticket = await call('tickets_update', { id: ticketId(body), t: cleanFields(body.fields) });
-        return ticket ? json(200, { ok: true, ticket }) : json(404, { ok: false, error: 'No such ticket' });
+        const ticket = await d.call('tickets_update', { id: ticketId(body), t: cleanFields(body.fields) });
+        return ticket ? reply(200, { ok: true, ticket }) : reply(404, { ok: false, error: 'No such ticket' });
       }
       case 'complete': {
-        const out = await call('tickets_complete', { id: ticketId(body) });
-        return out ? json(200, { ok: true, ...out }) : json(404, { ok: false, error: 'No such ticket' });
+        const out = await d.call('tickets_complete', { id: ticketId(body) });
+        if (!out) return reply(404, { ok: false, error: 'No such ticket' });
+        if (out.changed && body.notify === true) await resolveNotice(out.ticket, d);
+        return reply(200, { ok: true, ...out });
       }
       case 'get': {
-        const ticket = await call('tickets_get', { id: ticketId(body) });
-        return ticket ? json(200, { ok: true, ticket }) : json(404, { ok: false, error: 'No such ticket' });
+        const ticket = await d.call('tickets_get', { id: ticketId(body) });
+        return ticket ? reply(200, { ok: true, ticket }) : reply(404, { ok: false, error: 'No such ticket' });
       }
       case 'list':
-        return json(200, { ok: true, tickets: await call('tickets_list', { f: cleanFilter(body.filter || {}) }) });
-      case 'apps':
-        return json(200, { ok: true, apps: await call('tickets_apps', {}) });
+        return reply(200, { ok: true, tickets: await d.call('tickets_list', { f: cleanFilter(body.filter || {}) }) });
       default:
-        return json(400, { ok: false, error: 'Unknown action' });
+        return reply(400, { ok: false, error: 'Unknown action' });
     }
   } catch (e) {
-    if (e instanceof BadRequest) return json(400, { ok: false, error: e.message });
-    if (e.unconfigured) return json(503, { ok: false, error: e.message });
-    console.error('[tickets]', body.action, 'failed:', e.message);
-    return json(502, { ok: false, error: 'Hive couldn’t reach the tickets just now' });
+    if (e instanceof BadRequest || e.bad) return reply(400, { ok: false, error: e.message });
+    if (e.unconfigured) return reply(503, { ok: false, error: e.message });
+    console.error('[tickets]', action, 'failed:', e.message);
+    return reply(502, { ok: false, error: 'Hive couldn’t reach the tickets just now. Try again in a moment.' });
   }
 }
+
 
 export default (req) => handle(req);

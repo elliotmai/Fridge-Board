@@ -40,3 +40,17 @@ begin
   assert jsonb_array_length(core.tickets_apps()) = 11, 'apps list';
 end $$;
 reset role;
+
+-- Follow-up work: a new ticket waits to be filed; the subject rides along; each key is first-seen once.
+set role service_role;
+do $$
+declare id text := core.tickets_create('{"app":"A","title":"t","details":"d","email":"a@b.co"}')->>'ticketId';
+begin
+  perform core.tickets_update(id, '{"subjectId":"abc_1"}');
+  assert (select count(*) from jsonb_array_elements(core.tickets_unfiled()) e where e->>'ticketId' = id and e->>'subjectId' = 'abc_1') = 1, 'waits to be filed, with its subject';
+  perform core.tickets_filed(id);
+  assert (select count(*) from jsonb_array_elements(core.tickets_unfiled()) e where e->>'ticketId' = id) = 0, 'filed';
+  assert cardinality(core.tickets_first_seen(array['q:a#1', 'q:a#2'])) = 2, 'first time';
+  assert cardinality(core.tickets_first_seen(array['q:a#1', 'q:a#3'])) = 1, 'only the new one';
+end $$;
+reset role;
