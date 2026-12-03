@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.20',
+    date: 'December 2026',
+    items: [
+      'TV: when several breeds are crawling, the Crawling card slides smoothly sideways to the next breed every 8 seconds.',
+    ],
+  },
+  {
     version: '2026.12.03.19',
     date: 'December 2026',
     items: [
