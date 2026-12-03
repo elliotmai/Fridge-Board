@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.12',
+    date: 'December 2026',
+    items: [
+      'TV: sessions are listed Needs you first, then Claude working, then done, with the newest first in each group. A Needs you item is placed by when it asked you.',
+    ],
+  },
+  {
     version: '2026.12.03.11',
     date: 'December 2026',
     items: [

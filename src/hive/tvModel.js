@@ -114,6 +114,9 @@ const clip = (t, n) => {
  * then what is still going or was heard from in the last `recentMs`.
  * Waiting on you first, newest first.
  */
+/** The later of two ISO times ('' when neither). */
+const latest = (a, b) => { const x = String(a || ''), y = String(b || ''); return x > y ? x : y; };
+
 export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 * HOUR, me = null } = {}) {
   const named = readableTitles(nodes, events);
   const planetOf = new Map(system(named).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
@@ -126,6 +129,7 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
   // The same ask reported from several places is one item: one lane, its own.
   const folded = new Set(needList.flatMap((x) => (x.nodes ?? []).slice(1).map((n) => n.id)));
   const oldAsk = new Map(needList.filter((x) => x.stale).map((x) => [x.node.id, Math.floor((now - Date.parse(x.at)) / (24 * HOUR))]));
+  const askedAt = new Map(needList.map((x) => [x.node.id, x.at]));
   const rows = named
     .filter((n) => MOON.has(n.kind))
     .filter((n) => {
@@ -149,14 +153,17 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
         planet: planet && planet.id !== 'other' ? label(planet) : null,
         color: OWNER_COLOR[o] || OWNER_COLOR.claude, // the same colors as the tally: you, claude, done
         step: clip(step, 90), at: n.last_seen_at, work: workKey(n),
+        // How recent, for the order within a group: when it asked you, or its latest activity.
+        when: o === 'you' ? String(askedAt.get(n.id) || m?.event?.at || n.last_seen_at || '') : latest(n.last_seen_at, last?.at),
       };
     });
   // A thread's session and its connector chat are one piece of work: one lane, the newest.
   const one = new Map();
   for (const r of rows) if (!one.has(r.work) || String(r.at) > String(one.get(r.work).at)) one.set(r.work, r);
+  // Needs you, then Claude working, then done; newest first within each.
   const rank = { you: 0, claude: 1, nothing: 2 };
   const list = [...one.values()];
-  list.sort((a, b) => rank[a.owner] - rank[b.owner] || String(b.at).localeCompare(String(a.at)));
+  list.sort((a, b) => (rank[a.owner] ?? 1) - (rank[b.owner] ?? 1) || b.when.localeCompare(a.when));
   // The little activity graph, only for the lanes that show (it reads every event).
   return list.slice(0, max).map((r) => ({ ...r, pulse: pulse(events, r.id, now) }));
 }

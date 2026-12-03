@@ -193,3 +193,26 @@ test('a stopped session whose move was Claude\'s reads as done, not as Claude wo
   assert.equal(by.c.owner, 'nothing');
   assert.equal(tally(ns, ev, now).claude, 1);
 });
+
+test('lanes: needs you, then Claude working, then done, newest first in each', () => {
+  const ns = [
+    { id: 'r', key: 'repo:elliotmai/x', kind: 'repo', title: 'elliotmai/x', status: 'working', last_seen_at: at(1) },
+    { id: 'y1', key: 'session:y1', kind: 'session', title: 'Old ask', parent_id: 'r', status: 'waiting', last_seen_at: at(1) },
+    { id: 'y2', key: 'session:y2', kind: 'session', title: 'New ask', parent_id: 'r', status: 'waiting', last_seen_at: at(30) },
+    { id: 'c1', key: 'session:c1', kind: 'session', title: 'Older work', parent_id: 'r', status: 'working', last_seen_at: at(40) },
+    { id: 'c2', key: 'session:c2', kind: 'session', title: 'Newer work', parent_id: 'r', status: 'working', last_seen_at: at(40) },
+    { id: 'd1', key: 'session:d1', kind: 'session', title: 'Done early', parent_id: 'r', status: 'done', last_seen_at: at(100) },
+    { id: 'd2', key: 'session:d2', kind: 'session', title: 'Done late', parent_id: 'r', status: 'done', last_seen_at: at(10) },
+  ];
+  const ev = [
+    { id: 1, node_id: 'y1', at: at(60), type: 'reply', next_owner: 'you', next_line: 'Pick one' },
+    { id: 2, node_id: 'y2', at: at(30), type: 'reply', next_owner: 'you', next_line: 'Say yes' },
+    { id: 3, node_id: 'c1', at: at(40), type: 'reply', next_owner: 'claude', next_line: 'Working' },
+    { id: 4, node_id: 'c2', at: at(40), type: 'reply', next_owner: 'claude', next_line: 'Working' },
+    { id: 5, node_id: 'c2', at: at(2), type: 'tool' },
+    { id: 6, node_id: 'd1', at: at(100), type: 'done', next_owner: 'nothing' },
+    { id: 7, node_id: 'd2', at: at(10), type: 'done', next_owner: 'nothing' },
+  ];
+  const l = lanes(ns, ev, NOW, { max: 10 });
+  assert.deepEqual(l.map((x) => x.id), ['y2', 'y1', 'c2', 'c1', 'd2', 'd1']);
+});
