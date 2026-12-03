@@ -9,6 +9,9 @@
  *              ticket and emails the submitter (once; Hive says if it changed)
  *   questions  a build question on an issue reaches the owner once
  *   answers    the owner's answer on GitHub sends the issue back to the agent
+ *   hand-off   the build routine hands each ticket to a thread in Eli's
+ *              Claude project (Eli, 2026-12-03); one not picked up in 30
+ *              minutes asks the owner once
  *   merge      a batch PR whose checks all pass is merged without asking
  *              (Eli, 2026-12-03); failing checks or a refused merge ask once
  *
@@ -186,7 +189,7 @@ export async function fileNew({ call = rpc, owner, now = new Date(), image = ima
   for (const t of reports) {
     const sessionUrl = sessions.get(t.ticketId) || '';
     await toBrain(owner, { ...t, sessionUrl }, t.issueUrl
-      ? { type: 'ticket', status: 'working', owner: 'claude', summary: `New ${t.type} from ${t.name || t.email}: ${t.title}`, line: sessionUrl ? 'The build agent is working on it' : 'Filed; the build agent picks it up on its next run' }
+      ? { type: 'ticket', status: 'working', owner: 'claude', summary: `New ${t.type} from ${t.name || t.email}: ${t.title}`, line: sessionUrl ? 'Being handed to a project thread' : 'Filed; handed to a project thread on the next run' }
       : { type: 'ticket', status: 'waiting', owner: 'you', summary: `New ${t.type} from ${t.name || t.email}: ${t.title}`, line: 'Not filed on GitHub: look at it by hand' }, { call });
   }
   return filed;
@@ -268,7 +271,7 @@ export async function answers({ call = rpc, owner, w = work } = {}) {
     const t = await ticketFor(call, q.url);
     if (!t) continue;
     if (sessionUrl) await call('tickets_update', { id: t.ticketId, t: { sessionUrl } });
-    await toBrain(owner, { ...t, sessionUrl: sessionUrl || t.sessionUrl }, { type: 'answered', status: 'working', owner: 'claude', summary: 'You answered; the build agent is back on it', line: 'The build agent is working on it' }, { call });
+    await toBrain(owner, { ...t, sessionUrl: sessionUrl || t.sessionUrl }, { type: 'answered', status: 'working', owner: 'claude', summary: 'You answered; it goes back to a project thread', line: 'Being handed to a project thread' }, { call });
   }
   return n;
 }
@@ -301,8 +304,13 @@ export async function merges({ call = rpc, owner, w = work, now = Date.now() } =
     }
   }
   if (owner) {
-    const d = await w.dashboard().catch(() => ({ failing: [] }));
+    const d = await w.dashboard().catch(() => ({ failing: [], backlog: [] }));
     for (const x of d.failing) asks.push({ key: `fail:${x.url}`, line: 'The agent gave up: look at it by hand', url: x.prUrl || x.url, issues: [x.url] });
+    // Every ticket goes to a thread in the Claude project; one still unclaimed
+    // after half an hour means the hand-off failed.
+    for (const x of d.backlog || []) {
+      if (now - Date.parse(x.created) >= 30 * 60000) asks.push({ key: `stuck:${x.url}`, line: 'No project thread picked this ticket up: start one', url: x.url, issues: [x.url] });
+    }
   }
   if (owner && asks.length) {
     const fresh = new Set(await call('tickets_first_seen', { keys: asks.map((i) => i.key) }));
