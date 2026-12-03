@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answers, central, closeFinished, fileNew, mailQuestions, reviews, toBrain } from './ticketsRun.mjs';
+import { answers, central, closeFinished, fileNew, mailQuestions, merges, toBrain } from './ticketsRun.mjs';
 
 const OWNER = { id: 'o1', email: 'owner@example.com', name: 'Owner' };
 const T = { ticketId: '261203-36', app: 'Our Den', type: 'bug', title: 'Zoom', details: 'd', email: 'sub@example.com', name: 'Sam', status: 'Open', attachments: ['incoming/u/1-shot.png'] };
@@ -107,7 +107,7 @@ test('the build routine is fired with its token, or not at all without one', asy
   assert.match(sent[0].url, /\/v1\/claude_code\/routines\/trig_[A-Za-z0-9]+\/fire$/);
   assert.equal(sent[0].init.headers.authorization, 'Bearer tok');
   assert.equal(sent[0].init.headers['anthropic-beta'], 'experimental-cc-routine-2026-04-01');
-  assert.deepEqual(JSON.parse(sent[0].init.body), { text: 'New issues' });
+  assert.match(JSON.parse(sent[0].init.body).text, /^New issues\n\nOwner's standing rules/);
   await assert.rejects(startBuild('x', { f: async () => ({ ok: false, status: 401 }) }), /401/);
   delete process.env.TICKETS_BUILD_TOKEN;
 });
@@ -169,14 +169,69 @@ test('an answer on the issue sends it back to the agent and shows Claude working
   assert.equal(d.calls.find((c) => c.fn === 'tickets_brain').args.p.event.next_owner, 'claude');
 });
 
-test('a draft PR asks the owner once, in the Brain', async () => {
+test('a green batch PR merges itself; failing checks or a refused merge ask once', async () => {
   const issue = 'https://github.com/elliotmai/ourden/issues/9';
+  const pr = { repo: 'elliotmai/ourden', number: 12, url: 'https://github.com/elliotmai/ourden/pull/12', draft: true, sha: 'abc', ref: 'ticket/batch-1', body: 'Fixes #9 — zoom', mergeable: true };
+  const merged = [];
   const d = db({ tickets_list: [{ ...T, issueUrl: issue }], tickets_first_seen: ({ keys }) => keys, tickets_brain: {} });
-  const board = { failing: [], needsInfo: [], backlog: [], later: [], inReview: [{ url: issue, pr: 12, prUrl: 'https://github.com/elliotmai/ourden/pull/12', sessionUrl: '' }] };
-  assert.equal(await reviews({ call: d.call, owner: OWNER, w: fakeWork({ dashboard: async () => board }) }), 1);
-  const p = d.calls.find((c) => c.fn === 'tickets_brain').args.p;
+  const green = fakeWork({ batchPRs: async () => [pr], prChecks: async () => 'green', mergePR: async (p) => merged.push(p.number) });
+  assert.equal(await merges({ call: d.call, owner: OWNER, w: green }), 1);
+  assert.deepEqual(merged, [12]);
+  assert.ok(!d.calls.some((c) => c.fn === 'tickets_brain'), 'a merge needs nothing from the owner');
+  const wait = fakeWork({ batchPRs: async () => [pr], prChecks: async () => 'pending', mergePR: async () => { throw new Error('should wait'); } });
+  assert.equal(await merges({ call: d.call, owner: OWNER, w: wait }), 0);
+  const bad = db({ tickets_list: [{ ...T, issueUrl: issue }], tickets_first_seen: ({ keys }) => keys, tickets_brain: {} });
+  await merges({ call: bad.call, owner: OWNER, w: fakeWork({ batchPRs: async () => [pr], prChecks: async () => 'failing' }) });
+  const p = bad.calls.find((c) => c.fn === 'tickets_brain').args.p;
   assert.equal(p.event.next_owner, 'you');
-  assert.equal(p.node.attrs.url, 'https://github.com/elliotmai/ourden/pull/12');
-  const seen = db({ tickets_list: [{ ...T, issueUrl: issue }], tickets_first_seen: [] });
-  assert.equal(await reviews({ call: seen.call, owner: OWNER, w: fakeWork({ dashboard: async () => board }) }), 0, 'already asked');
+  assert.match(p.event.summary, /Checks failing on PR #12/);
+  assert.equal(bad.calls.find((c) => c.fn === 'tickets_first_seen').args.keys[0], 'fail:https://github.com/elliotmai/ourden/pull/12:abc', 'once per head commit');
+  const refused = db({ tickets_list: [{ ...T, issueUrl: issue }], tickets_first_seen: ({ keys }) => keys, tickets_brain: {} });
+  await merges({ call: refused.call, owner: OWNER, w: fakeWork({ batchPRs: async () => [pr], prChecks: async () => 'green', mergePR: async () => { throw new Error('GitHub 403'); } }) });
+  assert.match(refused.calls.find((c) => c.fn === 'tickets_brain').args.p.event.summary, /merge it by hand/);
+});
+
+test('prChecks: green only when every check passed and the head has sat still', async () => {
+  const { prChecks } = await import('./ticketsWork.mjs');
+  const pr = { repo: 'elliotmai/ourden', sha: 'abc' };
+  const at = '2026-12-03T10:00:00Z';
+  const gh = (runs, statuses) => async (path) => (path.includes('check-runs') ? { check_runs: runs } : path.endsWith('/status') ? { statuses } : { commit: { committer: { date: at } } });
+  const later = Date.parse(at) + 31 * 60000;
+  assert.equal(await prChecks(pr, { call: gh([{ status: 'completed', conclusion: 'success' }], [{ state: 'success' }]), now: later }), 'green');
+  assert.equal(await prChecks(pr, { call: gh([{ status: 'completed', conclusion: 'success' }], []), now: Date.parse(at) + 60000 }), 'pending', 'a fresh push waits');
+  assert.equal(await prChecks(pr, { call: gh([{ status: 'in_progress' }], []), now: later }), 'pending');
+  assert.equal(await prChecks(pr, { call: gh([{ status: 'completed', conclusion: 'failure' }], []), now: later }), 'failing');
+  assert.equal(await prChecks(pr, { call: gh([], [{ state: 'error' }]), now: later }), 'failing');
+});
+
+test('mergePR marks a draft ready, then squash-merges the head it checked; only batch PRs', async () => {
+  const { mergePR } = await import('./ticketsWork.mjs');
+  const sent = [];
+  const call = async (path, init) => { sent.push({ path, init }); return {}; };
+  await mergePR({ repo: 'elliotmai/ourden', number: 12, draft: true, sha: 'abc', ref: 'ticket/batch-1', nodeId: 'PR_1' }, { call });
+  assert.equal(sent[0].path, '/graphql');
+  assert.deepEqual(sent[1], { path: '/repos/elliotmai/ourden/pulls/12/merge', init: { method: 'PUT', body: { merge_method: 'squash', sha: 'abc' } } });
+  await assert.rejects(mergePR({ repo: 'elliotmai/ourden', number: 3, ref: 'feature/x', sha: 'a' }, { call }), /Not a ticket batch PR/);
+  await assert.rejects(mergePR({ repo: 'someone/else', number: 3, ref: 'ticket/batch-1', sha: 'a' }, { call }), /Not a ticket batch PR/);
+});
+
+test('every build run carries the owner’s rules: flag devious tickets', async () => {
+  const { startBuild } = await import('./ticketsWork.mjs');
+  let body = null;
+  process.env.TICKETS_BUILD_TOKEN = 'tok';
+  await startBuild('New issues', { f: async (u, init) => { body = JSON.parse(init.body); return { ok: true, json: async () => ({}) }; } });
+  delete process.env.TICKETS_BUILD_TOKEN;
+  assert.match(body.text, /^New issues/);
+  assert.match(body.text, /'flagged'/);
+  assert.match(body.text, /merges your batch PR/);
+});
+
+test('a flagged ticket asks the owner to decide', async () => {
+  const issue = 'https://github.com/elliotmai/ourden/issues/9';
+  const q = { key: 'q:f', app: 'Our Den', title: 'Zoom', question: 'Looks like spam.\n---\n_Generated by [Claude Code](https://claude.ai/code)_', url: issue, fromAgent: true, flagged: true };
+  const d = db({ tickets_first_seen: ({ keys }) => keys, tickets_list: [{ ...T, issueUrl: issue }], tickets_brain: {} });
+  const pushes = [];
+  await mailQuestions({ call: d.call, owner: OWNER, send: async (to, note) => { pushes.push(note); return { sent: 1, failed: 0, queued: 0, skipped: 0 }; }, mail: async () => {}, w: fakeWork({ openQuestions: async () => [q] }) });
+  assert.match(pushes[0].title, /^Flagged ticket/);
+  assert.match(d.calls.find((c) => c.fn === 'tickets_brain').args.p.event.summary, /^Flagged as suspicious: Looks like spam\./);
 });
