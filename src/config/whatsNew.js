@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.9',
+    date: 'December 2026',
+    items: [
+      'Brain feed: the summaries are shorter now, about two to four words each ("Shipped Hive #81", "Linked 18 bulls").',
+    ],
+  },
+  {
     version: '2026.12.03.8',
     date: 'December 2026',
     items: [
