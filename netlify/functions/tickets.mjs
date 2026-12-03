@@ -258,7 +258,12 @@ export async function handle(req, deps = {}) {
         if (!str(body.answer, 10000)) throw new BadRequest('Type an answer first');
         await d.reply(String(body.repo || ''), body.issue, str(body.answer, 10000));
         // The answer re-queues the issue: start the build routine now.
-        await d.build(`The owner answered a question on ${body.repo}#${body.issue}.`).catch((e) => console.warn('[tickets] build routine not started:', e.message));
+        try {
+          const sessionUrl = await d.build(`The owner answered a question on ${body.repo}#${body.issue}.`);
+          const issueUrl = `https://github.com/${body.repo}/issues/${body.issue}`;
+          const ticket = sessionUrl && (await d.call('tickets_list', { f: { status: 'Open' } }) || []).find((t) => t.issueUrl === issueUrl);
+          if (ticket) await d.call('tickets_update', { id: ticket.ticketId, t: { sessionUrl } });
+        } catch (e) { console.warn('[tickets] build routine not started:', e.message); }
         return reply(200, { ok: true });
       }
       if (action === 'label') {

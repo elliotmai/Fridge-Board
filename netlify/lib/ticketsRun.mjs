@@ -79,7 +79,7 @@ export async function fileNew({ call = rpc, owner, now = new Date(), image = ima
           if (b64) images.push({ name: `${i + 1}-${String(p).split('/').pop().replace(/^[0-9]+-/, '')}`, base64: b64 });
         }
         fields.issueUrl = await w.fileIssue(t, images);
-        issues.push(`${t.app}: ${t.title} ${fields.issueUrl}`);
+        issues.push({ id: t.ticketId, line: `${t.app}: ${t.title} ${fields.issueUrl}` });
       } catch (e) { console.warn('[tickets] GitHub issue not filed:', e.message); }
     }
     if (Object.keys(fields).length) await call('tickets_update', { id: t.ticketId, t: fields });
@@ -87,8 +87,12 @@ export async function fileNew({ call = rpc, owner, now = new Date(), image = ima
     filed++;
   }
   // New issues start the build routine now, rather than at its next scheduled run.
+  // Its session is saved on each ticket, for the admin page's link.
   if (issues.length) {
-    await w.startBuild(`New Ticket Booth issues:\n${issues.join('\n')}`).catch((e) => console.warn('[tickets] build routine not started:', e.message));
+    try {
+      const sessionUrl = await w.startBuild(`New Ticket Booth issues:\n${issues.map((i) => i.line).join('\n')}`);
+      if (sessionUrl) for (const i of issues) await call('tickets_update', { id: i.id, t: { sessionUrl } });
+    } catch (e) { console.warn('[tickets] build routine not started:', e.message); }
   }
   return filed;
 }

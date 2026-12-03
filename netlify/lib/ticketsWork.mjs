@@ -125,10 +125,11 @@ export async function dashboard({ call = gh } = {}) {
   }
   const prMap = {};
   for (const p of prs) {
-    for (const m of String(p.body || '').matchAll(/Fixes #(\d+)/gi)) prMap[`${repoOf(p)}#${m[1]}`] = { prUrl: p.html_url, pr: p.number, draft: Boolean(p.draft) };
+    const sessionUrl = sessionLink(p.body);
+    for (const m of String(p.body || '').matchAll(/Fixes #(\d+)/gi)) prMap[`${repoOf(p)}#${m[1]}`] = { prUrl: p.html_url, pr: p.number, draft: Boolean(p.draft), ...(sessionUrl && { sessionUrl }) };
   }
-  for (const x of [...out.inReview, ...out.failing]) Object.assign(x, prMap[`${x.repo}#${x.issue}`] || {});
   out.needsInfo = await Promise.all(needs.map(async (i) => ({ ...base(i), question: await lastComment(repoOf(i), i.number, call).catch(() => '') })));
+  for (const x of [...out.inReview, ...out.failing, ...out.needsInfo, ...out.later]) Object.assign(x, prMap[`${x.repo}#${x.issue}`] || {});
   return out;
 }
 
@@ -158,7 +159,8 @@ export const BUILD_ROUTINE = 'trig_019uuLx96MxvNCHuF8GVcjhE';
 /**
  * Start the build routine now (instead of waiting for its fallback schedule).
  * Needs TICKETS_BUILD_TOKEN, the routine's API token; without it this does
- * nothing and returns false. `text` reaches the run as context.
+ * nothing and returns false. `text` reaches the run as context. Resolves to
+ * the new run's claude.ai session link ('' if the answer had none).
  */
 export async function startBuild(text, { f = fetch } = {}) {
   const token = env('TICKETS_BUILD_TOKEN');
@@ -170,7 +172,14 @@ export async function startBuild(text, { f = fetch } = {}) {
     signal: AbortSignal.timeout(10000),
   });
   if (!res.ok) throw new Error(`Build routine answered ${res.status}`);
-  return true;
+  const data = await res.json().catch(() => ({}));
+  return sessionLink(data?.claude_code_session_url);
+}
+
+const SESSION = /https:\/\/claude\.ai\/code\/session_[A-Za-z0-9_-]{1,120}/;
+/** The first claude.ai session link in some text, or ''. */
+export function sessionLink(text) {
+  return SESSION.exec(String(text || ''))?.[0] || '';
 }
 
 export async function closedTicketIds({ call = gh } = {}) {

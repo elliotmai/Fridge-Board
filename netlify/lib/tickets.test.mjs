@@ -166,3 +166,12 @@ test('a retried submit finds the ticket the first try made and files nothing new
   await handle(post({ action: 'submit', ticket: { app: 'Our Den', title: 'Zoom', details: 'Slides', email: 'sub@example.com' } }), other.deps);
   assert.ok(other.calls.some((c) => c.fn === 'tickets_create'), 'a different ticket is still filed');
 });
+
+test('an answer restarts the build and saves the new session on the ticket', async () => {
+  const w = world({ tickets_list: [{ ...T, issueUrl: 'https://github.com/elliotmai/ourden/issues/9' }] }, {
+    owner: async () => OWNER, reply: async () => {}, build: async () => 'https://claude.ai/code/session_new',
+  });
+  const res = await handle(post({ action: 'answer', repo: 'elliotmai/ourden', issue: 9, answer: 'Yes' }), w.deps);
+  assert.equal(res.status, 200);
+  assert.deepEqual(w.calls.find((c) => c.fn === 'tickets_update').args, { id: '261203-36', t: { sessionUrl: 'https://claude.ai/code/session_new' } });
+});
