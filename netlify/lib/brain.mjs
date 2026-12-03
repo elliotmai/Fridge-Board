@@ -12,6 +12,7 @@
  */
 import { createHash } from 'node:crypto';
 import { notify, topicSecret } from './notify.mjs';
+import { withHeadline } from './brainHeadline.mjs';
 
 export const MAX_BODY_BYTES = 64 * 1024;
 export const KEY = /^hb_[0-9a-f]{48}$/;
@@ -28,7 +29,7 @@ export const hashKey = (k) => createHash('sha256').update(k).digest('hex');
  * Handle one report. `call(path, init)` posts to Supabase as the service role
  * and returns the fetch Response. Returns { status, body }.
  */
-export async function handleReport(req, call) {
+export async function handleReport(req, call, { headline = withHeadline } = {}) {
   if (req.method !== 'POST') return { status: 405, body: { error: 'POST a report' } };
   const key = brainKey(req);
   if (!key) return { status: 401, body: { error: 'Send your brain key as Authorization: Bearer hb_…' } };
@@ -42,6 +43,9 @@ export async function handleReport(req, call) {
   // A person's message reported by an older reporter (a thread machine that
   // hasn't picked up the newer hook) comes without an owner: name it here, so
   // Needs you clears however old the reporter is.
+  // A few words on what happened, for the Brain feed (best-effort, never
+  // blocks the report for long). Before the twin below, which needs none.
+  p = await headline(p);
   const answered = personAnswered(p);
   if (answered) p = { ...p, event: { ...p.event, next_owner: 'claude' } };
   const r = await brainRpc(call, 'report', { key_hash: hashKey(key), p });

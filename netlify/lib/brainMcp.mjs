@@ -24,6 +24,7 @@
  */
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 import { KEY, brainRpc, hashKey, notifyMessage } from './brain.mjs';
+import { withHeadline } from './brainHeadline.mjs';
 import { ACTION_TOOLS, callAction, isActionTool } from './actions/index.mjs';
 
 export const MCP_PATH = '/api/brain/mcp';
@@ -308,6 +309,7 @@ export const TOOLS = [
       type: 'object',
       properties: {
         summary: { type: 'string', maxLength: 500, description: 'One or two plain sentences: what this conversation is doing, or just did.' },
+        headline: { type: 'string', maxLength: 80, description: 'Two to six words on what just happened, for the Brain feed (like "Merged orbit spacing fix" or "Asked Eli to pick a design"). Left out, Hive writes one from the summary.' },
         event: { type: 'string', enum: Object.keys(EVENT), default: 'update', description: 'start (first report), update, decision, or done (the conversation finished).' },
         next_owner: { type: 'string', enum: ['you', 'claude', 'nothing'], description: "The What's Next owner: you (the person), claude, or nothing." },
         next_line: { type: 'string', maxLength: 300, description: "The What's Next line, under about 15 words." },
@@ -485,7 +487,7 @@ export function reportFrom(a) {
       summary: str(a.summary, 500),
       next_owner: owner,
       next_line: str(a.next_line, 300),
-      payload: { via: 'brain connector' },
+      payload: { via: 'brain connector', ...(str(a.headline, 80) ? { headline: str(a.headline, 80) } : {}) },
     },
   };
   if (!p.project && !p.repo && !p.app) p.project = 'Claude chats';
@@ -511,7 +513,7 @@ function factLine(f) {
   return `- ${f.title}${flags ? ` [${flags}]` : ''}${f.subject ? ` (${f.subject})` : ''}${f.about ? `, from ${f.about}` : ''}, verified ${when(f.verified_at)}\n  id ${f.id}\n  ${String(f.body).replace(/\s+/g, ' ')}${f.body?.length >= 600 ? '…' : ''}`;
 }
 
-export async function callTool(name, a, { call, h }) {
+export async function callTool(name, a, { call, h, headline = withHeadline }) {
   a = a && typeof a === 'object' ? a : {};
   if (isActionTool(name)) {
     try {
@@ -523,7 +525,7 @@ export async function callTool(name, a, { call, h }) {
   }
   if (name === 'report') {
     if (!str(a.summary, 500)) return text('report needs a summary: one or two sentences on what this conversation is doing.', true);
-    const p = reportFrom(a);
+    const p = await headline(reportFrom(a));
     try {
       await rpc(call, 'report', { key_hash: h, p });
       const facts = p.knowledge?.length ? ` and ${p.knowledge.length} fact${p.knowledge.length > 1 ? 's' : ''}` : '';

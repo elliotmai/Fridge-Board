@@ -10,7 +10,8 @@ import { callApi } from '@/data/api';
 
 const must = ({ data, error }) => { if (error) throw error; return data; };
 const NODE_COLS = 'id,key,kind,title,parent_id,owner_id,status,visibility,attrs,first_seen_at,last_seen_at';
-const EVENT_COLS = 'id,node_id,to_node_id,at,type,summary,next_owner,next_line,tokens,cost_usd,private';
+// headline: the few words on what happened (payload.headline), without the rest of the payload.
+const EVENT_COLS = 'id,node_id,to_node_id,at,type,summary,next_owner,next_line,tokens,cost_usd,private,headline:payload->>headline';
 const KNOW_COLS = 'id,node_id,subject,title,body,source_url,status,superseded_by,verified_at,created_at,visibility';
 const DAYS = 14;
 /* Sent on window when an item is marked Done, so the home screen's badge counts again at once. */

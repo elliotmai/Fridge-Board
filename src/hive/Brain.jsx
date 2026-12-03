@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import '@/styles/brain.css';
 import { useBrain, useMessages, searchBrain, disputeFact } from './brainData';
+import { headline } from './brainHeadline';
 import { needsYou, heldAsks, workKey, readableTitles, linkFor, usage, knowledgeBy, label, ago, compact, eventsFor, messageList, system } from './brainModel';
 import { SolarCanvas } from './SolarCanvas';
 import { planets, fireFor } from './tvModel';
@@ -158,6 +159,13 @@ const MOON_KINDS = new Set(['session', 'chat', 'thread', 'task']);
 
 function SessionCard({ node, planet, nodes, events, subs, me, now, onPick, onBack }) {
   const list = eventsFor(events, node.id, 12);
+  // A few words on what each event did, then the full summary when it says more.
+  const lineOf = (e) => {
+    const head = (e.type !== 'prompt' && headline(e, { node, events })) || EVENT_NAME[e.type] || e.type;
+    const sum = String(e.summary || '').trim();
+    const said = head.replace(/…$/, '').toLowerCase();
+    return { head, more: sum && !sum.toLowerCase().includes(said) ? sum : '' };
+  };
   const next = list.find((e) => e.next_owner);
   const href = linkFor(node, nodes);
   const parent = node.kind === 'subagent' ? nodes.find((n) => n.id === node.parent_id) : null;
@@ -197,7 +205,7 @@ function SessionCard({ node, planet, nodes, events, subs, me, now, onPick, onBac
           {list.map((e) => (
             <li key={e.id}>
               <span className="when">{ago(e.at, now)}</span>
-              <span><b>{EVENT_NAME[e.type] ?? e.type}</b>{e.summary ? ` · ${e.summary}` : ''}{e.next_line ? <em className="tl-next"> {e.next_owner === 'you' ? 'You' : e.next_owner === 'claude' ? 'Claude' : ''}{e.next_owner && e.next_owner !== 'nothing' ? ': ' : ''}{e.next_line}</em> : null}</span>
+              <span><b>{lineOf(e).head}</b>{lineOf(e).more ? ` · ${lineOf(e).more}` : ''}{e.next_line ? <em className="tl-next"> {e.next_owner === 'you' ? 'You' : e.next_owner === 'claude' ? 'Claude' : ''}{e.next_owner && e.next_owner !== 'nothing' ? ': ' : ''}{e.next_line}</em> : null}</span>
             </li>
           ))}
         </ol>
