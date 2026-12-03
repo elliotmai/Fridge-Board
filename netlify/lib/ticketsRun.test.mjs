@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { central, closeFinished, digests, fileNew, mailQuestions } from './ticketsRun.mjs';
+import { central, closeFinished, fileNew, mailQuestions } from './ticketsRun.mjs';
 
 const OWNER = { id: 'o1', email: 'owner@example.com', name: 'Owner' };
 const T = { ticketId: '261203-36', app: 'Our Den', type: 'bug', title: 'Zoom', details: 'd', email: 'sub@example.com', name: 'Sam', status: 'Open', attachments: ['incoming/u/1-shot.png'] };
@@ -71,23 +71,16 @@ test('a build question is emailed to the owner only the first time', async () =>
   const q = { key: 'q:elliotmai/ourden#9', app: 'Our Den', title: 'Zoom', question: 'Which page?', url: 'https://github.com/x' };
   const d = db({ tickets_first_seen: ({ keys }) => keys.filter((k) => k !== 'q:old') });
   const mails = [];
-  const n = await mailQuestions({ call: d.call, owner: OWNER, mail: async (m) => mails.push(m), w: fakeWork({ openQuestions: async () => [q, { ...q, key: 'q:old' }] }) });
+  const n = await mailQuestions({ call: d.call, owner: OWNER, send: async () => { throw Object.assign(new Error('no phone'), { status: 404 }); }, mail: async (m) => mails.push(m), w: fakeWork({ openQuestions: async () => [q, { ...q, key: 'q:old' }] }) });
   assert.equal(n, 1);
+  const pushes = [];
+  const p = await mailQuestions({ call: d.call, owner: OWNER, send: async (to, note) => { pushes.push({ to, note }); return { sent: 1, failed: 0, queued: 0, skipped: 0 }; }, mail: async (m) => mails.push(m), w: fakeWork({ openQuestions: async () => [q] }) });
+  assert.equal(p, 1);
+  assert.equal(mails.length, 1, 'a push that went means no email');
+  assert.deepEqual(pushes[0].to, { user: 'o1' });
+  assert.match(pushes[0].note.message, /Which page\?/);
   assert.match(mails[0].subject, /Question on Our Den: Zoom/);
   assert.match(mails[0].text, /Which page\?/);
-});
-
-test('digests: nothing before 8 AM Central; daily only with something to do; weekly on Mondays', async () => {
-  const mails = [];
-  const d = db({ notify_once: true, tickets_list: [T] });
-  const mail = async (m) => mails.push(m);
-  assert.deepEqual(await digests({ call: d.call, owner: OWNER, mail, now: new Date('2026-12-07T13:00:00Z'), w: fakeWork() }), []);
-  assert.deepEqual(await digests({ call: d.call, owner: OWNER, mail, now: new Date('2026-12-08T15:00:00Z'), w: fakeWork() }), [], 'Tuesday, nothing waiting');
-  const busy = fakeWork({ dashboard: async () => ({ failing: [], needsInfo: [{ app: 'A', title: 'q', url: 'u' }], inReview: [], backlog: [], later: [] }) });
-  assert.deepEqual(await digests({ call: d.call, owner: OWNER, mail, now: new Date('2026-12-07T15:00:00Z'), w: busy }), ['daily', 'weekly']);
-  assert.match(mails[1].text, /New tickets this week: 1/);
-  const ran = db({ notify_once: false });
-  assert.deepEqual(await digests({ call: ran.call, owner: OWNER, mail, now: new Date('2026-12-07T15:00:00Z'), w: busy }), [], 'already sent today');
 });
 
 test('the build routine is fired with its token, or not at all without one', async () => {
