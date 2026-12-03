@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BeerStein, Brain, ChatsCircle, Cloud, CloudRain, CloudSun, Lightbulb, Megaphone, Pulse, Robot, Sun, Terminal, Television } from '@phosphor-icons/react';
+import { BatteryWarning, BeerStein, Brain, ChatsCircle, Cow, Cloud, CloudRain, CloudSun, Lightbulb, Megaphone, Pulse, Robot, Sun, Terminal, Television } from '@phosphor-icons/react';
 import { callApi } from '@/data/api';
 import { demoMode } from '@/data/sources';
 import { useTick } from '@/hooks/useTick';
@@ -8,7 +8,7 @@ import { BRAIN_PING, useBrain } from './brainData';
 import { SAMPLE_TICKETS, useDemoBrain } from './tvDemo';
 import { SolarCanvas } from './SolarCanvas';
 import { signals, useLiveBoard } from './widgets';
-import { askKeys, chimeFor, drift, feed, fireFor, isNight, laneFor, lanes, planets, stats, tally, ticker, tvClock } from './tvModel';
+import { askKeys, chimeFor, claudeLimit, crawls, drift, feed, fireFor, isNight, laneFor, lanes, planets, stats, tally, ticker, tvClock } from './tvModel';
 import { chime } from './tvChime';
 import '@/styles/tv.css';
 
@@ -125,6 +125,8 @@ function Dashboard({ scale, demo }) {
   const L = useMemo(() => lanes(nodes, events, now, { me }), [nodes, events, now, me]);
   const T = useMemo(() => tally(nodes, events, now, me), [nodes, events, now, me]);
   const F = useMemo(() => feed(nodes, events), [nodes, events]);
+  const C = useMemo(() => crawls(nodes, now), [nodes, now]);
+  const out = useMemo(() => claudeLimit(events, now), [events, now]);
   const P = useMemo(() => planets(nodes, events, now, { edges: brain?.edges || [] }), [nodes, events, now, brain]);
   const S = useMemo(() => stats(nodes, events, brain?.knowledge || [], now), [nodes, events, brain, now]);
   const sig = useMemo(() => signals(board, date), [board, Math.floor(now / 60_000)]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -188,6 +190,26 @@ function Dashboard({ scale, demo }) {
       <div className="tv-sky">
         <Solar planets={P} fireRef={solar} scale={scale} still={night} />
         {!brain && <div className="tv-wait">Connecting to the brain…</div>}
+        {out && (
+          <div className="tv-limit" role="status">
+            <BatteryWarning size={40} weight="fill" />
+            <span><b>Claude is out of usage</b>{out.resetsAt ? ` · back ${backAt(out.resetsAt, now)}` : ' · back soon'}</span>
+          </div>
+        )}
+        {C.length > 0 && (
+          <div className="tv-crawl" aria-label="Breed crawls">
+            <h3><Cow size={26} weight="duotone" /> Crawling</h3>
+            {C.map((c) => (
+              <div key={c.id} className={`row ${c.state}`}>
+                <div className="top">
+                  <b>{c.breed}</b>
+                  <span>{c.state === 'blocked' ? `Blocked${c.blocked ? `: ${c.blocked}` : ''}` : c.state === 'stale' ? 'Stalled' : [c.pct != null && `${c.pct}%`, c.perMin != null && `${Math.round(c.perMin)}/min`].filter(Boolean).join(' · ')}</span>
+                </div>
+                <div className="bar"><i style={{ width: `${c.pct ?? 0}%` }} /></div>
+              </div>
+            ))}
+          </div>
+        )}
         {brain && (
           <div className="tv-chips" aria-label="Today">
             <div className="tv-chip"><Terminal size={34} weight="duotone" /><b>{S.sessions}</b><span>sessions</span></div>
@@ -240,6 +262,16 @@ function Dashboard({ scale, demo }) {
     </div>
   );
 }
+
+/** "at 3:00 PM", or "tomorrow at 9:00 AM", or "Fri at 9:00 AM". */
+const backAt = (iso, now) => {
+  const d = new Date(iso);
+  const t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const day = (x) => new Date(x).toDateString();
+  if (day(d) === day(now)) return `at ${t}`;
+  if (day(d) === day(now + 86_400_000)) return `tomorrow at ${t}`;
+  return `${d.toLocaleDateString([], { weekday: 'short' })} at ${t}`;
+};
 
 const ago = (at, now) => {
   const m = Math.round((now - Date.parse(at)) / 60_000);

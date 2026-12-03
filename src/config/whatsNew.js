@@ -6,10 +6,19 @@
  */
 export const WHATS_NEW = [
   {
-    version: '2026.12.03.17',
+    version: '2026.12.03.18',
     date: 'December 2026',
     items: [
       'On a laptop, Hive’s own tools can share the screen too: put Fridge Board, Brain, Insights or Finances beside an app, or beside each other. Press \\ (or hover one in the sidebar and choose Open beside) and pick what goes on the other side. In a split, a tool’s Hive button closes just its side.',
+    ],
+  },
+  {
+    version: '2026.12.03.17',
+    date: 'December 2026',
+    items: [
+      'TV: while a cattle breed crawl is running, a small Crawling card in the sky shows each breed with its progress and speed, and marks any that are blocked or stalled. It goes away when nothing is crawling.',
+      'TV: when Claude runs out of usage, a red "Claude is out of usage" pill says when it will be back, and it clears once Claude is working again.',
+      'Phone notifications: the cattle crawl board can now alert you when a breed finishes crawling or gets blocked. Its key is under App keys, and you can switch it off like any other app.',
     ],
   },
   {

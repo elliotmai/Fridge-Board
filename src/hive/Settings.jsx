@@ -974,7 +974,10 @@ function NotifyChoices() {
  * netlify/functions/notify.mjs). Household owners only. The key goes straight
  * to the clipboard and is never shown, so it can't end up in a screenshot.
  */
-const MADE_KEY_APPS = [{ id: 'ticketbooth', name: 'Ticket Booth', where: 'In its Apps Script, open Project Settings, then Script properties, and add HIVE_NOTIFY_KEY with this as the value.' }];
+const MADE_KEY_APPS = [
+  { id: 'ticketbooth', name: 'Ticket Booth', where: 'In its Apps Script, open Project Settings, then Script properties, and add HIVE_NOTIFY_KEY with this as the value.' },
+  { id: 'cattlegraph', name: 'Cattle crawl board', where: 'In Netlify, open the cattle-registrations project, then Environment variables, and add HIVE_NOTIFY_KEY with this as the value.' },
+];
 
 function AppKeys() {
   const [owner, setOwner] = useState(false);

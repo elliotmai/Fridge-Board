@@ -29,6 +29,7 @@ export const APPS = [
   ['learnleaf', 'LearnLeaf'],
   ['sidequest', 'Side Quest'],
   ['ticketbooth', 'Ticket Booth'],
+  ['cattlegraph', 'Cattle crawl'],
 ];
 const APP_IDS = new Set(APPS.map(([id]) => id));
 export const isApp = (id) => typeof id === 'string' && APP_IDS.has(id);
