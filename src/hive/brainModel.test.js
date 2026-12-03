@@ -368,3 +368,18 @@ test('the same ask reported from several places is one item, and Done covers the
   assert.deepEqual(out.map((x) => x.nodes.map((n) => n.id)), [['q', 's', 'c'], ['b1', 'b2'], ['k'], ['n']]);
   assert.equal(out[0].node.id, 'q', 'the newest stands for the group');
 });
+
+test('a waiting chat with no What\'s Next left in view still clears on Done; Fridge-Board shows as Hive', async () => {
+  const { whoseMove: wm, label: lb, system: sys } = await import('./brainModel.js');
+  const ns = [{ id: 'c', kind: 'chat', status: 'waiting', attrs: { cleared_at: '2026-12-03T16:06:00Z' } }, { id: 'd', kind: 'chat', status: 'waiting' }];
+  assert.equal(wm(ns, []).get('c').owner, 'nothing');
+  assert.equal(wm(ns, []).get('d').owner, 'you');
+  assert.equal(lb({ kind: 'repo', title: 'elliotmai/Fridge-Board' }), 'Hive');
+  const p = sys([
+    { id: 'r', kind: 'repo', key: 'repo:elliotmai/Fridge-Board', title: 'elliotmai/Fridge-Board', last_seen_at: '2026-12-03' },
+    { id: 'h', kind: 'app', key: 'app:hive', title: 'hive', last_seen_at: '2026-12-02' },
+    { id: 's', kind: 'session', parent_id: 'h', last_seen_at: '2026-12-02' },
+  ]);
+  assert.equal(p.length, 1);
+  assert.equal(lb(p[0].node), 'Hive');
+});

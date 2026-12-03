@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from './account';
-import { BRAIN_CLEARED } from './brainData';
+import { BRAIN_CLEARED, pages } from './brainData';
 import { waitingCount, MOON } from './brainModel';
 
 /**
@@ -19,18 +19,20 @@ async function count(me) {
   const since = new Date(Date.now() - DAYS * 86_400_000).toISOString();
   const asks = new Date(Date.now() - ASK_DAYS * 86_400_000).toISOString();
   const cols = 'id,node_id,at,type,next_owner,next_line';
-  const [nodes, recent, owned, unread] = await Promise.all([
-    b.from('nodes').select('id,kind,parent_id,owner_id,status,attrs,last_seen_at').eq('owner_id', me).in('kind', [...MOON]).gte('last_seen_at', asks).limit(2000),
-    // Every kind of event lately: a chat reporting again, or the person's own prompt, clears what it asked.
-    b.from('events').select(cols).gte('at', since).order('at', { ascending: false }).limit(4000),
-    // And every What's Next further back, so an old ask stays counted until it's answered or done.
-    b.from('events').select(cols).not('next_owner', 'is', null).gte('at', asks).order('at', { ascending: false }).limit(4000),
-    b.from('messages').select('id,to_user,read_at').eq('to_user', me).is('read_at', null).limit(100),
-  ]);
-  if (nodes.error || recent.error || owned.error) return null;
+  let nodes; let recent; let owned;
+  const unread = b.from('messages').select('id,to_user,read_at').eq('to_user', me).is('read_at', null).limit(100);
+  try {
+    [nodes, recent, owned] = await Promise.all([
+      pages(() => b.from('nodes').select('id,kind,parent_id,owner_id,status,attrs,last_seen_at').eq('owner_id', me).in('kind', [...MOON]).gte('last_seen_at', asks).order('id'), 3),
+      // Every kind of event lately: a chat reporting again, or the person's own prompt, clears what it asked.
+      pages(() => b.from('events').select(cols).gte('at', since).order('at', { ascending: false }).order('id', { ascending: false }), 4),
+      // And every What's Next further back, so an old ask stays counted until it's answered or done.
+      pages(() => b.from('events').select(cols).not('next_owner', 'is', null).gte('at', asks).order('at', { ascending: false }).order('id', { ascending: false }), 3),
+    ]);
+  } catch { return null; }
   const seen = new Set();
-  const events = [...(recent.data ?? []), ...(owned.data ?? [])].filter((e) => !seen.has(e.id) && seen.add(e.id));
-  return waitingCount(nodes.data ?? [], events, unread.data ?? [], me);
+  const events = [...recent, ...owned].filter((e) => !seen.has(e.id) && seen.add(e.id));
+  return waitingCount(nodes, events, (await unread).data ?? [], me);
 }
 
 export function useBrainBadge(me) {

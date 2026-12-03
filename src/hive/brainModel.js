@@ -16,9 +16,14 @@ export const MOON = new Set(['session', 'chat', 'thread', 'task']);
 const DAY = 86_400_000;
 
 /** The name to show: a repo without its owner, everything else as titled. */
+/* Apps shown under a name other than their repo's (by the repo name, lowercase). */
+const RENAMED = { 'fridge-board': 'Hive' };
+
 export function label(n) {
   if (!n) return '';
-  if (n.kind === 'repo') return String(n.title || n.key).split('/').pop();
+  const last = String(n.title || n.key || '').split('/').pop();
+  if (RENAMED[last.toLowerCase()]) return RENAMED[last.toLowerCase()];
+  if (n.kind === 'repo') return last;
   return n.title || n.key;
 }
 
@@ -28,8 +33,10 @@ export function label(n) {
  * ride along with their session. Busiest planets first.
  */
 /** A planet's name for matching: GalaxyFarm, galaxyfarm and elliotmai/GalaxyFarm are one; so are ticket-booth and ticketbooth. */
-export const planetName = (n) => String(n?.title || n?.key || '').replace(/^[a-z]+:/i, '').split('/').pop()
-  .toLowerCase().replace(/\.github\.io$/, '').replace(/[^a-z0-9]/g, '');
+export const planetName = (n) => {
+  const last = String(n?.title || n?.key || '').replace(/^[a-z]+:/i, '').split('/').pop().toLowerCase();
+  return (RENAMED[last] ?? last).toLowerCase().replace(/\.github\.io$/, '').replace(/[^a-z0-9]/g, '');
+};
 
 export function system(nodes, edges = []) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -169,9 +176,11 @@ export function whoseMove(nodes, events) {
         if (cleared >= Date.parse(e.at)) owner = 'nothing';
       }
     }
+    // With no What's Next to go on, a waiting status asks the person, until they mark it Done.
+    const clearedAt = Math.max(...members.map((m) => Date.parse(m.attrs?.cleared_at ?? '') || 0));
     for (const n of members) {
       let o = owner;
-      if (!o) o = n.status === 'waiting' ? 'you' : ENDED.has(n.status) ? 'nothing' : 'claude';
+      if (!o) o = n.status === 'waiting' && !clearedAt ? 'you' : n.status === 'waiting' || ENDED.has(n.status) ? 'nothing' : 'claude';
       out.set(n.id, { owner: o, event: e });
     }
   }
