@@ -10,9 +10,9 @@ const HOP_MS = 700, FIRE_MS = 1500;
  * comet whenever something reports. `fireRef.current(hops)` fires one event's
  * light (tvModel fireFor). `onPick({ kind, id })` gets a tapped planet or moon.
  * `maxDpr` caps the pixel density (the TV keeps it low: a 4K TV stick has
- * four times the pixels to fill and no more power). About 30 frames a second; `still` holds it and redraws once a second.
+ * four times the pixels to fill and no more power). `fps` frames a second (30 unless set; the TV draws 20); `still` holds it and redraws once a second.
  */
-export function SolarCanvas({ planets: list, fireRef, width, height, scale = 1, maxDpr = 2, still = false, onPick, className = 'tv-solar', label = 'Hive Brain solar system' }) {
+export function SolarCanvas({ planets: list, fireRef, width, height, scale = 1, maxDpr = 2, fps = 30, still = false, onPick, className = 'tv-solar', label = 'Hive Brain solar system' }) {
   const canvas = useRef(null);
   const solar = useRef(null);
   const state = useRef({ list, fires: [] });
@@ -34,7 +34,7 @@ export function SolarCanvas({ planets: list, fireRef, width, height, scale = 1, 
     const dpr = Math.min(maxDpr, (window.devicePixelRatio || 1) * scale);
     c.width = Math.round(width * dpr); c.height = Math.round(height * dpr);
     solar.current = makeSolar(c, width, height, dpr);
-    const gap = still ? 1000 : 33;
+    const gap = still ? 1000 : 1000 / fps - 1;
     let raf = 0, last = -Infinity;
     const frame = (t) => {
       raf = requestAnimationFrame(frame);
@@ -46,7 +46,7 @@ export function SolarCanvas({ planets: list, fireRef, width, height, scale = 1, 
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [width, height, scale, maxDpr, still]);
+  }, [width, height, scale, maxDpr, fps, still]);
 
   const tap = onPick ? (e) => {
     const r = canvas.current.getBoundingClientRect();
