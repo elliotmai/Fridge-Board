@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.5',
+    date: 'December 2026',
+    items: [
+      'Brain and TV: nothing drops off Needs you by itself any more. An ask stays until you answer it or mark it Done, and ones older than three days are marked as still open.',
+    ],
+  },
+  {
     version: '2026.12.03.4',
     date: 'December 2026',
     items: [

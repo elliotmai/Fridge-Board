@@ -224,7 +224,7 @@ function NeedsYou({ items, now, msgs, letters, nodes, onCleared }) {
     }
     onCleared?.(node.id, { attrs });
   };
-  if (!open.length && !showMessages) return <Empty title="Nothing is waiting on you">When a session or chat that is still going hands you the next step (a YOU: line), it shows up here until it ends or you mark it done.</Empty>;
+  if (!open.length && !showMessages) return <Empty title="Nothing is waiting on you">When a session or chat that is still going hands you the next step (a YOU: line), it shows up here until you answer it or mark it done. Nothing drops off by itself.</Empty>;
   return (
     <div className="needs">
       {showMessages && <Messages msgs={msgs} letters={letters} now={now} />}
@@ -232,11 +232,11 @@ function NeedsYou({ items, now, msgs, letters, nodes, onCleared }) {
       {err && <p className="needs-err" role="alert">{err}</p>}
       {open.length ? (
         <ul className="brain-cards">
-          {open.map(({ node, line, at, planet }) => {
+          {open.map(({ node, line, at, stale, planet }) => {
             const href = linkFor(node, nodes);
             return (
-              <li key={node.id} className="brain-card">
-                <p className="card-where">{planet ? label(planet) : 'Other work'} · {ago(at, now)} ago</p>
+              <li key={node.id} className={stale ? 'brain-card is-stale' : 'brain-card'}>
+                <p className="card-where">{planet ? label(planet) : 'Other work'} · {ago(at, now)} ago{stale && <span className="tag">still open</span>}</p>
                 <h3>{line || 'Waiting on you'}</h3>
                 <p className="muted">{node.title}</p>
                 <div className="card-acts">
