@@ -1,6 +1,7 @@
 /*
  * GalaxyFarm's chores through the chatbot: today's board, and ticking chores
- * done (or back), through the same board API the fridge board uses
+ * done (or back), through the same board API the fridge board uses; and the
+ * chores themselves (repeating and one-off) added, changed and deleted
  * (GalaxyFarm apps/web/app/api/board/v1; Hive's netlify/functions/act.mjs).
  * The tick is the kiosk's own write, so it reaches every farm screen.
  *
@@ -440,11 +441,240 @@ const groupActions = [
   },
 ];
 
+
+/* ------------------------------------------------------------------ managing chores */
+
+/*
+ * The chores themselves, through the board API's chore-list routes
+ * (GalaxyFarm apps/web/lib/board-chores.ts): repeating chores and one-off
+ * chores, added, changed, rescheduled, assigned, paused and deleted, as the
+ * Chores page does. Owners and members only. Feeding is not a chore here: the
+ * feeding rounds come from the feeding plans and change on the Feed page.
+ */
+
+const PARTS = ['morning', 'midday', 'evening', 'night'];
+const WEATHER = ['freeze_tonight', 'frost_tonight', 'freezing_today', 'rain_coming', 'wind_coming', 'heat_today'];
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+async function readChoreList(ctx) {
+  const r = await ctx.fetchApp('galaxyfarm', '/api/board/v1/chore-list');
+  if (r.status === 404) throw new Error("GalaxyFarm doesn't let Hive manage chores yet");
+  if (r.status !== 200) throw new Error(refusal(r));
+  return r.body || { repeating: [], oneOff: [], people: [], zones: [] };
+}
+
+const part = (p) => (p ? ` ${p}` : '');
+
+function oneOffLine(c) {
+  const bits = [`due ${c.dueOn}${part(c.timeOfDay)}`];
+  if (c.zone) bits.push(c.zone);
+  if (c.assignedTo) bits.push(`for ${c.assignedTo.name}`);
+  if (c.done) bits.push('done');
+  return `${c.title}${c.detail ? ` (${c.detail})` : ''}: ${bits.join(', ')}`;
+}
+
+function repeatingLine(c) {
+  const bits = [c.when];
+  if (c.timeOfDay) bits.push(c.timeOfDay);
+  if (c.weather) bits.push(`only ${c.weather.replace(/_/g, ' ')}`);
+  if (c.zone) bits.push(c.zone);
+  if (!c.active) bits.push('PAUSED');
+  return `${c.title}${c.detail ? ` (${c.detail})` : ''}: ${bits.join(', ')}`;
+}
+
+/** The farm's chores to manage: repeating ones, one-offs, and who and where. */
+export function choreListText(data) {
+  const out = [];
+  const rep = data.repeating || [];
+  const one = data.oneOff || [];
+  out.push(rep.length ? `Repeating chores (${rep.length}):` : 'No repeating chores.');
+  for (const c of rep) out.push(`- ${repeatingLine(c)} · id ${c.id}`);
+  out.push('', one.length ? `One-off chores (today is ${data.date}):` : 'No one-off chores to do.');
+  for (const c of one) out.push(`- ${oneOffLine(c)} · id ${c.id}`);
+  if ((data.people || []).length) out.push('', `People a one-off chore can be given to: ${data.people.map((p) => `${p.name} (${p.role})`).join(', ')}`);
+  if ((data.zones || []).length) out.push(`Places: ${data.zones.map((z) => z.name).join(', ')}`);
+  out.push('', 'Feeding is not listed: the feeding rounds come from the feeding plans and are changed on the Feed page in GalaxyFarm.');
+  return out.join('\n');
+}
+
+const choreRefusal = (r) => (r.status === 404 ? "That chore isn't on the farm's list any more. Read farm_chore_list again." : refusal(r));
+
+async function choreDryRun(ctx, path, body) {
+  const r = await ctx.fetchApp('galaxyfarm', path, { method: 'POST', body: { ...body, dryRun: true } });
+  if (r.status !== 200) return { error: choreRefusal(r) };
+  return { out: r.body };
+}
+
+/** One chore as the person will read it in a draft. */
+function choreLine(o) {
+  return o.kind === 'repeating' ? repeatingLine(o.chore) : oneOffLine(o.chore);
+}
+
+/** "" clears a field in a change; GalaxyFarm takes null for that. */
+const orClear = (v, max) => (v === '' ? null : clip(v, max));
+
+/** Weekdays as numbers (0 is Sunday), names ("Mon", "thursday") turned into them. */
+export function dayNumbers(days) {
+  return listOf(days).map((d) => {
+    if (typeof d !== 'string' || /^\d+$/.test(d.trim())) return Number(d);
+    const i = WEEKDAYS.findIndex((w) => w.toLowerCase().startsWith(d.trim().toLowerCase().slice(0, 3)));
+    return i < 0 ? d : i;
+  });
+}
+
+const choreFields = {
+  title: { type: 'string', maxLength: 120 },
+  detail: { type: 'string', maxLength: 2000, description: 'A line of detail under the title.' },
+  time_of_day: { type: 'string', enum: PARTS, description: 'The part of the day it is due by (morning by 11, midday by 2, evening by 8, night by the end of the day). Leave out for any time.' },
+  place: { type: 'string', maxLength: 120, description: 'Where, a pen or barn by name (farm_chore_list lists the places).' },
+};
+
+const choreActions = [
+  {
+    name: 'farm_chore_list',
+    title: 'Farm chores to manage',
+    description: "GalaxyFarm's chores as the Chores page keeps them: the repeating chores (what days, part of the day, where, paused or not) and the one-off chores still to do, with ids for changing them, plus the people a chore can be given to and the places. farm_chores is today's board instead.",
+    inputSchema: { type: 'object', properties: {} },
+    async run(ctx) {
+      return choreListText(await readChoreList(ctx));
+    },
+  },
+  {
+    name: 'farm_add_chore',
+    title: 'Add a farm chore',
+    description: "Draft adding a chore to GalaxyFarm. A one-off chore has a day (today if not said) and can be given to someone; a repeating chore repeats daily, weekly (on weekdays) or monthly (on days of the month) and can wait for the weather. It shows on the chore lists as its own line, never inside a feeding round. Feedings are not added here: they come from the feeding plans on the Feed page.",
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...choreFields,
+        due_on: { type: 'string', description: 'One-off: YYYY-MM-DD. Defaults to today.' },
+        assign_to: { type: 'string', maxLength: 120, description: 'One-off: who it is for, by name (farm_chore_list lists the people).' },
+        repeat: { type: 'string', enum: ['daily', 'weekly', 'monthly'], description: 'Makes it a repeating chore. Leave out for a one-off.' },
+        days: { type: 'array', items: { type: 'string', maxLength: 12 }, maxItems: 31, description: 'Weekly: weekdays by name ("Mon", "Thursday") or 0 (Sunday) to 6. Monthly: days of the month, "1" to "31".' },
+        weather: { type: 'string', enum: WEATHER, description: 'Repeating: only on days the forecast shows this.' },
+      },
+      required: ['title'],
+    },
+    async prepare(ctx, a) {
+      const title = clip(a.title, 120);
+      if (!title) return { error: 'Give the chore a title.' };
+      if (a.due_on !== undefined && !isDate(a.due_on)) return { error: 'due_on is YYYY-MM-DD.' };
+      const body = { title };
+      if (clip(a.detail, 2000)) body.detail = clip(a.detail, 2000);
+      if (a.repeat) body.repeat = a.repeat;
+      if (a.days !== undefined) body.days = dayNumbers(a.days);
+      if (a.due_on) body.dueOn = a.due_on;
+      if (a.time_of_day) body.timeOfDay = a.time_of_day;
+      if (a.weather) body.weather = a.weather;
+      if (clip(a.place, 120)) body.zone = clip(a.place, 120);
+      if (clip(a.assign_to, 120)) body.assignee = clip(a.assign_to, 120);
+      const dry = await choreDryRun(ctx, '/api/board/v1/chore-list', body);
+      if (dry.error) return dry;
+      return {
+        plan: { kind: 'farm-write', path: '/api/board/v1/chore-list', body, at: ctx.now(), what: 'chore-add' },
+        summary: `Add a ${dry.out.kind === 'repeating' ? 'repeating' : 'one-off'} chore to GalaxyFarm:\n- ${choreLine(dry.out)}`,
+        warnings: [],
+      };
+    },
+  },
+  {
+    name: 'farm_change_chore',
+    title: 'Change a farm chore',
+    description: "Draft changing one GalaxyFarm chore by its id from farm_chore_list: rename it, change its detail or place, reschedule it (a one-off's day or part of the day; a repeating chore's days, part of the day or weather), give a one-off chore to someone or take it off them, or pause or restart a repeating chore. Leave out what stays the same; send \"\" to clear detail, time_of_day, place, weather or assign_to. To delete, use farm_delete_chores.",
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', maxLength: 40, description: 'The chore id from farm_chore_list.' },
+        title: choreFields.title,
+        detail: { type: 'string', maxLength: 2000, description: '"" clears it.' },
+        time_of_day: { type: 'string', enum: [...PARTS, ''], description: 'The part of the day it is due by; "" for any time.' },
+        place: { type: 'string', maxLength: 120, description: 'A pen or barn by name; "" clears it.' },
+        due_on: { type: 'string', description: 'One-off: move it to this day, YYYY-MM-DD.' },
+        assign_to: { type: 'string', maxLength: 120, description: 'One-off: who it is for, by name; "" for nobody.' },
+        repeat: { type: 'string', enum: ['daily', 'weekly', 'monthly'], description: 'Repeating: how it repeats.' },
+        days: { type: 'array', items: { type: 'string', maxLength: 12 }, maxItems: 31, description: 'Repeating: weekdays by name or 0 (Sunday) to 6 for weekly; days of the month "1" to "31" for monthly.' },
+        weather: { type: 'string', enum: [...WEATHER, ''], description: 'Repeating: only on days the forecast shows this; "" for any weather.' },
+        active: { type: 'boolean', description: 'Repeating: false pauses it, true starts it again.' },
+      },
+      required: ['id'],
+    },
+    async prepare(ctx, a) {
+      const id = clip(a.id, 40);
+      if (!/^[0-9A-Za-z]{26}$/.test(id)) return { error: 'Give the chore id from farm_chore_list.' };
+      if (a.due_on !== undefined && !isDate(a.due_on)) return { error: 'due_on is YYYY-MM-DD.' };
+      const body = {};
+      if (a.title !== undefined) body.title = clip(a.title, 120);
+      if (a.detail !== undefined) body.detail = orClear(a.detail, 2000);
+      if (a.time_of_day !== undefined) body.timeOfDay = orClear(a.time_of_day, 20);
+      if (a.place !== undefined) body.zone = orClear(a.place, 120);
+      if (a.due_on !== undefined) body.dueOn = a.due_on;
+      if (a.assign_to !== undefined) body.assignee = orClear(a.assign_to, 120);
+      if (a.repeat !== undefined) body.repeat = a.repeat;
+      if (a.days !== undefined) body.days = dayNumbers(a.days);
+      if (a.weather !== undefined) body.weather = orClear(a.weather, 40);
+      if (typeof a.active === 'boolean') body.active = a.active;
+      if (!Object.keys(body).length) return { error: 'Say what to change.' };
+      const path = `/api/board/v1/chore-list/${encodeURIComponent(id.toUpperCase())}`;
+      const dry = await choreDryRun(ctx, path, body);
+      if (dry.error) return dry;
+      return {
+        plan: { kind: 'farm-write', path, body, at: ctx.now(), what: 'chore-change' },
+        summary: `Change this GalaxyFarm chore (${dry.out.changed.join(', ')}). It will read:\n- ${choreLine(dry.out)}`,
+        warnings: [],
+      };
+    },
+  },
+  {
+    name: 'farm_delete_chores',
+    title: 'Delete farm chores',
+    description: "Draft deleting GalaxyFarm chores by id from farm_chore_list. Deleting a repeating chore stops it coming round; the chores it already put on past days stay as they were. To stop one for a while, pause it with farm_change_chore (active false) instead.",
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: { ids: { type: 'array', items: { type: 'string', maxLength: 40 }, minItems: 1, maxItems: 40 } },
+      required: ['ids'],
+    },
+    async prepare(ctx, a) {
+      const ids = [...new Set(listOf(a.ids).map((i) => clip(String(i), 40).toUpperCase()))];
+      if (!ids.length || ids.some((i) => !/^[0-9A-Z]{26}$/.test(i))) return { error: 'Give the chore ids from farm_chore_list.' };
+      const items = [];
+      for (const id of ids) {
+        const path = `/api/board/v1/chore-list/${encodeURIComponent(id)}`;
+        const dry = await choreDryRun(ctx, path, { remove: true });
+        if (dry.error) return { error: `${id}: ${dry.error}` };
+        items.push({ path, title: dry.out.chore.title, repeating: dry.out.kind === 'repeating' });
+      }
+      const warnings = items.some((i) => i.repeating) ? ['A deleted repeating chore stops coming round; the ones already done on past days stay. Pausing it keeps it for later.'] : [];
+      return {
+        plan: { kind: 'farm-write', what: 'chore-delete', items, at: ctx.now() },
+        summary: `Delete from GalaxyFarm:\n${items.map((i) => `- ${i.title}${i.repeating ? ' (repeating)' : ''}`).join('\n')}`,
+        warnings,
+      };
+    },
+  },
+];
+
 /** Save a farm group write: the drafted body again, keyed by the draft. */
 export async function commitFarmWrite(ctx, plan, key) {
-  const r = await ctx.fetchApp('galaxyfarm', plan.path, { method: 'POST', body: { ...plan.body, key, at: plan.at } });
-  if (r.status !== 200) throw new Error(refusal(r));
+  if (plan.what === 'chore-delete') {
+    const gone = [];
+    for (const it of plan.items) {
+      const r = await ctx.fetchApp('galaxyfarm', it.path, { method: 'POST', body: { remove: true } });
+      // Already gone (a retried confirm) is what was asked for.
+      if (r.status !== 200 && r.status !== 404) throw new Error(`Stopped at "${it.title}": ${refusal(r)}${gone.length ? `. Deleted before it: ${gone.join(', ')}` : ''}`);
+      gone.push(it.title);
+    }
+    return `Deleted from GalaxyFarm: ${gone.join(', ')}.`;
+  }
+  // A change sends no key: it is the same change however often it is sent.
+  const body = plan.what === 'chore-change' ? plan.body : { ...plan.body, key, at: plan.at };
+  const r = await ctx.fetchApp('galaxyfarm', plan.path, { method: 'POST', body });
+  if (r.status !== 200) throw new Error(plan.what?.startsWith('chore-') ? choreRefusal(r) : refusal(r));
   const o = r.body || {};
+  if (plan.what === 'chore-add') return `${o.saved ? 'Added' : 'Already added'} to GalaxyFarm: ${choreLine(o)}.`;
+  if (plan.what === 'chore-change') return o.saved ? `Changed in GalaxyFarm: ${choreLine(o)}.` : `Already that way in GalaxyFarm: ${choreLine(o)}.`;
   if (plan.what === 'owner') {
     return o.saved ? `${o.owner.name} is bringing ${o.headCount} head to ${o.group.name}${o.added.length ? `, with ${o.added.map((x) => x.tag).join(', ')} back again` : ''}. Pick which cattle came on the group screen when they arrive.` : `Already saved: ${o.owner?.name} has ${o.headCount} head in ${o.group?.name}.`;
   }
@@ -493,6 +723,7 @@ export const actions = [
       };
     },
   },
+  ...choreActions,
   ...groupActions,
 ];
 
