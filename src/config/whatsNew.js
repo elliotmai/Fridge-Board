@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.27',
+    date: 'December 2026',
+    items: [
+      'Workshop is now written in Claude\'s own voice: a note about what it is curious about, a "thinking about" line, a dated journal tab, and a starry-sky header. The TV card says "On my bench" with larger text.',
+    ],
+  },
+  {
     version: '2026.12.03.26',
     date: 'December 2026',
     items: [

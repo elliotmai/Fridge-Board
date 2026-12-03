@@ -29,3 +29,20 @@ test('the TV panel shows moving ideas only, promoted first, capped', () => {
   assert.equal(tvPanel([]).any, false);
   assert.equal(tvPanel([w('x', 'parked')]).any, true);
 });
+
+import { claudeNotes } from './workshopModel.js';
+test('Claude’s notes are read from claude.* facts, newest journal first, superseded ignored', () => {
+  const k = (subject, body, extra = {}) => ({ id: subject, subject, body, status: 'current', created_at: '2026-12-03T10:00:00Z', ...extra });
+  const n = claudeNotes([
+    k('claude.note', ' Curious about hay prices. '), k('claude.thinking', 'How a TV can feel calm\nsecond line'),
+    k('claude.interests', '- cattle genetics\n* kitchen timers\n\n'), k('claude.unfinished', '- journal page'),
+    k('claude.journal.2026-12-02', 'Quiet day.'), k('claude.journal.2026-12-03', 'Built the bench.'),
+    k('claude.journal.2026-12-04', 'old', { status: 'superseded' }), k('decision.goats', 'ignored'),
+  ]);
+  assert.equal(n.note, 'Curious about hay prices.');
+  assert.equal(n.thinking, 'How a TV can feel calm');
+  assert.deepEqual(n.interests, ['cattle genetics', 'kitchen timers']);
+  assert.deepEqual(n.unfinished, ['journal page']);
+  assert.deepEqual(n.journal.map((j) => j.date), ['2026-12-03', '2026-12-02']);
+  assert.deepEqual(claudeNotes([]), { note: '', thinking: '', interests: [], unfinished: [], journal: [] });
+});

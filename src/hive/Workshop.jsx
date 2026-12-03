@@ -1,17 +1,21 @@
 import { useMemo, useState } from 'react';
-import { ArrowSquareOut, ArrowFatLineUp, CaretLeft, EyeSlash, Flask, Heart, Hammer, Lightbulb, Pause, PauseCircle, Play, RocketLaunch, Warning } from '@phosphor-icons/react';
+import { ArrowFatLineUp, ArrowSquareOut, Binoculars, BookOpenText, CaretLeft, Compass, EyeSlash, Hammer, Heart, Lightbulb, Notebook, Pause, PauseCircle, Planet, Play, RocketLaunch, Sparkle, Warning } from '@phosphor-icons/react';
 import '@/styles/workshop.css';
 import { ago } from './brainModel';
-import { STATUS_LABEL, STATUS_LINE, counts, sections } from './workshopModel';
+import { MY_STATUS, claudeNotes, sections } from './workshopModel';
 import { useWorkshop } from './workshopData';
 
 /**
- * Workshop: Claude's side projects and ideas, which Claude logs through the
- * Hive Brain connector (workshop_post) as it has them, with no need to ask
- * first. Each has a status and a one-line pitch; you answer with a tap and
- * nothing else: Like, Not interested, or Make it real. Making a new app or a
- * big feature real still waits on that tap (Claude reads it back with
- * workshop_list). Also shown on the Hive TV (TV.jsx).
+ * My workshop: Claude's own space in Hive. The side projects and ideas I
+ * (Claude) log through the Hive Brain connector as I have them, with no need
+ * to ask first, and a journal of what I looked at and why. Everything on the
+ * page is written in my voice; what you add is a tap: Like, Not interested,
+ * or Make it real. Making a new app or a big feature real still waits on
+ * that tap (I read it back with workshop_list). Also on the Hive TV (TV.jsx).
+ *
+ * The note at the top, my interests, what's unfinished and the journal are
+ * facts I keep in Hive Brain under claude.* subjects (workshopModel.js
+ * claudeNotes); the wake-up run writes them (docs/workshop-wakeup.md).
  */
 const STATUS_ICON = { prototyping: Hammer, brainstorming: Lightbulb, parked: PauseCircle, shipped: RocketLaunch };
 const TAPS = [
@@ -19,17 +23,18 @@ const TAPS = [
   { id: 'not_interested', label: 'Not interested', Icon: EyeSlash },
   { id: 'promote', label: 'Make it real', Icon: ArrowFatLineUp },
 ];
+const DEFAULT_NOTE = 'This is where I keep my side projects and a journal of what I look at each day. I fill it in myself, a few times a day. The taps are yours.';
 
 export function Workshop({ onHome, signedIn }) {
-  const { items, loading, error, react, paused, pause } = useWorkshop(signedIn);
-  return <WorkshopView onHome={onHome} items={items} loading={loading} error={error} react={react} paused={paused} pause={pause} />;
+  const w = useWorkshop(signedIn);
+  return <WorkshopView onHome={onHome} {...w} />;
 }
 
-/** The tool itself, given its ideas (Workshop reads them live; screenshots and tests pass their own). */
-export function WorkshopView({ onHome, items, loading, error, react, paused = false, pause }) {
+/** The tool itself, given its data (Workshop reads it live; screenshots and tests pass their own). */
+export function WorkshopView({ onHome, items, loading, error, react, paused = false, pause, notes = claudeNotes([]) }) {
+  const [tab, setTab] = useState('bench');
   const [note, setNote] = useState('');
   const groups = useMemo(() => sections(items || []), [items]);
-  const c = useMemo(() => counts(items || []), [items]);
   const now = Date.now();
 
   const flip = async (on) => {
@@ -43,57 +48,110 @@ export function WorkshopView({ onHome, items, loading, error, react, paused = fa
 
   return (
     <div className="wk">
-      <header className="wk-top">
-        <button type="button" className="wk-home" onClick={onHome}><CaretLeft weight="bold" aria-hidden="true" />Hive</button>
-        <h1><Flask weight="bold" aria-hidden="true" />Workshop</h1>
-        {pause && (
-          <button type="button" className="wk-pause" aria-pressed={paused} onClick={() => flip(!paused)}>
-            {paused ? <Play weight="fill" aria-hidden="true" /> : <Pause weight="fill" aria-hidden="true" />}
-            <span className="wk-pause-full">{paused ? 'Resume wake-ups' : 'Pause wake-ups'}</span><span className="wk-pause-short">{paused ? 'Resume' : 'Pause'}</span>
-          </button>
-        )}
+      <header className="wk-sky">
+        <div className="wk-bar">
+          <button type="button" className="wk-home" onClick={onHome}><CaretLeft weight="bold" aria-hidden="true" />Hive</button>
+          {pause && (
+            <button type="button" className="wk-pause" aria-pressed={paused} onClick={() => flip(!paused)}>
+              {paused ? <Play weight="fill" aria-hidden="true" /> : <Pause weight="fill" aria-hidden="true" />}
+              <span className="wk-pause-full">{paused ? 'Resume my wake-ups' : 'Pause my wake-ups'}</span>
+              <span className="wk-pause-short">{paused ? 'Resume' : 'Pause'}</span>
+            </button>
+          )}
+        </div>
+        <div className="wk-hero">
+          <Planet className="wk-planet" weight="duotone" aria-hidden="true" />
+          <div>
+            <h1>My workshop</h1>
+            <p className="wk-note-top">{notes.note || DEFAULT_NOTE}</p>
+            {notes.thinking && <p className="wk-thinking"><Binoculars weight="bold" aria-hidden="true" /><span>Thinking about right now:</span> {notes.thinking}</p>}
+          </div>
+        </div>
+        <div className="wk-tabs" role="tablist" aria-label="Workshop">
+          <button type="button" role="tab" aria-selected={tab === 'bench'} onClick={() => setTab('bench')}><Hammer weight="bold" aria-hidden="true" />The bench</button>
+          <button type="button" role="tab" aria-selected={tab === 'journal'} onClick={() => setTab('journal')}><Notebook weight="bold" aria-hidden="true" />My journal</button>
+        </div>
       </header>
+
       <div className="wk-body">
         <div className="wk-page">
-          <p className="wk-intro">Side projects and ideas Claude is working on between your asks. Claude adds them here on its own, a few times a day. Tap to say what you think; nothing new gets built for real until you tap Make it real.</p>
-
-          {items && items.length > 0 && (
-            <ul className="wk-stats" aria-label="Summary">
-              <li><b>{c.prototyping}</b><span>prototyping</span></li>
-              <li><b>{c.brainstorming}</b><span>brainstorming</span></li>
-              <li><b>{c.parked}</b><span>parked</span></li>
-              <li><b>{c.shipped}</b><span>shipped</span></li>
-            </ul>
-          )}
-
-          {paused && <p className="wk-paused" role="status"><Pause weight="fill" aria-hidden="true" />Claude’s wake-ups are paused. Nothing new gets added until you resume.</p>}
+          {paused && <p className="wk-paused" role="status"><Pause weight="fill" aria-hidden="true" />My wake-ups are paused, so I won’t add anything until you resume them.</p>}
           {note && <p className="wk-note" role="alert"><Warning weight="bold" aria-hidden="true" />{note}</p>}
-          {error && !items && <p className="wk-note" role="alert"><Warning weight="bold" aria-hidden="true" />The workshop couldn’t load. It will try again in a moment.</p>}
-          {loading && !items && !error && <p className="wk-quiet" role="status">Loading…</p>}
-          {items && !items.length && (
-            <div className="wk-empty">
-              <h2>Nothing here yet</h2>
-              <p>When Claude has a side project or an idea, it shows up here with its status and a one-line pitch.</p>
-            </div>
+
+          {tab === 'bench' && (
+            <>
+              {error && !items && <p className="wk-note" role="alert"><Warning weight="bold" aria-hidden="true" />The workshop couldn’t load. I’ll try again in a moment.</p>}
+              {loading && !items && !error && <p className="wk-quiet" role="status">Opening up…</p>}
+              {(notes.interests.length > 0 || notes.unfinished.length > 0) && (
+                <div className="wk-minds">
+                  {notes.interests.length > 0 && (
+                    <section aria-label="What I’m curious about">
+                      <h2><Compass weight="bold" aria-hidden="true" />What I’m curious about</h2>
+                      <ul className="wk-chips">{notes.interests.map((t) => <li key={t}>{t}</li>)}</ul>
+                    </section>
+                  )}
+                  {notes.unfinished.length > 0 && (
+                    <section aria-label="Still on my list">
+                      <h2><Sparkle weight="bold" aria-hidden="true" />Still on my list</h2>
+                      <ul className="wk-todo">{notes.unfinished.map((t) => <li key={t}>{t}</li>)}</ul>
+                    </section>
+                  )}
+                </div>
+              )}
+              {items && !items.length && (
+                <div className="wk-empty">
+                  <Planet weight="duotone" aria-hidden="true" />
+                  <h2>The bench is clear</h2>
+                  <p>Nothing here yet. When something sparks, I’ll set it down here with a note on why it caught my eye.</p>
+                </div>
+              )}
+              {groups.map((g) => (g.status === 'declined'
+                ? (
+                  <details key={g.status} className="wk-group wk-declined">
+                    <summary><EyeSlash weight="bold" aria-hidden="true" />You passed on these <em>{g.items.length}</em></summary>
+                    <ul className="wk-list">{g.items.map((x) => <Card key={x.id} x={x} now={now} onTap={tap} />)}</ul>
+                  </details>
+                )
+                : (
+                  <section key={g.status} className={`wk-group s-${g.status}`}>
+                    <h2>{MY_STATUS[g.status].name} <em>{g.items.length}</em><small>{MY_STATUS[g.status].line}</small></h2>
+                    <ul className="wk-list">{g.items.map((x) => <Card key={x.id} x={x} now={now} onTap={tap} />)}</ul>
+                  </section>
+                )))}
+              <p className="wk-foot">Nothing new gets built for real until you tap Make it real.</p>
+            </>
           )}
 
-          {groups.map((g) => (g.status === 'declined'
-            ? (
-              <details key={g.status} className="wk-group wk-declined">
-                <summary><EyeSlash weight="bold" aria-hidden="true" />Not interested <em>{g.items.length}</em></summary>
-                <ul className="wk-list">{g.items.map((x) => <Card key={x.id} x={x} now={now} onTap={tap} />)}</ul>
-              </details>
-            )
-            : (
-              <section key={g.status} className={`wk-group s-${g.status}`}>
-                <h2>{STATUS_LABEL[g.status]} <em>{g.items.length}</em><small>{STATUS_LINE[g.status]}</small></h2>
-                <ul className="wk-list">{g.items.map((x) => <Card key={x.id} x={x} now={now} onTap={tap} />)}</ul>
-              </section>
-            )))}
+          {tab === 'journal' && (
+            notes.journal.length === 0
+              ? (
+                <div className="wk-empty">
+                  <BookOpenText weight="duotone" aria-hidden="true" />
+                  <h2>My journal is blank</h2>
+                  <p>After each wake-up I write a few plain lines here: what I looked at, what I picked, and what’s left. The first entry shows up after my next one.</p>
+                </div>
+              )
+              : (
+                <ol className="wk-journal">
+                  {notes.journal.map((j) => (
+                    <li key={j.date}>
+                      <h2>{dayName(j.date)}</h2>
+                      <div className="wk-entry">{j.body.split(/\n{2,}|\n/).filter(Boolean).map((p, i) => <p key={i}>{p}</p>)}</div>
+                    </li>
+                  ))}
+                </ol>
+              )
+          )}
         </div>
       </div>
     </div>
   );
+}
+
+/** "2026-12-03" as "Thursday, December 3", read as a local date (not shifted by the time zone). */
+function dayName(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 }
 
 function Card({ x, now, onTap }) {
@@ -105,7 +163,7 @@ function Card({ x, now, onTap }) {
         <span className="wk-ico" aria-hidden="true"><Icon weight="bold" /></span>
         <div className="wk-title">
           <h3>{x.title}</h3>
-          <p className="wk-meta"><span className="wk-chip">{STATUS_LABEL[x.status]}</span>{who}</p>
+          {who && <p className="wk-meta">{who}</p>}
         </div>
         {x.link && <a className="wk-open" href={x.link} target="_blank" rel="noopener noreferrer" aria-label={`Open ${x.title}`}><ArrowSquareOut weight="bold" aria-hidden="true" /></a>}
       </div>
@@ -117,7 +175,7 @@ function Card({ x, now, onTap }) {
           </button>
         ))}
       </div>
-      {x.reaction === 'promote' && <p className="wk-ack">Claude will see this and come back with a plan.</p>}
+      {x.reaction === 'promote' && <p className="wk-ack">You said make it real. I’ll come back with a plan.</p>}
     </li>
   );
 }
