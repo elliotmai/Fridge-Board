@@ -19,6 +19,7 @@ const fakeWork = (over = {}) => ({
   learnleafDone: async () => {},
   openQuestions: async () => [],
   dashboard: async () => ({ failing: [], needsInfo: [], inReview: [], backlog: [], later: [] }),
+  startBuild: async (text) => { fakeWork.started = text; return true; },
   ...over,
 });
 
@@ -34,13 +35,16 @@ test('a new ticket gets its task and issue, then is marked filed', async () => {
   assert.deepEqual(d.calls.map((c) => c.fn), ['tickets_unfiled', 'tickets_update', 'tickets_filed']);
   assert.deepEqual(d.calls[1].args.t, { taskId: 'TB-261203-36', issueUrl: 'https://github.com/elliotmai/ourden/issues/9' });
   assert.deepEqual(fakeWork.images, [{ name: '1-shot.png', base64: 'QUJD' }]);
+  assert.match(fakeWork.started, /Our Den: Zoom https:\/\/github\.com\/elliotmai\/ourden\/issues\/9/, 'the build routine starts at once');
 });
 
 test('a failing step does not stop the ticket being filed (tried once)', async () => {
   const d = db({ tickets_unfiled: [T], tickets_filed: true });
+  fakeWork.started = null;
   const w = fakeWork({ learnleafTask: async () => { throw new Error('down'); }, fileIssue: async () => { throw new Error('down'); } });
   assert.equal(await fileNew({ call: d.call, owner: OWNER, image: async () => null, w }), 1);
   assert.deepEqual(d.calls.map((c) => c.fn), ['tickets_unfiled', 'tickets_filed']);
+  assert.equal(fakeWork.started, null, 'no issue, no build run');
 });
 
 test('a closed issue or a Completed task closes its ticket, emailing once', async () => {
@@ -77,4 +81,20 @@ test('digests: nothing before 8 AM Central; daily only with something to do; wee
   assert.match(mails[1].text, /New tickets this week: 1/);
   const ran = db({ notify_once: false });
   assert.deepEqual(await digests({ call: ran.call, owner: OWNER, mail, now: new Date('2026-12-07T15:00:00Z'), w: busy }), [], 'already sent today');
+});
+
+test('the build routine is fired with its token, or not at all without one', async () => {
+  const { startBuild } = await import('./ticketsWork.mjs');
+  const sent = [];
+  const f = async (url, init) => { sent.push({ url, init }); return { ok: true }; };
+  delete process.env.TICKETS_BUILD_TOKEN;
+  assert.equal(await startBuild('x', { f }), false);
+  process.env.TICKETS_BUILD_TOKEN = 'tok';
+  assert.equal(await startBuild('New issues', { f }), true);
+  assert.match(sent[0].url, /\/v1\/claude_code\/routines\/trig_[A-Za-z0-9]+\/fire$/);
+  assert.equal(sent[0].init.headers.authorization, 'Bearer tok');
+  assert.equal(sent[0].init.headers['anthropic-beta'], 'experimental-cc-routine-2026-04-01');
+  assert.deepEqual(JSON.parse(sent[0].init.body), { text: 'New issues' });
+  await assert.rejects(startBuild('x', { f: async () => ({ ok: false, status: 401 }) }), /401/);
+  delete process.env.TICKETS_BUILD_TOKEN;
 });
