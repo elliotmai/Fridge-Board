@@ -49,7 +49,7 @@ export default defineConfig({
         clientsClaim: true,
         // Apps served at Hive's own address (/apps/<id>/, netlify.toml) bring
         // their own pages and service worker; Hive's must not answer for them.
-        navigateFallbackDenylist: [/^\/apps\//, /^\/api\//],
+        navigateFallbackDenylist: [/^\/apps\//, /^\/api\//, /\.apk$/],
       },
       devOptions: { enabled: false },
     }),

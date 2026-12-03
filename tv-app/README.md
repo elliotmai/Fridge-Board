@@ -28,12 +28,13 @@ Remote: **Menu** reloads the page, **Back** leaves the app.
 ## Build
 
 `./gradlew assembleRelease` (needs the Android SDK; set `sdk.dir` in
-`local.properties`). To sign it, set `HIVE_TV_KEYSTORE` (path) and
-`HIVE_TV_KEYSTORE_PASSWORD`. Every build must use the same key, or it won't
-install over the last one.
+`local.properties`). The APK people install is `public/tv/hive-tv.apk`,
+served at `/tv/app.apk`. To ship a new build, sign it with the household's
+key (kept privately in the Hive project's files, `hive-tv/signing/`, never in
+this repository) and copy it there:
 
-The workflow `.github/workflows/tv-app.yml` builds it on every push to `main`
-that touches `tv-app/`. With the repository secrets `HIVE_TV_KEYSTORE_B64`
-(the keystore, base64) and `HIVE_TV_KEYSTORE_PASSWORD` set, it signs the APK
-and puts it on the `tv-app` release; `/tv/app.apk` on Hive redirects there.
-The key itself is never committed.
+    HIVE_TV_KEYSTORE=…/hive-tv.keystore HIVE_TV_KEYSTORE_PASSWORD=… ./gradlew assembleRelease
+    cp app/build/outputs/apk/release/app-release.apk ../public/tv/hive-tv.apk
+
+Every build must use that same key, or it won't install over the old one.
+The workflow `.github/workflows/tv-app.yml` only checks that it still builds.

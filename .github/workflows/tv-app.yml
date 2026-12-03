@@ -1,15 +1,17 @@
-# Builds the Hive TV Android app (tv-app/) and publishes it as the "tv-app"
-# release, so hive.flyingdoublemranch.com/tv/app.apk always serves the latest.
+# Checks that the Hive TV Android app (tv-app/) still builds. The signed APK
+# people install is public/tv/hive-tv.apk (served at /tv/app.apk), rebuilt and
+# signed by hand with the household's key: see tv-app/README.md.
 name: Hive TV app
 
 on:
   push:
-    branches: [main]
+    paths: ['tv-app/**', '.github/workflows/tv-app.yml']
+  pull_request:
     paths: ['tv-app/**', '.github/workflows/tv-app.yml']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -23,27 +25,4 @@ jobs:
       - uses: android-actions/setup-android@v3
       - name: Build
         working-directory: tv-app
-        env:
-          KEYSTORE_B64: ${{ secrets.HIVE_TV_KEYSTORE_B64 }}
-          HIVE_TV_KEYSTORE_PASSWORD: ${{ secrets.HIVE_TV_KEYSTORE_PASSWORD }}
-        run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/hivetv.keystore"
-            export HIVE_TV_KEYSTORE="$RUNNER_TEMP/hivetv.keystore"
-          fi
-          ./gradlew assembleRelease --no-daemon
-      # Only a signed build is published: an unsigned one can't be installed,
-      # and a build signed with any other key won't install over the last one.
-      - name: Publish
-        if: ${{ hashFiles('tv-app/app/build/outputs/apk/release/app-release.apk') != '' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cp tv-app/app/build/outputs/apk/release/app-release.apk hive-tv.apk
-          if gh release view tv-app >/dev/null 2>&1; then
-            gh release upload tv-app hive-tv.apk --clobber
-            gh release edit tv-app --notes "Hive TV, build ${{ github.run_number }} ($(git rev-parse --short HEAD)). Install: hive.flyingdoublemranch.com/tv/app.apk"
-          else
-            gh release create tv-app hive-tv.apk --title "Hive TV app" --latest=false \
-              --notes "Hive TV, build ${{ github.run_number }}. Install: hive.flyingdoublemranch.com/tv/app.apk"
-          fi
+        run: ./gradlew assembleRelease --no-daemon

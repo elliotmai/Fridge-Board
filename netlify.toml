@@ -30,12 +30,19 @@
   to = "/apps/stimultrack/"
   status = 301
 
-# The Hive TV Android app (tv-app/): the latest build on the "tv-app" release.
+# The Hive TV Android app (tv-app/), built and signed, at a short address to
+# type into Downloader on the TV.
 [[redirects]]
   from = "/tv/app.apk"
-  to = "https://github.com/elliotmai/Fridge-Board/releases/download/tv-app/hive-tv.apk"
-  status = 302
+  to = "/tv/hive-tv.apk"
+  status = 200
   force = true
+
+[[headers]]
+  for = "/tv/*.apk"
+  [headers.values]
+    Content-Type = "application/vnd.android.package-archive"
+    Cache-Control = "no-cache"
 
 [[redirects]]
   from = "/*"
