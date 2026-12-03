@@ -135,7 +135,7 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
         id: n.id, title: clip(n.title, 70), owner: o, status: oldAsk.has(n.id) ? `Needs you · ${oldAsk.get(n.id)}d` : statusText(o, n, last), stale: oldAsk.has(n.id),
         planet: planet && planet.id !== 'other' ? label(planet) : null,
         color: OWNER_COLOR[o] || OWNER_COLOR.claude, // the same colors as the tally: you, claude, done
-        step: clip(step, 90), at: n.last_seen_at, pulse: pulse(events, n.id, now), work: workKey(n),
+        step: clip(step, 90), at: n.last_seen_at, work: workKey(n),
       };
     });
   // A thread's session and its connector chat are one piece of work: one lane, the newest.
@@ -144,7 +144,8 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
   const rank = { you: 0, claude: 1, nothing: 2 };
   const list = [...one.values()];
   list.sort((a, b) => rank[a.owner] - rank[b.owner] || String(b.at).localeCompare(String(a.at)));
-  return list.slice(0, max);
+  // The little activity graph, only for the lanes that show (it reads every event).
+  return list.slice(0, max).map((r) => ({ ...r, pulse: pulse(events, r.id, now) }));
 }
 
 /**
