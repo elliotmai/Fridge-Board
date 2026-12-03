@@ -69,6 +69,11 @@ function lastEvents(events) {
   return any;
 }
 
+/* A session that has stopped: its container ended or it reported it was done. */
+const STOPPED_STATUS = new Set(['done', 'failed']);
+const STOPPED_EVENT = new Set(['end', 'done']);
+const stopped = (n, last) => STOPPED_STATUS.has(n.status) || STOPPED_EVENT.has(last?.type);
+
 /** Whose move each session is (brainModel's whoseMove, the rule Needs you uses), private events left out. */
 const movesOf = (nodes, events) => whoseMove(nodes, events.filter((e) => !e.private));
 
@@ -133,8 +138,10 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
     })
     .map((n) => {
       const m = moves.get(n.id);
-      const o = m?.owner || 'claude';
       const last = any.get(n.id);
+      // Claude's move, but the session has stopped: nothing is running, so it
+      // reads as finished (gray, Ended or Done), not as Claude working.
+      const o = (m?.owner || 'claude') === 'claude' && stopped(n, last) ? 'nothing' : (m?.owner || 'claude');
       const planet = planetOf.get(n.id) || null;
       const step = m?.event?.next_line || (last && last.type !== 'prompt' ? last.summary : '') || '';
       return {
@@ -164,13 +171,14 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
  */
 export function tally(nodes, events, now = Date.now(), me = null) {
   const moves = movesOf(nodes, events);
+  const any = lastEvents(events);
   const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
   const claude = new Set(); const done = new Set();
   for (const n of nodes) {
     if (!MOON.has(n.kind)) continue;
     const m = moves.get(n.id);
     const seen = Math.max(Date.parse(n.last_seen_at || 0) || 0, Date.parse(m?.event?.at || 0) || 0);
-    if (m?.owner === 'claude' && n.status !== 'failed' && now - seen < STALE_MS) claude.add(workKey(n));
+    if (m?.owner === 'claude' && !stopped(n, any.get(n.id)) && now - seen < STALE_MS) claude.add(workKey(n));
     if (m?.owner === 'nothing' && !m.held && seen >= midnight.getTime()) done.add(workKey(n));
   }
   const open = events.filter((e) => !e.private);

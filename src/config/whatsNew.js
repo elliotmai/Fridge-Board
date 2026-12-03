@@ -6,6 +6,14 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.10',
+    date: 'December 2026',
+    items: [
+      'TV: a session that has stopped shows gray as done, instead of blue as if Claude were still working on it.',
+      'TV: today’s drink count updates within seconds of a drink being logged.',
+    ],
+  },
+  {
     version: '2026.12.03.9',
     date: 'December 2026',
     items: [

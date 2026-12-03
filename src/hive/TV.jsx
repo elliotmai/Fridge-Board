@@ -3,7 +3,7 @@ import { BeerStein, Brain, ChatsCircle, Cloud, CloudRain, CloudSun, Lightbulb, M
 import { callApi } from '@/data/api';
 import { demoMode } from '@/data/sources';
 import { useTick } from '@/hooks/useTick';
-import { householdMessage, pairAsScreen, useHiveUser } from './account';
+import { householdMessage, pairAsScreen, supabase, useHiveUser } from './account';
 import { useBrain } from './brainData';
 import { SAMPLE_TICKETS, useDemoBrain } from './tvDemo';
 import { SolarCanvas } from './SolarCanvas';
@@ -238,12 +238,17 @@ const ago = (at, now) => {
 /* --------------------------------------------------------------- data --- */
 
 /**
- * What /api/hive/tv adds, every 5 minutes: open tickets (only the owner's
- * household gets them), how many drinks the screen's owner logged today, and
- * the household's prompts today (private in the brain, so counted there).
+ * What /api/hive/tv adds: open tickets (only the owner's household gets
+ * them), how many drinks the screen's owner logged today, and the
+ * household's prompts today (private in the brain, so counted there).
+ * Asked every 5 minutes, and again a moment after a drink is logged: the
+ * database pings the private topic 'tv-drinks:<owner>' (no drink in it) on
+ * any drink write (supabase/migrations/20261203060000_tv_drink_pings.sql).
  */
 function useExtras(on) {
   const [t, setT] = useState({ tickets: null, drinks: null, prompts: null, me: null });
+  const [me, setMe] = useState(null);
+  const loadRef = useRef(null);
   useEffect(() => {
     if (!on) return undefined;
     let alive = true;
@@ -252,13 +257,44 @@ function useExtras(on) {
     const load = () => {
       const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
       return callApi(`/api/hive/tv?tz=${encodeURIComponent(tz)}&since=${encodeURIComponent(midnight.toISOString())}`).then((r) => {
-        if (alive && r.ok) setT({ tickets: r.data?.tickets || null, drinks: num(r.data?.drinks), prompts: num(r.data?.prompts), me: r.data?.me || null });
+        if (!alive || !r.ok) return;
+        const who = r.data?.me || null;
+        setT({ tickets: r.data?.tickets || null, drinks: num(r.data?.drinks), prompts: num(r.data?.prompts), me: who });
+        setMe(who);
       });
     };
+    loadRef.current = load;
     load();
     const id = setInterval(load, 5 * 60_000);
-    return () => { alive = false; clearInterval(id); };
+    return () => { alive = false; loadRef.current = null; clearInterval(id); };
   }, [on]);
+
+  // A drink logged anywhere shows in a couple of seconds.
+  useEffect(() => {
+    if (!on || !me) return undefined;
+    let alive = true, sbRef = null, channel = null, soon = null, retry = null, tries = 0;
+    const ping = () => { clearTimeout(soon); soon = setTimeout(() => loadRef.current?.(), 1500); };
+    const subscribe = (sb) => {
+      if (!alive) return;
+      if (channel) sb.removeChannel(channel);
+      channel = sb.channel(`tv-drinks:${me}`, { config: { private: true } })
+        .on('broadcast', { event: 'drinks' }, ping)
+        .subscribe((status) => {
+          if (!alive) return;
+          if (status === 'SUBSCRIBED') { if (tries > 0) ping(); tries = 0; }
+          else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            clearTimeout(retry); tries++;
+            retry = setTimeout(() => subscribe(sb), Math.min(60_000, 1000 * 2 ** Math.min(tries, 6)));
+          }
+        });
+    };
+    supabase().then(async (sb) => {
+      sbRef = sb;
+      try { await sb.realtime.setAuth(); } catch { /* the client sets it itself on newer versions */ }
+      subscribe(sb);
+    }).catch(() => {});
+    return () => { alive = false; clearTimeout(soon); clearTimeout(retry); if (channel && sbRef) sbRef.removeChannel(channel); };
+  }, [on, me]);
   return t;
 }
 
