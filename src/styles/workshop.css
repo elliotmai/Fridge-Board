@@ -80,3 +80,7 @@
 .wk-pause[aria-pressed="true"] { background: var(--wk); border-color: var(--wk); color: var(--bg); }
 .wk-paused { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s4); border-radius: var(--r-sm); background: var(--wk-zone); border: 1px solid var(--wk); color: var(--wk); font-weight: 600; margin: 0 0 var(--s4); }
 @media (max-width: 420px) { .wk-pause { padding: 0 var(--s3); } }
+
+.wk-pause { white-space: nowrap; flex: none; }
+.wk-pause-short { display: none; }
+@media (max-width: 480px) { .wk-pause-full { display: none; } .wk-pause-short { display: inline; } }

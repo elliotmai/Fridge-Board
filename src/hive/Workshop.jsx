@@ -49,7 +49,7 @@ export function WorkshopView({ onHome, items, loading, error, react, paused = fa
         {pause && (
           <button type="button" className="wk-pause" aria-pressed={paused} onClick={() => flip(!paused)}>
             {paused ? <Play weight="fill" aria-hidden="true" /> : <Pause weight="fill" aria-hidden="true" />}
-            {paused ? 'Resume wake-ups' : 'Pause wake-ups'}
+            <span className="wk-pause-full">{paused ? 'Resume wake-ups' : 'Pause wake-ups'}</span><span className="wk-pause-short">{paused ? 'Resume' : 'Pause'}</span>
           </button>
         )}
       </header>
