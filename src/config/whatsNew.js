@@ -6,6 +6,14 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.24',
+    date: 'December 2026',
+    items: [
+      'New tool: Calendar. Every Google calendar from the accounts you linked, one week at a time, each account in its own color. Add, change and delete events on your own calendars. Turn Household on to include calendars your household chose to share. Add it from the app library.',
+      'Settings: Linked Google accounts. Link as many Google accounts as you like for Calendar and Tasks, choose for each whether your household can see it, and Hive keeps every link alive and tells you if Google lets one go.',
+    ],
+  },
+  {
     version: '2026.12.03.23',
     date: 'December 2026',
     items: [

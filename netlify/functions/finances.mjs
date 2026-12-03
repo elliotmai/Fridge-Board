@@ -15,7 +15,7 @@
  */
 import { contextFor } from '../lib/actions/index.mjs';
 import {
-  FinanceError, KEY_RE, authUrl, denFor, exchangeCode, hiveUrl, kickScan, latest, myAccounts, readState, removeAccount, saveAccount, setMark, startScan,
+  FinanceError, KEY_RE, authUrl, denFor, exchangeCode, hiveUrl, kickScan, latest, myAccounts, readState, readStateClaims, removeAccount, saveAccount, setMark, startScan,
 } from '../lib/finances.mjs';
 import { ImapAuthError, appPassword, icloudEmail, verifyIcloud } from '../lib/financesImap.mjs';
 import { json } from '../lib/shared.mjs';
@@ -30,6 +30,21 @@ const KEY = KEY_RE;
 /** Back to Hive's Finances, with what happened. */
 const back = (q) => new Response(null, { status: 302, headers: { location: `${hiveUrl()}/?${new URLSearchParams(q)}#finances`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
 
+/** Back to Settings, Linked Google accounts (netlify/functions/google-accounts.mjs finishes it). */
+function backToAccounts(url) {
+  const q = { gaccounts: 'error', why: 'Couldn’t connect that account. Try again.' };
+  if (url.searchParams.get('error')) { q.gaccounts = 'canceled'; delete q.why; }
+  else {
+    const code = url.searchParams.get('code') || '';
+    try {
+      readStateClaims(url.searchParams.get('state'));
+      if (code.length >= 10 && code.length <= 2048) Object.assign(q, { gaccounts: 'finish', fcode: code, fstate: url.searchParams.get('state') }, { why: undefined });
+    } catch (e) { q.why = e.message.slice(0, 200); }
+  }
+  Object.keys(q).forEach((k) => q[k] === undefined && delete q[k]);
+  return new Response(null, { status: 302, headers: { location: `${hiveUrl()}/?${new URLSearchParams(q)}`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+}
+
 /**
  * Google's callback saves nothing: it hands the code back to Hive's page,
  * which posts it to /finish with the person's own session. The account is
@@ -37,6 +52,11 @@ const back = (q) => new Response(null, { status: 302, headers: { location: `${hi
  * consent link someone else started can't file your mail under their name.
  */
 export function callback(url) {
+  // Linked Google accounts (Calendar and Tasks) share this redirect address, so
+  // Google's console needs no new entry; their state says which flow it is.
+  let purpose = null;
+  try { purpose = readStateClaims(url.searchParams.get('state')).purpose; } catch { /* the flow below says what's wrong */ }
+  if (purpose === 'g') return backToAccounts(url);
   if (url.searchParams.get('error')) return back({ finances: 'canceled' });
   try {
     readState(url.searchParams.get('state')); // expired or forged: say so now

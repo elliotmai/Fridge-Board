@@ -67,7 +67,7 @@ const localSecret = () => env('GOOGLE_CLIENT_SECRET');
  */
 export const denFor = (ctx) => (body) => ctx.fetchApp('ourden', '/api/board/google/finances', { method: 'POST', body, timeoutMs: 15000 });
 
-async function tokenCall(params, { f, den }) {
+export async function tokenCall(params, { f, den }) {
   if (localSecret()) return postForm(f, TOKEN, { client_id: clientId(), client_secret: localSecret(), ...params });
   if (!den) throw new FinanceError(503, 'Hive can’t reach Google’s sign-in just now.');
   const body = params.grant_type === 'authorization_code'
@@ -111,14 +111,14 @@ export function unseal(sealed, secret) {
 const STATE_TTL = 15 * 60 * 1000;
 const stateMac = (body, secret) => createHmac('sha256', tokenKey(secret)).update(`state.${body}`).digest('base64url');
 
-/** A state that names the person, good for 15 minutes, signed by Hive. */
-export function makeState(uid, { secret, now = Date.now() } = {}) {
-  const body = Buffer.from(JSON.stringify({ u: uid, x: now + STATE_TTL, n: randomBytes(9).toString('base64url') })).toString('base64url');
+/** A state that names the person, good for 15 minutes, signed by Hive. `purpose` keeps one flow's state from finishing another's. */
+export function makeState(uid, { secret, now = Date.now(), purpose } = {}) {
+  const body = Buffer.from(JSON.stringify({ u: uid, x: now + STATE_TTL, n: randomBytes(9).toString('base64url'), ...(purpose ? { p: purpose } : {}) })).toString('base64url');
   return `${body}.${stateMac(body, secret)}`;
 }
 
-/** The person a state was made for, or a 400. */
-export function readState(state, { secret, now = Date.now() } = {}) {
+/** { uid, purpose } a state was made for, or a 400. `purpose` is null for Finances' own. */
+export function readStateClaims(state, { secret, now = Date.now() } = {}) {
   const [body, mac] = String(state || '').split('.');
   if (!body || !mac) throw new FinanceError(400, 'That sign-in link is broken. Start again from Finances.');
   const want = Buffer.from(stateMac(body, secret));
@@ -128,7 +128,14 @@ export function readState(state, { secret, now = Date.now() } = {}) {
   try { s = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); } catch { throw new FinanceError(400, 'That sign-in link is broken.'); }
   if (!(s.x > now)) throw new FinanceError(400, 'That sign-in took too long. Start again from Finances.');
   if (typeof s.u !== 'string' || !/^[0-9a-f-]{36}$/.test(s.u)) throw new FinanceError(400, 'That sign-in link is broken.');
-  return s.u;
+  return { uid: s.u, purpose: typeof s.p === 'string' ? s.p : null };
+}
+
+/** The person a Finances state was made for, or a 400. A state made for another flow is refused. */
+export function readState(state, opts = {}) {
+  const { uid, purpose } = readStateClaims(state, opts);
+  if (purpose) throw new FinanceError(400, 'That sign-in link is broken. Start again from Finances.');
+  return uid;
 }
 
 /** Google's consent screen for one more email account, read only. */

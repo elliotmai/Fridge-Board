@@ -68,6 +68,7 @@ const idleOf = (s) => s.idle ?? (s.idleToBoard ? 'board' : 'off');
 const Brain = lazy(() => import('./Brain').then((m) => ({ default: m.Brain })));
 const Insights = lazy(() => import('./Insights').then((m) => ({ default: m.Insights })));
 const Finances = lazy(() => import('./Finances').then((m) => ({ default: m.Finances })));
+const Calendar = lazy(() => import('./Calendar').then((m) => ({ default: m.Calendar })));
 
 const isView = (h) => !!CATALOG[h] && CATALOG[h].frame !== false;
 const viewFromHash = () => viewIn(window.location, isView);
@@ -168,6 +169,20 @@ export function Hive() {
     url.searchParams.delete('open');
     history.replaceState(history.state, '', url.pathname + url.search + url.hash);
     setSheet(accountsOn && user && !user.screen ? 'email' : 'settings');
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Linked Google accounts: back from Google (`?gaccounts=…`, which the page reads and clears) or
+  // the "reconnect Google" phone notification (`?open=gaccounts`).
+  useEffect(() => {
+    if (!ready) return;
+    const q = new URLSearchParams(location.search);
+    if (!q.get('gaccounts') && q.get('open') !== 'gaccounts') return;
+    if (q.get('open') === 'gaccounts') {
+      const url = new URL(location.href);
+      url.searchParams.delete('open');
+      history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    }
+    setSheet(accountsOn && user && !user.screen ? 'gaccounts' : 'settings');
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // `?join=CODE`: a household invite link. Keep the code for the Account
@@ -287,7 +302,7 @@ export function Hive() {
 
   // "Connect Google" and the like, from a widget or the board: Hive → Account.
   useEffect(() => {
-    const on = (e) => { if (viewRef.current) leaveApp(); setFolder(null); setSheet(accountsOn ? (e?.detail?.page === 'email' ? 'email' : 'google') : 'settings'); };
+    const on = (e) => { if (viewRef.current) leaveApp(); setFolder(null); setSheet(accountsOn ? (['email', 'gaccounts'].includes(e?.detail?.page) ? e.detail.page : 'google') : 'settings'); };
     window.addEventListener(OPEN_ACCOUNT, on);
     return () => window.removeEventListener(OPEN_ACCOUNT, on);
   }, [leaveApp]);
@@ -467,6 +482,13 @@ export function Hive() {
         </div>
       )}
 
+      {(view === 'calendar' || side === 'calendar') && (
+        // data-private: usage tracking never names what's tapped in here (public/hive-track.js); event titles are personal.
+        <div className={`hive-view calendar-view${paneOf('calendar') ? ` pane-${paneOf('calendar')}` : ''}`} data-app-view="calendar" data-private="">
+          <Suspense fallback={null}><Calendar onHome={toolHome('calendar')} signedIn={!!user} /></Suspense>
+        </div>
+      )}
+
       {[...new Set([...recent, side].filter(Boolean))].filter((id) => !CATALOG[id]?.native).map((id) => (
         <AppFrame key={id} id={id} visible={view === id || side === id} onHome={goHome} path={paths[id]} ownBar={!!owned[id]} reload={reloads[id] || 0}
           desk={desk} custom={layout.custom} pane={paneOf(id)}
@@ -557,7 +579,7 @@ export function Hive() {
         <ClockScreen data={data} now={now} sig={sig} rest={look.rest} custom={layout.custom}
           onOpenWidget={openWidget} onClose={stopResting} />
       )}
-      {!view && (sheet === 'settings' || sheet === 'account' || sheet === 'google' || sheet === 'email') && (
+      {!view && (sheet === 'settings' || sheet === 'account' || sheet === 'google' || sheet === 'gaccounts' || sheet === 'email') && (
         <Settings start={sheet === 'settings' ? null : sheet} user={user} recovering={recovering} account={account} onClose={() => setSheet(null)}
           settings={{ ...s, idle }} setSettings={(f) => setSettings(f({ ...s, idle }))}
           onLook={() => setSheet('look')} onEdit={() => { setSheet(null); setEditing(true); }}
