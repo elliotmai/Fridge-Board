@@ -171,3 +171,25 @@ test('the Claude chats planet shows only while a chat is busy', () => {
   ns[1] = { ...ns[1], status: 'working', last_seen_at: at(1) };
   assert.equal(planets(ns, [], NOW).length, 1);
 });
+
+test('a stopped session whose move was Claude\'s reads as done, not as Claude working', () => {
+  const now = Date.parse('2026-12-03T18:00:00Z');
+  const ns = [
+    { id: 'r', kind: 'repo', key: 'repo:a/b', title: 'a/b' },
+    { id: 'a', kind: 'session', parent_id: 'r', owner_id: 'me', title: 'Still going', status: 'working', last_seen_at: '2026-12-03T17:50:00Z' },
+    { id: 'b', kind: 'session', parent_id: 'r', owner_id: 'me', title: 'Container stopped', status: 'done', last_seen_at: '2026-12-03T17:40:00Z' },
+    { id: 'c', kind: 'session', parent_id: 'r', owner_id: 'me', title: 'Ended', status: 'working', last_seen_at: '2026-12-03T17:30:00Z' },
+  ];
+  const ev = [
+    { id: 1, node_id: 'a', at: '2026-12-03T17:50:00Z', type: 'reply', next_owner: 'claude', next_line: 'Fixing tests' },
+    { id: 2, node_id: 'b', at: '2026-12-03T17:40:00Z', type: 'reply', next_owner: 'claude', next_line: 'Merge once CI passes' },
+    { id: 3, node_id: 'c', at: '2026-12-03T17:20:00Z', type: 'reply', next_owner: 'claude', next_line: 'Next step' },
+    { id: 4, node_id: 'c', at: '2026-12-03T17:30:00Z', type: 'end' },
+  ];
+  const by = Object.fromEntries(lanes(ns, ev, now).map((l) => [l.id, l]));
+  assert.equal(by.a.owner, 'claude');
+  assert.equal(by.b.owner, 'nothing');
+  assert.equal(by.b.status, 'Done');
+  assert.equal(by.c.owner, 'nothing');
+  assert.equal(tally(ns, ev, now).claude, 1);
+});
