@@ -8,6 +8,12 @@
  *   close      a closed GitHub issue or a Completed LearnLeaf task closes its
  *              ticket and emails the submitter (once; Hive says if it changed)
  *   questions  a build question on an issue reaches the owner once
+ *   answers    the owner's answer on GitHub sends the issue back to the agent
+ *   review     a draft PR (or failing checks) for a ticket asks the owner once
+ *
+ * Every ticket is a session in Hive Brain (toBrain): Claude working, needs
+ * you (a question, a PR to review), or done. The Brain replaced Ticket
+ * Booth's admin page (Eli, 2026-12-03).
  *
  * Alerts are kept to the fewest (Eli, 2026-12-03): one per event, a phone
  * push when the person uses Hive and an email only when no push went, and
@@ -15,7 +21,7 @@
  *
  * Hive's ticket row is the one source of truth for whether a ticket is open.
  * The GitHub issue and the LearnLeaf task are copies of it: closing a ticket
- * anywhere (Resolve on the board, the issue, the task) closes it in Hive, and
+ * anywhere (the issue, the task) closes it in Hive, and
  * Hive then closes the other two (closeElsewhere).
  */
 import { rpc } from './notifyCenter.mjs';
@@ -24,7 +30,8 @@ import { sendEmail } from './email.mjs';
 import { notify } from './notify.mjs';
 import * as work from './ticketsWork.mjs';
 
-export const ADMIN_URL = 'https://tickets.flyingdoublemranch.com/admin.html';
+/** Where an alert about tickets opens: Hive, whose Brain lists them. */
+export const ADMIN_URL = 'https://hive.flyingdoublemranch.com/';
 const TZ = 'America/Chicago';
 
 export function resolvedEmail(t) {
@@ -68,10 +75,38 @@ export async function resolveNotice(t, { mail = sendEmail, who, send = notify, o
   try { await mail({ to: t.email, ...resolvedEmail(t) }); } catch (e) { console.error('[tickets] resolved email failed:', e.message); }
 }
 
+const clip = (t, n) => { const s = String(t ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
+
+/**
+ * Report a ticket to Hive Brain as one of the owner's sessions: its title,
+ * repo, agent link (else the issue) and state. `ev` is { type, status, owner,
+ * summary, line, url? }: status working|waiting|done, owner claude|you|nothing.
+ * Never throws.
+ */
+export async function toBrain(owner, t, ev, { call = rpc } = {}) {
+  if (!owner?.id || !t?.ticketId) return null;
+  const repo = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:issues|pull)\//.exec(t.issueUrl || '')?.[1];
+  const url = ev.url || work.sessionLink(t.sessionUrl) || t.issueUrl || '';
+  const p = {
+    visibility: 'household',
+    ...(repo && { repo }),
+    node: {
+      key: `ticket:${t.ticketId}`, kind: 'session', status: ev.status,
+      title: clip(`Ticket: ${t.title} (${t.app})`, 200),
+      attrs: { ticket: t.ticketId, ...(url && { url }), ...(t.issueUrl && { issue: t.issueUrl }) },
+    },
+    event: { type: ev.type, summary: clip(ev.summary, 480), next_owner: ev.owner, ...(ev.line && { next_line: clip(ev.line, 280) }) },
+  };
+  try { return await call('tickets_brain', { owner: owner.id, p }); } catch (e) { console.warn('[tickets] Brain report failed:', e.message); return null; }
+}
+
 /** Close a ticket; the notice goes only the first time. True if it was open. */
 export async function closeTicket(id, deps) {
   const out = await (deps.call || rpc)('tickets_complete', { id });
-  if (out?.changed) await resolveNotice(out.ticket, deps);
+  if (out?.changed) {
+    await resolveNotice(out.ticket, deps);
+    await toBrain(deps.owner, out.ticket, { type: 'done', status: 'done', owner: 'nothing', summary: `Done: ${out.ticket.title}` }, deps);
+  }
   return Boolean(out?.changed);
 }
 
@@ -105,7 +140,8 @@ async function imageBase64(path, a = admin()) {
 export async function fileNew({ call = rpc, owner, now = new Date(), image = imageBase64, w = work } = {}) {
   const todo = await call('tickets_unfiled', {});
   let filed = 0;
-  const issues = [];
+  const issues = [], reports = [];
+  const sessions = new Map();
   for (const t of todo) {
     // The form files a ticket at once and this run catches any it missed:
     // whichever claims it first files it.
@@ -126,17 +162,18 @@ export async function fileNew({ call = rpc, owner, now = new Date(), image = ima
       } catch (e) { console.warn('[tickets] GitHub issue not filed:', e.message); }
     }
     if (Object.keys(fields).length) await call('tickets_update', { id: t.ticketId, t: fields });
+    reports.push({ ...t, ...fields });
     filed++;
   }
   // New issues start the build routine now, rather than at its next scheduled run.
-  // Its session is saved on each ticket, for the admin page's link. One run
+  // Its session is saved on each ticket, for its Brain link. One run
   // works every waiting issue, so older open tickets with no agent link yet
   // get this run's link too.
   if (issues.length) {
     try {
       const sessionUrl = await w.startBuild(`New Ticket Booth issues:\n${issues.map((i) => i.line).join('\n')}`);
       if (sessionUrl) {
-        for (const i of issues) await call('tickets_update', { id: i.id, t: { sessionUrl } });
+        for (const i of issues) { await call('tickets_update', { id: i.id, t: { sessionUrl } }); sessions.set(i.id, sessionUrl); }
         const mine = new Set(issues.map((i) => i.id));
         const open = await call('tickets_list', { f: { status: 'Open' } }).catch(() => []);
         for (const t of (Array.isArray(open) ? open : []).filter((x) => x.issueUrl && !x.sessionUrl && !mine.has(x.ticketId))) {
@@ -144,6 +181,12 @@ export async function fileNew({ call = rpc, owner, now = new Date(), image = ima
         }
       }
     } catch (e) { console.warn('[tickets] build routine not started:', e.message); }
+  }
+  for (const t of reports) {
+    const sessionUrl = sessions.get(t.ticketId) || '';
+    await toBrain(owner, { ...t, sessionUrl }, t.issueUrl
+      ? { type: 'ticket', status: 'working', owner: 'claude', summary: `New ${t.type} from ${t.name || t.email}: ${t.title}`, line: sessionUrl ? 'The build agent is working on it' : 'Filed; the build agent picks it up on its next run' }
+      : { type: 'ticket', status: 'waiting', owner: 'you', summary: `New ${t.type} from ${t.name || t.email}: ${t.title}`, line: 'Not filed on GitHub: look at it by hand' }, { call });
   }
   return filed;
 }
@@ -173,20 +216,75 @@ export async function closeFinished(deps) {
   return closed;
 }
 
-/** A new build question on an issue reaches the owner once (a push, else an email). */
+/** The open ticket for a GitHub issue link, if any. */
+async function ticketFor(call, issueUrl) {
+  const open = await call('tickets_list', { f: { status: 'Open' } }).catch(() => []);
+  return (Array.isArray(open) ? open : []).find((t) => t.issueUrl === issueUrl) || null;
+}
+
+/**
+ * A new build question on an issue reaches the owner once (a push, else an
+ * email), and the ticket shows as needing them in the Brain. They answer on
+ * the issue; answers() sends it back to the agent.
+ */
 export async function mailQuestions({ call = rpc, owner, mail = sendEmail, send = notify, w = work } = {}) {
   if (!owner || !w.githubReady()) return 0;
-  const qs = await w.openQuestions();
+  const qs = (await w.openQuestions()).filter((q) => q.fromAgent !== false);
   if (!qs.length) return 0;
   const fresh = new Set(await call('tickets_first_seen', { keys: qs.map((q) => q.key) }));
   let sent = 0;
   for (const q of qs.filter((x) => fresh.has(x.key))) {
-    const note = { title: `Question on ${q.app}: ${q.title}`, message: String(q.question || 'The build agent needs your answer.').slice(0, 400), click: ADMIN_URL, tags: ['question'] };
+    const ask = clip(String(q.question || 'The build agent needs your answer.').replace(/---\s*_Generated by.*$/s, ''), 400);
+    const note = { title: `Question on ${q.app}: ${q.title}`, message: ask, click: q.url, tags: ['question'] };
     const email = {
       subject: `[Ticket Booth] Question on ${q.app}: ${q.title}`,
-      text: `The build agent needs your input on "${q.title}" (${q.app}):\n\n${q.question}\n\nAnswer in the admin page:\n${ADMIN_URL}\n\nIssue: ${q.url}`,
+      text: `The build agent needs your input on "${q.title}" (${q.app}):\n\n${q.question}\n\nAnswer with a comment on the issue; the agent picks it back up:\n${q.url}`,
     };
     if (await alertOwner(owner, note, email, { send, mail })) sent++;
+    const t = await ticketFor(call, q.url);
+    if (t) await toBrain(owner, t, { type: 'question', status: 'waiting', owner: 'you', summary: `The agent asked: ${ask}`, line: `Answer on GitHub: ${q.url}`, url: q.url }, { call });
   }
   return sent;
+}
+
+/**
+ * The owner answered a question on the issue (the last comment isn't the
+ * agent's): the issue goes back to the agent, which starts now, and the
+ * ticket shows Claude working again.
+ */
+export async function answers({ call = rpc, owner, w = work } = {}) {
+  if (!w.githubReady()) return 0;
+  const done = (await w.openQuestions()).filter((q) => q.fromAgent === false && q.question);
+  let n = 0;
+  for (const q of done) {
+    try { await w.requeueIssue(q.repo, q.issue); } catch (e) { console.warn('[tickets] answered issue not re-queued:', e.message); continue; }
+    n++;
+    let sessionUrl = '';
+    try { sessionUrl = (await w.startBuild(`The owner answered a question on ${q.repo}#${q.issue}: ${q.url}`)) || ''; } catch (e) { console.warn('[tickets] build routine not started:', e.message); }
+    const t = await ticketFor(call, q.url);
+    if (!t) continue;
+    if (sessionUrl) await call('tickets_update', { id: t.ticketId, t: { sessionUrl } });
+    await toBrain(owner, { ...t, sessionUrl: sessionUrl || t.sessionUrl }, { type: 'answered', status: 'working', owner: 'claude', summary: 'You answered; the build agent is back on it', line: 'The build agent is working on it' }, { call });
+  }
+  return n;
+}
+
+/** A draft PR for a ticket, or failing checks on one, asks the owner once (in the Brain). */
+export async function reviews({ call = rpc, owner, w = work } = {}) {
+  if (!owner || !w.githubReady()) return 0;
+  const d = await w.dashboard();
+  const items = [
+    ...d.inReview.filter((x) => x.prUrl).map((x) => ({ x, key: `pr:${x.prUrl}`, line: `Review draft PR #${x.pr}`, url: x.prUrl })),
+    ...d.failing.map((x) => ({ x, key: `fail:${x.prUrl || x.url}`, line: x.pr ? `Checks failing on PR #${x.pr}` : 'The agent gave up: look at it by hand', url: x.prUrl || x.url })),
+  ];
+  if (!items.length) return 0;
+  const fresh = new Set(await call('tickets_first_seen', { keys: items.map((i) => i.key) }));
+  let n = 0;
+  for (const i of items.filter((y) => fresh.has(y.key))) {
+    const t = await ticketFor(call, i.x.url);
+    if (!t) continue;
+    await toBrain(owner, { ...t, sessionUrl: i.x.sessionUrl || t.sessionUrl }, { type: 'review', status: 'waiting', owner: 'you', summary: i.line, line: `${i.line}: ${i.url}`, url: i.url }, { call });
+    n++;
+  }
+  return n;
 }

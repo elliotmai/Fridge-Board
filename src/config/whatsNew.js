@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.14',
+    date: 'December 2026',
+    items: [
+      'Feedback: every bug report and request now shows in Brain and on the TV as a session: Claude working while the build agent has it, Needs you when it asks a question or a draft PR is ready, Done when it closes. Answer questions with a comment on the GitHub issue. Ticket Booth\'s admin page is gone, and the Feedback tile opens the form.',
+    ],
+  },
+  {
     version: '2026.12.03.13',
     date: 'December 2026',
     items: [

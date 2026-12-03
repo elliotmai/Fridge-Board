@@ -1,10 +1,11 @@
 /*
  * Every five minutes: Ticket Booth's follow-up work (netlify/lib/ticketsRun.mjs).
- * New tickets get their LearnLeaf task and GitHub issue each run; closing
- * finished tickets and passing on build questions run on the half hour.
+ * New tickets get their LearnLeaf task and GitHub issue, build questions
+ * reach the owner and their answers go back to the agent, each run; closing
+ * finished tickets and asking for PR reviews run on the half hour.
  * Never throws: a step that fails is tried next time.
  */
-import { closeFinished, fileNew, mailQuestions } from '../lib/ticketsRun.mjs';
+import { answers, closeFinished, fileNew, mailQuestions, reviews } from '../lib/ticketsRun.mjs';
 import { target } from './notify.mjs';
 import { owners } from './tickets.mjs';
 import { admin } from '../lib/household.mjs';
@@ -20,9 +21,11 @@ export default async () => {
   const deps = { owner: list[0] || null, owners: list, now, who: (email) => target({ email }, { app: 'ticketbooth' }) };
   const step = async (name, fn) => { try { out[name] = await fn(deps); } catch (e) { out[name] = `failed: ${e.message}`; } };
   await step('filed', fileNew);
+  await step('questions', mailQuestions);
+  await step('answers', answers);
   if (now.getUTCMinutes() % 30 < 5) {
     await step('closed', closeFinished);
-    await step('questions', mailQuestions);
+    await step('reviews', reviews);
   }
   if (Object.values(out).some((v) => v && (typeof v === 'string' || v > 0 || v.length))) console.log('[tickets-run]', JSON.stringify(out));
   return new Response(null, { status: 204 });

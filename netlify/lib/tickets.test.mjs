@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanFields, cleanFilter, cleanTicket, cleanUploads, handle, newTicketEmail, ownerFromPass } from '../functions/tickets.mjs';
+import { cleanFields, cleanFilter, cleanTicket, cleanUploads, handle, newTicketEmail } from '../functions/tickets.mjs';
 import { resolvedEmail } from './ticketsRun.mjs';
 
 const post = (body, headers = {}) => new Request('https://hive.example/api/tickets', { method: 'POST', body: JSON.stringify(body), headers: { origin: 'https://tickets.flyingdoublemranch.com', ...headers } });
@@ -91,49 +91,27 @@ test('upload links: photos and video only, 20 MB each, names made safe', async (
   assert.equal(out.uploads[0].path, 'incoming/00000000-0000-4000-8000-000000000000/1-a.png');
 });
 
-test('admin actions need the owner’s Hive pass', async () => {
+test('the old admin actions are gone', async () => {
   const w = world();
-  assert.equal((await handle(post({ action: 'admin' }), w.deps)).status, 401);
-  assert.equal((await handle(post({ action: 'resolve', ticketId: '261203-36' }), w.deps)).status, 401);
+  for (const action of ['admin', 'resolve', 'requeue', 'answer', 'label']) {
+    assert.equal((await handle(post({ action, ticketId: '261203-36' }), w.deps)).status, 401, action);
+  }
   assert.equal(w.calls.length, 0);
-  const none = await ownerFromPass(post({}), { verify: () => ({ sub: 'o1' }), list: async () => [OWNER] });
-  assert.equal(none, null, 'no pass header');
-  const bad = await ownerFromPass(post({}, { 'x-hive-pass': 'x' }), { verify: () => { throw new Error('bad signature'); }, list: async () => [OWNER] });
-  assert.equal(bad, null);
-  const member = await ownerFromPass(post({}, { 'x-hive-pass': 'x' }), { verify: () => ({ sub: 'm1' }), list: async () => [OWNER] });
-  assert.equal(member, null, 'a member who is not an owner');
-  const owner = await ownerFromPass(post({}, { 'x-hive-pass': 'x' }), { verify: (p, app) => { assert.equal(app, 'feedback'); return { sub: 'o1' }; }, list: async () => [OWNER] });
-  assert.equal(owner.id, 'o1');
 });
 
-test('resolving emails the submitter once; quiet sends nothing', async () => {
-  const first = world({ tickets_complete: { changed: true, ticket: T } }, { owner: async () => OWNER });
-  await handle(post({ action: 'resolve', ticketId: '261203-36' }), first.deps);
+test('completing with notify emails the submitter once and closes the issue too', async () => {
+  const key = { app: () => 'ticketbooth' };
+  const first = world({ tickets_complete: { changed: true, ticket: T } });
+  await handle(post({ action: 'complete', ticketId: '261203-36', notify: true }), { ...first.deps, ...key });
   assert.equal(first.mails.length, 1);
   assert.equal(first.mails[0].to, 'sub@example.com');
-  assert.deepEqual(first.buzzes[0].to, { user: 's1' });
-  const again = world({ tickets_complete: { changed: false, ticket: T } }, { owner: async () => OWNER });
-  await handle(post({ action: 'resolve', ticketId: '261203-36' }), again.deps);
+  const again = world({ tickets_complete: { changed: false, ticket: T } });
+  await handle(post({ action: 'complete', ticketId: '261203-36', notify: true }), { ...again.deps, ...key });
   assert.equal(again.mails.length, 0);
-  const quiet = world({ tickets_complete: { changed: true, ticket: T } }, { owner: async () => OWNER });
-  await handle(post({ action: 'resolve', ticketId: '261203-36', quiet: true }), quiet.deps);
+  const quiet = world({ tickets_complete: { changed: true, ticket: T } });
+  await handle(post({ action: 'complete', ticketId: '261203-36' }), { ...quiet.deps, ...key });
   assert.equal(quiet.mails.length, 0);
   for (const w of [first, again, quiet]) assert.deepEqual(w.files, [{ closed: T.ticketId, owner: OWNER }], 'the issue and task close too');
-  const hive = world({ tickets_complete: { changed: true, ticket: T } }, { owner: async () => OWNER, send: async () => ({ sent: 1, failed: 0, queued: 0, skipped: 0 }) });
-  await handle(post({ action: 'resolve', ticketId: '261203-36' }), hive.deps);
-  assert.equal(hive.mails.length, 0, 'a submitter on Hive gets the push only');
-  const mine = world({ tickets_complete: { changed: true, ticket: { ...T, email: 'Owner@example.com' } } }, { owner: async () => OWNER });
-  await handle(post({ action: 'resolve', ticketId: '261203-36' }), mine.deps);
-  assert.equal(mine.mails.length + mine.buzzes.length, 0, 'nothing to an owner about their own ticket');
-});
-
-test('the admin list signs attachment links and keeps old Drive links', async () => {
-  const w = world({ tickets_list: [{ ...T, attachments: ['https://drive.google.com/x', 'incoming/00000000-0000-4000-8000-000000000000/1-a.png'] }] }, {
-    owner: async () => OWNER,
-    read: async (p) => (p.startsWith('https://') ? p : `https://signed/${p}`),
-  });
-  const out = await (await handle(post({ action: 'admin' }), w.deps)).json();
-  assert.deepEqual(out.tickets[0].attachments, ['https://drive.google.com/x', 'https://signed/incoming/00000000-0000-4000-8000-000000000000/1-a.png']);
 });
 
 test('automation actions still need Ticket Booth’s app key', async () => {
@@ -177,15 +155,6 @@ test('a retried submit finds the ticket the first try made and files nothing new
   const other = world({ tickets_list: [{ ...T, details: 'Something else' }] });
   await handle(post({ action: 'submit', ticket: { app: 'Our Den', title: 'Zoom', details: 'Slides', email: 'sub@example.com' } }), other.deps);
   assert.ok(other.calls.some((c) => c.fn === 'tickets_create'), 'a different ticket is still filed');
-});
-
-test('an answer restarts the build and saves the new session on the ticket', async () => {
-  const w = world({ tickets_list: [{ ...T, issueUrl: 'https://github.com/elliotmai/ourden/issues/9' }] }, {
-    owner: async () => OWNER, reply: async () => {}, build: async () => 'https://claude.ai/code/session_new',
-  });
-  const res = await handle(post({ action: 'answer', repo: 'elliotmai/ourden', issue: 9, answer: 'Yes' }), w.deps);
-  assert.equal(res.status, 200);
-  assert.deepEqual(w.calls.find((c) => c.fn === 'tickets_update').args, { id: '261203-36', t: { sessionUrl: 'https://claude.ai/code/session_new' } });
 });
 
 test('a new ticket is filed and given its agent at once, after the answer when the platform allows', async () => {
