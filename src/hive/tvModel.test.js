@@ -37,19 +37,31 @@ test('lanes: waiting on you first, recent only, with planet and pulse', () => {
 });
 
 test('tally: outstanding for you and Claude, done today', () => {
-  assert.deepEqual(tally(nodes, events, NOW), { you: 1, claude: 1, nothing: 1 });
+  assert.deepEqual(tally(nodes, events, NOW), { you: 1, claude: 1, nothing: 1, held: 0 });
   const old = [{ id: 'x', kind: 'session', status: 'working', last_seen_at: at(60 * 30) }, { id: 'y', kind: 'session', status: 'done', last_seen_at: at(60 * 30) }];
-  assert.deepEqual(tally(old, [], NOW), { you: 0, claude: 1, nothing: 0 });
+  assert.deepEqual(tally(old, [], NOW), { you: 0, claude: 1, nothing: 0, held: 0 });
 });
 
 test('feed never shows prompts in words or private events', () => {
   const f = feed(nodes, events);
   assert.ok(!f.some((x) => x.text.includes('secret')));
   assert.ok(!f.some((x) => x.text.includes('private thing')));
-  assert.equal(f[0].text, 'subagent done · Explored');
-  assert.equal(f[1].text, 'new message');
+  assert.equal(f[0].text, 'Explored');
+  assert.equal(f[1].text, 'New message');
   assert.equal(f[1].who, 'ticket-booth');
-  assert.ok(f.some((x) => x.text === 'reply · YOU: Pick a design'));
+  assert.ok(f.some((x) => x.text === 'Posted mockups · YOU: Pick a design'));
+});
+
+test('feed says what happened, skips empty lines and twin reports', () => {
+  const ev = [
+    { id: 10, node_id: 's1', at: at(9), type: 'start' },
+    { id: 11, node_id: 's1', at: at(8), type: 'reply' },
+    { id: 12, node_id: 's1', at: at(7), type: 'reply', summary: 'PR #80 is merged, so the orbits have more room.', headline: 'Merged orbit spacing fix' },
+    { id: 13, node_id: 's1', at: at(6), type: 'reply', summary: 'PR #80 is merged, so the orbits have more room.', headline: 'Merged orbit spacing fix' },
+    { id: 14, node_id: 's1', at: at(5), type: 'end' },
+  ];
+  const f = feed(nodes, ev);
+  assert.deepEqual(f.map((x) => x.text), ['Merged orbit spacing fix', 'Started Move Ticket Booth']);
 });
 
 test('planets: every project, the quiet ones dimmed, moons from the last day', () => {
@@ -128,7 +140,7 @@ test('a thread and its chat count once, in lanes and the tally', () => {
   ];
   const ev = [{ id: 1, node_id: 'c', at: at(3), type: 'reply', next_owner: 'you', next_line: 'Look' }];
   assert.equal(lanes(ns, ev, NOW).length, 1);
-  assert.deepEqual(tally(ns, ev, NOW), { you: 1, claude: 0, nothing: 0 });
+  assert.deepEqual(tally(ns, ev, NOW), { you: 1, claude: 0, nothing: 0, held: 0 });
 });
 
 test('fireFor: moon to planet to sun, subagents pulse, aimed events cross', () => {

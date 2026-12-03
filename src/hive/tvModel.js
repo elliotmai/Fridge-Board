@@ -9,7 +9,8 @@
  *   planets  the solar system: busiest repos and projects, their live moons
  *   ticker   the notices along the bottom
  */
-import { MOON, STALE_MS, label, needsYou, readableTitles, system, whoseMove, workKey } from './brainModel.js';
+import { headline } from './brainHeadline.js';
+import { MOON, STALE_MS, heldAsks, label, needsYou, readableTitles, system, whoseMove, workKey } from './brainModel.js';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -125,6 +126,7 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
     .filter((n) => {
       if (folded.has(n.id)) return false;
       if (needs.has(n.id)) return true;
+      if (moves.get(n.id)?.held) return false; // on hold: parked, counted apart, no lane
       if (moves.get(n.id)?.owner === 'you') return false; // someone else's ask: not counted, not shown
       const age = now - Date.parse(n.last_seen_at || 0);
       return (n.status === 'working' || n.status === 'waiting') ? age < 2 * 24 * HOUR : age < recentMs;
@@ -157,7 +159,8 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
  * thread's session and its chat are one): `you` is what Needs you lists
  * for `me` (the TV's owner; everyone's without),
  * `claude` what is still Claude's to do (heard from in the last 3 days),
- * `nothing` what finished today (since local midnight).
+ * `nothing` what finished today (since local midnight), and `held` the
+ * asks put on hold (in none of the others).
  */
 export function tally(nodes, events, now = Date.now(), me = null) {
   const moves = movesOf(nodes, events);
@@ -168,40 +171,44 @@ export function tally(nodes, events, now = Date.now(), me = null) {
     const m = moves.get(n.id);
     const seen = Math.max(Date.parse(n.last_seen_at || 0) || 0, Date.parse(m?.event?.at || 0) || 0);
     if (m?.owner === 'claude' && n.status !== 'failed' && now - seen < STALE_MS) claude.add(workKey(n));
-    if (m?.owner === 'nothing' && seen >= midnight.getTime()) done.add(workKey(n));
+    if (m?.owner === 'nothing' && !m.held && seen >= midnight.getTime()) done.add(workKey(n));
   }
-  return { you: needsYou(nodes, events.filter((e) => !e.private), me, now).length, claude: claude.size, nothing: done.size };
+  const open = events.filter((e) => !e.private);
+  return { you: needsYou(nodes, open, me, now).length, claude: claude.size, nothing: done.size, held: heldAsks(nodes, open, me, now).length };
 }
 
-const WORD = {
-  start: 'started', prompt: 'new message', reply: 'reply', note: 'note', learned: 'learned', decision: 'decided',
-  update: 'update', answered: 'answered', done: 'finished', end: 'ended', subagent_start: 'subagent started', subagent_stop: 'subagent done',
-};
-
 /**
- * The feed: newest events first, one line each. A person's prompt is never
- * shown in words (prompts are private, and the TV is in a room), only that
- * one arrived.
+ * The feed: newest events first, one line each, saying in a few words what
+ * happened (brainHeadline). Events with nothing to say (a container
+ * stopping, a turn that ended without words) are left out, and the same
+ * line from the same work (twin reports, a reply heard twice) shows once. A
+ * person's prompt is never shown in words (prompts are private, and the TV
+ * is in a room), only that one arrived.
  */
 export function feed(nodes, events, { max = 5 } = {}) {
   const named = readableTitles(nodes, events);
   const byId = new Map(named.map((n) => [n.id, n]));
   const planetOf = new Map(system(named).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
   const colorOf = (key) => planetStyle(key).color;
-  return [...events]
-    .filter((e) => !e.private && byId.has(e.node_id))
-    .sort((a, b) => String(b.at).localeCompare(String(a.at)))
-    .slice(0, max)
-    .map((e) => {
-      const n = byId.get(e.node_id);
-      const planet = planetOf.get(n.id) || (byId.get(n.parent_id) && !MOON.has(byId.get(n.parent_id).kind) ? byId.get(n.parent_id) : null);
-      const who = planet && planet.id !== 'other' ? label(planet) : clip(label(n), 28);
-      const said = e.type === 'prompt' ? '' : e.next_owner === 'you' && e.next_line ? `YOU: ${e.next_line}` : e.summary || '';
-      return {
-        id: e.id, at: e.at, who, color: e.next_owner === 'you' ? OWNER_COLOR.you : planet ? colorOf(planet.key) : OWNER_COLOR.claude,
-        text: clip([WORD[e.type] || e.type, said].filter(Boolean).join(' · '), 110),
-      };
-    });
+  const shown = events.filter((e) => !e.private);
+  const out = [];
+  const seen = new Set();
+  for (const e of [...shown].sort((a, b) => String(b.at).localeCompare(String(a.at)))) {
+    if (out.length >= max) break;
+    const n = byId.get(e.node_id);
+    if (!n) continue;
+    const said = headline(e, { node: n, events: shown });
+    if (!said) continue;
+    const planet = planetOf.get(n.id) || (byId.get(n.parent_id) && !MOON.has(byId.get(n.parent_id).kind) ? byId.get(n.parent_id) : null);
+    const who = planet && planet.id !== 'other' ? label(planet) : clip(label(n), 28);
+    const asks = e.type !== 'prompt' && e.next_owner === 'you' && e.next_line ? ` · YOU: ${e.next_line}` : '';
+    const text = clip(`${said}${asks}`, 110);
+    const same = `${who}|${text}`;
+    if (seen.has(same)) continue;
+    seen.add(same);
+    out.push({ id: e.id, at: e.at, who, color: e.next_owner === 'you' ? OWNER_COLOR.you : planet ? colorOf(planet.key) : OWNER_COLOR.claude, text });
+  }
+  return out;
 }
 
 /**

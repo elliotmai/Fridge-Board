@@ -12,6 +12,7 @@
  */
 import { createHash } from 'node:crypto';
 import { notify, topicSecret } from './notify.mjs';
+import { withHeadline } from './brainHeadline.mjs';
 
 export const MAX_BODY_BYTES = 64 * 1024;
 export const KEY = /^hb_[0-9a-f]{48}$/;
@@ -28,7 +29,7 @@ export const hashKey = (k) => createHash('sha256').update(k).digest('hex');
  * Handle one report. `call(path, init)` posts to Supabase as the service role
  * and returns the fetch Response. Returns { status, body }.
  */
-export async function handleReport(req, call) {
+export async function handleReport(req, call, { headline = withHeadline } = {}) {
   if (req.method !== 'POST') return { status: 405, body: { error: 'POST a report' } };
   const key = brainKey(req);
   if (!key) return { status: 401, body: { error: 'Send your brain key as Authorization: Bearer hb_…' } };
@@ -39,7 +40,48 @@ export async function handleReport(req, call) {
   try { p = JSON.parse(text); } catch { return { status: 400, body: { error: 'Body is not JSON' } }; }
   if (!p || typeof p !== 'object' || Array.isArray(p)) return { status: 400, body: { error: 'Body must be a JSON object' } };
 
-  return brainRpc(call, 'report', { key_hash: hashKey(key), p });
+  // A person's message reported by an older reporter (a thread machine that
+  // hasn't picked up the newer hook) comes without an owner: name it here, so
+  // Needs you clears however old the reporter is.
+  // A few words on what happened, for the Brain feed (best-effort, never
+  // blocks the report for long). Before the twin below, which needs none.
+  p = await headline(p);
+  const answered = personAnswered(p);
+  if (answered) p = { ...p, event: { ...p.event, next_owner: 'claude' } };
+  const r = await brainRpc(call, 'report', { key_hash: hashKey(key), p });
+  // The prompt itself is private; this wordless public twin is what screens
+  // that can't read private events (the TV) see.
+  if (answered && r.status === 200) {
+    const { knowledge, event, ...rest } = p;
+    await brainRpc(call, 'report', { key_hash: hashKey(key), p: { ...rest, event: { type: 'answered', next_owner: 'claude' } } });
+  }
+  return r;
+}
+
+/* Prompts that machines send a session, never the person (by how their text starts). */
+const MACHINE = [
+  'queued-remote-notifications', 'task-notification', 'the note below was written', 'member_account_id=',
+  '[subagent hand-back]', 'this session is being continued', 'called the ', 'result of calling', 'caveat:',
+  '[system', '[message from non-user', 'system-reminder', '<',
+];
+
+/**
+ * Whether a reported prompt is the person answering: their own words, a
+ * decision card they pressed ("Chose …"), or a relay that carries their
+ * messages ("The messages below are picked by …"). Machine wakes, notes
+ * between Claudes and background-task ids are not. Only a prompt that came
+ * without an owner is judged; a reporter that already decided wins.
+ */
+export function personAnswered(p) {
+  const e = p?.event;
+  if (!e || e.type !== 'prompt' || e.next_owner) return false;
+  const s = String(e.summary ?? '').trim();
+  if (!s) return false;
+  const low = s.toLowerCase();
+  if (low.startsWith('the messages below are picked by')) return true;
+  if (MACHINE.some((m) => low.startsWith(m))) return false;
+  if (/^[a-z0-9]{6,12}$/.test(s)) return false; // a background task's id
+  return true;
 }
 
 /** Read the body of a keyed POST: { key, p } or { error: { status, body } }. */

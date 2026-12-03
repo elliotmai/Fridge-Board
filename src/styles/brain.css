@@ -201,7 +201,7 @@
 }
 
 /* ---------- messages (needs you) ---------- */
-.brain .needs { display: grid; gap: var(--s5, 24px); max-width: 60rem; }
+.brain .needs { display: grid; gap: var(--s5); max-width: 60rem; }
 .brain .needs-none { margin: 0; }
 .brain .messages h2 { font-size: var(--t-lg); margin: 0 0 var(--s1); }
 .brain .messages > .muted { margin: 0 0 var(--s3); font-size: var(--t-sm); }
@@ -292,3 +292,11 @@
   .brain .solar-tv { grid-template-columns: 1fr; }
   .brain .solar-tv .solar-side { max-height: none; }
 }
+
+/* ---------- on hold: parked asks, out of the count ---------- */
+.brain .needs-held { margin-top: var(--s5); padding-top: var(--s3); border-top: 1px solid var(--line); }
+.brain .needs-held-toggle { display: inline-flex; align-items: center; gap: var(--s2); min-height: 44px; padding: var(--s2) 0; background: none; border: 0; color: var(--ink); font: inherit; font-size: var(--t-lg); font-weight: 650; cursor: pointer; }
+.brain .needs-held > p { margin: 0 0 var(--s3); font-size: var(--t-sm); }
+.brain .brain-count.quiet { background: var(--sunken); color: var(--muted); }
+.brain .brain-card.is-held { background: transparent; }
+.brain .brain-card.is-held h3 { color: var(--muted); }

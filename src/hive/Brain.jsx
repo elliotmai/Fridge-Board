@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import '@/styles/brain.css';
 import { useBrain, useMessages, searchBrain, disputeFact } from './brainData';
-import { needsYou, readableTitles, linkFor, usage, knowledgeBy, label, ago, compact, eventsFor, messageList, system } from './brainModel';
+import { headline } from './brainHeadline';
+import { needsYou, heldAsks, workKey, readableTitles, linkFor, usage, knowledgeBy, label, ago, compact, eventsFor, messageList, system } from './brainModel';
 import { SolarCanvas } from './SolarCanvas';
 import { planets, fireFor } from './tvModel';
-import { CaretLeft } from '@phosphor-icons/react';
+import { CaretDown, CaretLeft, CaretRight } from '@phosphor-icons/react';
 
 /**
  * Hive Brain: every Claude session, agent and fact your household's work
@@ -28,6 +29,7 @@ export function Brain({ onHome, signedIn, me }) {
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
   const pick = (id) => { setView(id); try { localStorage.setItem('hive.brain.view', id); } catch { /* private mode */ } };
   const waiting = useMemo(() => (data ? needsYou(data.nodes, data.events, me) : []), [data, me]);
+  const held = useMemo(() => (data ? heldAsks(data.nodes, data.events, me) : []), [data, me]);
   const msgs = useMessages(signedIn);
   const letters = useMemo(() => messageList(msgs.messages, me, msgs.mates), [msgs.messages, me, msgs.mates]);
   const unread = letters.filter((m) => m.unread).length;
@@ -51,7 +53,7 @@ export function Brain({ onHome, signedIn, me }) {
         {signedIn && loading && <Empty title="Loading the brain…" />}
         {signedIn && error && <Empty title="The brain could not load">{String(error.message || error)} <button type="button" onClick={reload}>Try again</button></Empty>}
         {data && view === 'solar' && <Solar data={data} fresh={fresh} now={now} me={me} />}
-        {data && view === 'needs' && <NeedsYou items={waiting} now={now} msgs={msgs} letters={letters} nodes={data.nodes} onDone={brain.markDone} />}
+        {data && view === 'needs' && <NeedsYou items={waiting} held={held} now={now} msgs={msgs} letters={letters} nodes={data.nodes} onDone={brain.markDone} onHold={brain.markHeld} />}
         {data && view === 'usage' && <Usage data={data} now={now} />}
         {data && view === 'brain' && <Knowledge rows={data.knowledge} onChanged={reload} />}
       </main>
@@ -157,6 +159,13 @@ const MOON_KINDS = new Set(['session', 'chat', 'thread', 'task']);
 
 function SessionCard({ node, planet, nodes, events, subs, me, now, onPick, onBack }) {
   const list = eventsFor(events, node.id, 12);
+  // A few words on what each event did, then the full summary when it says more.
+  const lineOf = (e) => {
+    const head = (e.type !== 'prompt' && headline(e, { node, events })) || EVENT_NAME[e.type] || e.type;
+    const sum = String(e.summary || '').trim();
+    const said = head.replace(/…$/, '').toLowerCase();
+    return { head, more: sum && !sum.toLowerCase().includes(said) ? sum : '' };
+  };
   const next = list.find((e) => e.next_owner);
   const href = linkFor(node, nodes);
   const parent = node.kind === 'subagent' ? nodes.find((n) => n.id === node.parent_id) : null;
@@ -196,7 +205,7 @@ function SessionCard({ node, planet, nodes, events, subs, me, now, onPick, onBac
           {list.map((e) => (
             <li key={e.id}>
               <span className="when">{ago(e.at, now)}</span>
-              <span><b>{EVENT_NAME[e.type] ?? e.type}</b>{e.summary ? ` · ${e.summary}` : ''}{e.next_line ? <em className="tl-next"> {e.next_owner === 'you' ? 'You' : e.next_owner === 'claude' ? 'Claude' : ''}{e.next_owner && e.next_owner !== 'nothing' ? ': ' : ''}{e.next_line}</em> : null}</span>
+              <span><b>{lineOf(e).head}</b>{lineOf(e).more ? ` · ${lineOf(e).more}` : ''}{e.next_line ? <em className="tl-next"> {e.next_owner === 'you' ? 'You' : e.next_owner === 'claude' ? 'Claude' : ''}{e.next_owner && e.next_owner !== 'nothing' ? ': ' : ''}{e.next_line}</em> : null}</span>
             </li>
           ))}
         </ol>
@@ -208,41 +217,66 @@ function SessionCard({ node, planet, nodes, events, subs, me, now, onPick, onBac
 
 /* ---------- Needs you ---------- */
 
-function NeedsYou({ items, now, msgs, letters, nodes, onDone }) {
+function NeedsYou({ items, held, now, msgs, letters, nodes, onDone, onHold }) {
   const [err, setErr] = useState(null);
+  const [showHeld, setShowHeld] = useState(false);
   const showMessages = msgs.ready && (msgs.mates.length > 0 || letters.length > 0);
-  // The same list the tab counts: Done takes an item out of both at once.
+  // The same list the tab counts: Done or Hold takes an item out of both at once.
   const open = items;
-  const done = async (item) => {
+  const act = async (fn) => {
     setErr(null);
-    try { await onDone(item.nodes ?? [item.node]); } catch (e) { setErr(String(e.message || e)); }
+    try { await fn(); } catch (e) { setErr(String(e.message || e)); }
   };
-  if (!open.length && !showMessages) return <Empty title="Nothing is waiting on you">When a session or chat that is still going hands you the next step (a YOU: line), it shows up here until you answer it or mark it done. Nothing drops off by itself.</Empty>;
+  const covers = (item) => item.nodes ?? [item.node];
+  // Bringing one back takes the hold off every node of that work that carries one.
+  const heldNodes = (item) => {
+    const keys = new Set(covers(item).map(workKey));
+    return nodes.filter((n) => keys.has(workKey(n)) && n.attrs?.held_at);
+  };
+  if (!open.length && !held.length && !showMessages) return <Empty title="Nothing is waiting on you">When a session or chat that is still going hands you the next step (a YOU: line), it shows up here until you answer it or mark it done. Nothing drops off by itself.</Empty>;
+  const card = (item, onHoldList) => {
+    const { node, line, at, stale, planet } = item;
+    const href = linkFor(node, nodes);
+    const more = covers(item).length - 1;
+    const cls = onHoldList ? 'brain-card is-held' : stale ? 'brain-card is-stale' : 'brain-card';
+    return (
+      <li key={node.id} className={cls}>
+        <p className="card-where">
+          {planet ? label(planet) : 'Other work'} · {onHoldList ? `on hold for ${ago(item.heldAt, now)}` : `${ago(at, now)} ago`}
+          {!onHoldList && stale && <span className="tag">still open</span>}
+        </p>
+        <h3>{line || 'Waiting on you'}</h3>
+        <p className="muted">{node.title}{more > 0 && ` · also asked in ${covers(item).slice(1).map((n) => n.title).join(', ')}`}</p>
+        <div className="card-acts">
+          {href && <a className="btn" href={href} target="_blank" rel="noreferrer">{node.kind === 'chat' ? 'Open the chat' : 'Open the thread'}</a>}
+          {onHoldList
+            ? <button type="button" className="btn quiet" onClick={() => act(() => onHold(heldNodes(item), false))}>Bring back</button>
+            : <button type="button" className="btn quiet" onClick={() => act(() => onHold(covers(item), true))}>Put on hold</button>}
+          <button type="button" className="btn quiet" onClick={() => act(() => onDone(covers(item)))}>Done</button>
+        </div>
+      </li>
+    );
+  };
   return (
     <div className="needs">
       {showMessages && <Messages msgs={msgs} letters={letters} now={now} />}
       {open.length > 0 && <h2 className="needs-head">Waiting on you <span className="brain-count">{open.length}</span></h2>}
       {err && <p className="needs-err" role="alert">{err}</p>}
-      {open.length ? (
-        <ul className="brain-cards">
-          {open.map((item) => {
-            const { node, line, at, stale, planet } = item;
-            const href = linkFor(node, nodes);
-            const more = (item.nodes?.length ?? 1) - 1;
-            return (
-              <li key={node.id} className={stale ? 'brain-card is-stale' : 'brain-card'}>
-                <p className="card-where">{planet ? label(planet) : 'Other work'} · {ago(at, now)} ago{stale && <span className="tag">still open</span>}</p>
-                <h3>{line || 'Waiting on you'}</h3>
-                <p className="muted">{node.title}{more > 0 && ` · also asked in ${item.nodes.slice(1).map((n) => n.title).join(', ')}`}</p>
-                <div className="card-acts">
-                  {href && <a className="btn" href={href} target="_blank" rel="noreferrer">{node.kind === 'chat' ? 'Open the chat' : 'Open the thread'}</a>}
-                  <button type="button" className="btn quiet" onClick={() => done(item)}>Done</button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      ) : <p className="muted needs-none">No session is waiting on you.</p>}
+      {open.length ? <ul className="brain-cards">{open.map((item) => card(item, false))}</ul> : <p className="muted needs-none">No session is waiting on you.</p>}
+      {held.length > 0 && (
+        <section className="needs-held" aria-label="On hold">
+          <button type="button" className="needs-held-toggle" aria-expanded={showHeld} onClick={() => setShowHeld((v) => !v)}>
+            {showHeld ? <CaretDown weight="bold" aria-hidden="true" /> : <CaretRight weight="bold" aria-hidden="true" />}
+            On hold <span className="brain-count quiet">{held.length}</span>
+          </button>
+          {showHeld && (
+            <>
+              <p className="muted">Parked until you bring them back. Hive asks about each one once a week.</p>
+              <ul className="brain-cards">{held.map((item) => card(item, true))}</ul>
+            </>
+          )}
+        </section>
+      )}
     </div>
   );
 }

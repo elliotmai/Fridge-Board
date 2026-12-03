@@ -64,3 +64,24 @@ test('messages and the inbox go to the database by key hash, with a body require
   assert.equal(seen[1].path, '/rest/v1/rpc/key_inbox');
   assert.deepEqual(seen[1].body, { key_hash: hashKey(KEY), all_too: false, max_rows: 20 });
 });
+
+test('a person\'s prompt from an older reporter is marked as their answer, with a public twin', async () => {
+  const { personAnswered } = await import('./brain.mjs');
+  const P = (summary, extra = {}) => ({ node: { key: 'session:s' }, event: { type: 'prompt', summary, ...extra } });
+  for (const s of ['Done', 'This worked', 'Chose "Link all 16" on the decision card asking "Link the 16?"', 'The messages below are picked by the coordinator session and not necessarily consecutive.']) assert.equal(personAnswered(P(s)), true, s);
+  for (const s of ['queued-remote-notifications', 'The note below was written by the coordinator session', 'member_account_id=user_1', 'b7nshd9g6', '[Subagent hand-back] The text below', '<wake reason="x">', '']) assert.equal(personAnswered(P(s)), false, s);
+  assert.equal(personAnswered(P('Done', { next_owner: 'you' })), false, 'the reporter already decided');
+  assert.equal(personAnswered({ event: { type: 'reply', summary: 'Hi' } }), false);
+
+  const sent = [];
+  const call = async (path, init) => { sent.push(JSON.parse(init.body).p); return new Response('{"ok":true}', { status: 200 }); };
+  await handleReport(req(P('I did that')), call);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].event.next_owner, 'claude');
+  assert.equal(sent[0].event.summary, 'I did that');
+  assert.deepEqual(sent[1].event, { type: 'answered', next_owner: 'claude' });
+  sent.length = 0;
+  await handleReport(req(P('queued-remote-notifications')), call);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].event.next_owner, undefined);
+});
