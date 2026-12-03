@@ -20,7 +20,7 @@
 .tv-err { color: #ff98a8 !important; }
 
 /* ---- the mix ---- */
-.tv-mix { position: absolute; inset: 0; display: grid; grid-template-columns: 1040px 1fr; grid-template-rows: 124px 872px 84px;
+.tv-mix { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 640px; grid-template-rows: 124px 872px 84px;
   background: radial-gradient(circle at 27% 55%, #1b1f4a 0, #0b0c22 40%, #06060f 100%); }
 .tv-mix > * { transform: translate(var(--dx, 0), var(--dy, 0)); }
 .tv-mix.night { filter: brightness(0.45) sepia(1) hue-rotate(-40deg) saturate(3); }

@@ -65,7 +65,7 @@ export async function promptsSince(hid, since, { read = adminRead, members = hou
   const t = Date.parse(since);
   if (!hid || !(t > now - 48 * 3600_000 && t <= now)) return null;
   const ids = (await members(hid, read)).map((m) => m.id).filter((id) => /^[0-9a-f-]{36}$/i.test(String(id)));
-  if (!ids.length) return 0;
+  if (!ids.length) return null; // can't tell who is in the household: say "unknown", never "none"
   const rows = await read(`events?select=id&type=eq.prompt&at=gte.${encodeURIComponent(new Date(t).toISOString())}&owner_id=in.(${ids.join(',')})&limit=5000`, 'brain');
   return rows.length;
 }

@@ -186,10 +186,12 @@ export function useBrain(enabled = true) {
     const subscribe = (sb, hid) => {
       if (!alive) return;
       if (channel) sb.removeChannel(channel);
-      channel = sb.channel(`brain:${hid}`, { config: { private: true } })
-        .on('broadcast', { event: 'brain' }, ping)
+      // A channel we replaced or removed reports CLOSED too: only the current one may trigger a retry.
+      const ch = sb.channel(`brain:${hid}`, { config: { private: true } });
+      channel = ch;
+      ch.on('broadcast', { event: 'brain' }, ping)
         .subscribe((status) => {
-          if (!alive) return;
+          if (!alive || channel !== ch) return;
           if (status === 'SUBSCRIBED') {
             setLive(true);
             if (tries > 0) catchUp(); // back after a drop: pick up what was missed
@@ -335,10 +337,11 @@ export function useMessages(enabled = true) {
     const subscribe = (sb, uid) => {
       if (!alive) return;
       if (channel) sb.removeChannel(channel);
-      channel = sb.channel(`brain-msg:${uid}`, { config: { private: true } })
-        .on('broadcast', { event: 'messages' }, ping)
+      const ch = sb.channel(`brain-msg:${uid}`, { config: { private: true } });
+      channel = ch;
+      ch.on('broadcast', { event: 'messages' }, ping)
         .subscribe((status) => {
-          if (!alive) return;
+          if (!alive || channel !== ch) return;
           if (status === 'SUBSCRIBED') { if (tries > 0) fetchAll().catch(() => {}); tries = 0; }
           else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
             clearTimeout(retry); tries++;

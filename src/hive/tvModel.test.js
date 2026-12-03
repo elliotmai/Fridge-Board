@@ -128,7 +128,7 @@ test('stats count today only', () => {
     { node_id: 's2', at: new Date(2026, 11, 2, 23).toISOString(), type: 'prompt' },
   ];
   const kn = [{ created_at: t(8) }, { created_at: new Date(2026, 11, 1).toISOString() }];
-  assert.deepEqual(stats(ns, ev, kn, now), { sessions: 2, prompts: 1, replies: 2, subagents: 1, facts: 1 });
+  assert.deepEqual(stats(ns, ev, kn, now), { sessions: 2, prompts: 1, replies: 2, facts: 1 });
 });
 
 test('a thread and its chat count once, in lanes and the tally', () => {
