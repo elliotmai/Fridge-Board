@@ -14,8 +14,12 @@ import { registerSW } from 'virtual:pwa-register';
  * minutes, and whenever the screen comes back into view. A found update
  * reloads the page, so the half-hourly check waits until nobody has touched
  * the screen for a few minutes: never in the middle of a recipe or a count.
+ * The TV (/tv) checks every 5 minutes instead.
  */
 const CHECK_EVERY_MS = 30 * 60 * 1000;
+// The TV is a display nobody types into: it looks every 5 minutes, so a deploy
+// shows on the wall within minutes instead of half an hour.
+const TV = typeof location !== 'undefined' && location.pathname.startsWith('/tv');
 const QUIET_MS = 5 * 60 * 1000;
 let touched = Date.now();
 ['pointerdown', 'keydown'].forEach((e) => document.addEventListener(e, () => { touched = Date.now(); }, { capture: true, passive: true }));
@@ -33,7 +37,7 @@ registerSW({
       if (navigator.onLine === false) return;
       registration.update().catch(() => { /* offline or the server hiccupped: next time */ });
     };
-    setInterval(() => { if (Date.now() - touched >= QUIET_MS) check(); }, CHECK_EVERY_MS);
+    setInterval(() => { if (TV || Date.now() - touched >= QUIET_MS) check(); }, TV ? QUIET_MS : CHECK_EVERY_MS);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
   },
 });
