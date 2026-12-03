@@ -39,7 +39,7 @@ import { rpc } from '../lib/notifyCenter.mjs';
 import { admin, adminRead } from '../lib/household.mjs';
 import { sendEmail } from '../lib/email.mjs';
 import { notify } from '../lib/notify.mjs';
-import { ADMIN_URL, buzz, fileNew, resolveNotice } from '../lib/ticketsRun.mjs';
+import { ADMIN_URL, buzz, closeElsewhere, fileNew, resolveNotice } from '../lib/ticketsRun.mjs';
 import { answer, dashboard, label, learnleafApps, startBuild } from '../lib/ticketsWork.mjs';
 import { verifyPass } from '../lib/hiveAssertion.mjs';
 import { HIVE_PUBLIC_KEY } from '../../src/config/hive.js';
@@ -176,7 +176,7 @@ export function newTicketEmail(t, links) {
 const DEFAULTS = {
   app: appFor, call: rpc, owner: ownerFromPass, people: owners, mail: sendEmail, upload: uploadLink, read: readLink,
   send: notify, who: (email) => target({ email }, { app: 'ticketbooth' }), uuid: randomUUID,
-  subjects: learnleafApps, board: dashboard, reply: answer, relabel: label, build: startBuild, file: fileNew,
+  subjects: learnleafApps, board: dashboard, reply: answer, relabel: label, build: startBuild, file: fileNew, elsewhere: closeElsewhere,
 };
 
 /** The form's app list: the active subjects of the owner's LearnLeaf "Personal Projects", else Hive's own list. */
@@ -285,6 +285,8 @@ export async function handle(req, deps = {}, context = null) {
       const out = await d.call('tickets_complete', { id: ticketId(body) });
       if (!out) return reply(404, { ok: false, error: 'No such ticket' });
       if (out.changed && body.quiet !== true) await resolveNotice(out.ticket, d);
+      // Hive is the source of truth: closing here closes the issue and task too.
+      await d.elsewhere(out.ticket, { owner: me });
       return reply(200, { ok: true, changed: out.changed });
     }
 
@@ -301,6 +303,8 @@ export async function handle(req, deps = {}, context = null) {
         const out = await d.call('tickets_complete', { id: ticketId(body) });
         if (!out) return reply(404, { ok: false, error: 'No such ticket' });
         if (out.changed && body.notify === true) await resolveNotice(out.ticket, d);
+        const [owner] = await d.people().catch(() => []);
+        await d.elsewhere(out.ticket, { owner: owner || null });
         return reply(200, { ok: true, ...out });
       }
       case 'get': {

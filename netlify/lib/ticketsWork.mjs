@@ -143,6 +143,14 @@ export async function answer(repo, n, text, { call = gh } = {}) {
   await call(`/repos/${repo}/issues/${n}/labels/needs-info`, { method: 'DELETE' }).catch(() => {});
 }
 
+/** Close a ticket's GitHub issue as completed. False when the link isn't an issue. */
+export async function closeIssue(issueUrl, { call = gh } = {}) {
+  const m = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/(\d+)$/.exec(String(issueUrl || ''));
+  if (!m || !REPO.test(m[1])) return false;
+  await call(`/repos/${m[1]}/issues/${m[2]}`, { method: 'PATCH', body: { state: 'closed', state_reason: 'completed' } });
+  return true;
+}
+
 /** Defer ("later") or bring back an issue. */
 export async function label(repo, n, { add = [], remove = [] }, { call = gh } = {}) {
   if (!REPO.test(repo) || !Number.isInteger(n) || ![...add, ...remove].every((l) => LABELS.has(l))) throw Object.assign(new Error('Not a ticket issue'), { bad: true });

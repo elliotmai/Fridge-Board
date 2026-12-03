@@ -9,6 +9,11 @@
  *              ticket and emails the submitter (once; Hive says if it changed)
  *   questions  a build question on an issue is emailed to the owner once
  *   digests    8 AM Central: what needs the owner today; Mondays: the week
+ *
+ * Hive's ticket row is the one source of truth for whether a ticket is open.
+ * The GitHub issue and the LearnLeaf task are copies of it: closing a ticket
+ * anywhere (Resolve on the board, the issue, the task) closes it in Hive, and
+ * Hive then closes the other two (closeElsewhere).
  */
 import { rpc } from './notifyCenter.mjs';
 import { admin } from './household.mjs';
@@ -43,6 +48,16 @@ export async function closeTicket(id, deps) {
   const out = await (deps.call || rpc)('tickets_complete', { id });
   if (out?.changed) await resolveNotice(out.ticket, deps);
   return Boolean(out?.changed);
+}
+
+/** Close a done ticket's copies: its GitHub issue and its LearnLeaf task. Never throws. */
+export async function closeElsewhere(t, { owner, w = work } = {}) {
+  if (t?.issueUrl && w.githubReady()) {
+    try { await w.closeIssue(t.issueUrl); } catch (e) { console.warn('[tickets] issue not closed:', e.message); }
+  }
+  if (t?.taskId && owner) {
+    try { await w.learnleafDone(owner, t.taskId); } catch (e) { console.warn('[tickets] LearnLeaf task not completed:', e.message); }
+  }
 }
 
 /** Today in Central time, YYYY-MM-DD, and the hour and weekday there. */
@@ -116,7 +131,9 @@ export async function closeFinished(deps) {
   if (owner) {
     for (const t of open.filter((x) => x.status === 'Open' && x.taskId)) {
       const status = await w.learnleafStatus(owner, t.taskId).catch(() => null);
-      if (status === 'Completed' && (await closeTicket(t.ticketId, deps))) closed++;
+      if (status !== 'Completed') continue;
+      await closeElsewhere({ issueUrl: t.issueUrl }, { w });
+      if (await closeTicket(t.ticketId, deps)) closed++;
     }
   }
   return closed;
