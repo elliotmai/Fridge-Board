@@ -116,10 +116,13 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
   // the rest only while working or lately heard from.
   const needList = needsYou(named, events.filter((e) => !e.private), me, now);
   const needs = new Set(needList.map((x) => x.node.id));
+  // The same ask reported from several places is one item: one lane, its own.
+  const folded = new Set(needList.flatMap((x) => (x.nodes ?? []).slice(1).map((n) => n.id)));
   const oldAsk = new Map(needList.filter((x) => x.stale).map((x) => [x.node.id, Math.floor((now - Date.parse(x.at)) / (24 * HOUR))]));
   const rows = named
     .filter((n) => MOON.has(n.kind))
     .filter((n) => {
+      if (folded.has(n.id)) return false;
       if (needs.has(n.id)) return true;
       if (moves.get(n.id)?.owner === 'you') return false; // someone else's ask: not counted, not shown
       const age = now - Date.parse(n.last_seen_at || 0);

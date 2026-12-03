@@ -351,3 +351,20 @@ test('one app under several names is one planet, ignoring case, owner and kind',
   assert.equal(p[0].node.id, 'b', 'the most recent repo stands for the group');
   assert.deepEqual(p[0].moons.map((m) => m.node.id).sort(), ['s1', 's2']);
 });
+
+test('the same ask reported from several places is one item, and Done covers them all', async () => {
+  const { combineAsks } = await import('./brainModel.js');
+  const gf = { id: 'gf' };
+  const it = (id, title, line, planet = null, at = '2026-12-01') => ({ node: { id, title }, line, planet, at });
+  const out = combineAsks([
+    it('q', 'Bring FlightWall, Cortex and coop projects in', 'a Nov 29 GalaxyFarm item that says "Open Chickens › Coop once the deploy finishes and tell me what it says." I left it.'),
+    it('s', 'Add chicken RFID screen to GalaxyFarm', 'Open Chickens › Coop after the deploy and tell me what it shows.', gf),
+    it('c', 'GalaxyFarm chicken RFID screen', 'Open Chickens › Coop once the deploy finishes and tell me what it says.'),
+    it('b1', 'Rebuild the breeding group flow', "Pair Dad's tablet in Settings, Devices, and lock it to ZNT Office"),
+    it('b2', 'Rebuild the breeding group flow', "Pair Dad's tablet in Settings, Devices, and lock it to ZNT Office"),
+    it('k', 'Redesign the Hive settings page', 'Open Hive Settings on your phone and check the new layout'),
+    it('n', 'Add ntfy notifications to Hive', 'Open Hive, Account, Phone notifications, and send yourself a test.'),
+  ]);
+  assert.deepEqual(out.map((x) => x.nodes.map((n) => n.id)), [['q', 's', 'c'], ['b1', 'b2'], ['k'], ['n']]);
+  assert.equal(out[0].node.id, 'q', 'the newest stands for the group');
+});

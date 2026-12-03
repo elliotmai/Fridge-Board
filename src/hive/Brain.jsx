@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import '@/styles/brain.css';
-import { useBrain, useMessages, searchBrain, disputeFact, clearWaiting } from './brainData';
+import { useBrain, useMessages, searchBrain, disputeFact } from './brainData';
 import { needsYou, readableTitles, linkFor, usage, knowledgeBy, label, ago, compact, eventsFor, messageList, system } from './brainModel';
 import { SolarCanvas } from './SolarCanvas';
 import { planets, fireFor } from './tvModel';
@@ -51,7 +51,7 @@ export function Brain({ onHome, signedIn, me }) {
         {signedIn && loading && <Empty title="Loading the brain…" />}
         {signedIn && error && <Empty title="The brain could not load">{String(error.message || error)} <button type="button" onClick={reload}>Try again</button></Empty>}
         {data && view === 'solar' && <Solar data={data} fresh={fresh} now={now} me={me} />}
-        {data && view === 'needs' && <NeedsYou items={waiting} now={now} msgs={msgs} letters={letters} nodes={data.nodes} onCleared={brain.patchNode} />}
+        {data && view === 'needs' && <NeedsYou items={waiting} now={now} msgs={msgs} letters={letters} nodes={data.nodes} onDone={brain.markDone} />}
         {data && view === 'usage' && <Usage data={data} now={now} />}
         {data && view === 'brain' && <Knowledge rows={data.knowledge} onChanged={reload} />}
       </main>
@@ -208,21 +208,14 @@ function SessionCard({ node, planet, nodes, events, subs, me, now, onPick, onBac
 
 /* ---------- Needs you ---------- */
 
-function NeedsYou({ items, now, msgs, letters, nodes, onCleared }) {
-  const [cleared, setCleared] = useState(() => new Set());
+function NeedsYou({ items, now, msgs, letters, nodes, onDone }) {
   const [err, setErr] = useState(null);
   const showMessages = msgs.ready && (msgs.mates.length > 0 || letters.length > 0);
-  const open = items.filter((x) => !cleared.has(x.node.id));
-  const done = async (node) => {
+  // The same list the tab counts: Done takes an item out of both at once.
+  const open = items;
+  const done = async (item) => {
     setErr(null);
-    setCleared((c) => new Set(c).add(node.id));
-    let attrs;
-    try { attrs = await clearWaiting(node); } catch (e) {
-      setCleared((c) => { const n = new Set(c); n.delete(node.id); return n; });
-      setErr(String(e.message || e));
-      return;
-    }
-    onCleared?.(node.id, { attrs });
+    try { await onDone(item.nodes ?? [item.node]); } catch (e) { setErr(String(e.message || e)); }
   };
   if (!open.length && !showMessages) return <Empty title="Nothing is waiting on you">When a session or chat that is still going hands you the next step (a YOU: line), it shows up here until you answer it or mark it done. Nothing drops off by itself.</Empty>;
   return (
@@ -232,16 +225,18 @@ function NeedsYou({ items, now, msgs, letters, nodes, onCleared }) {
       {err && <p className="needs-err" role="alert">{err}</p>}
       {open.length ? (
         <ul className="brain-cards">
-          {open.map(({ node, line, at, stale, planet }) => {
+          {open.map((item) => {
+            const { node, line, at, stale, planet } = item;
             const href = linkFor(node, nodes);
+            const more = (item.nodes?.length ?? 1) - 1;
             return (
               <li key={node.id} className={stale ? 'brain-card is-stale' : 'brain-card'}>
                 <p className="card-where">{planet ? label(planet) : 'Other work'} · {ago(at, now)} ago{stale && <span className="tag">still open</span>}</p>
                 <h3>{line || 'Waiting on you'}</h3>
-                <p className="muted">{node.title}</p>
+                <p className="muted">{node.title}{more > 0 && ` · also asked in ${item.nodes.slice(1).map((n) => n.title).join(', ')}`}</p>
                 <div className="card-acts">
                   {href && <a className="btn" href={href} target="_blank" rel="noreferrer">{node.kind === 'chat' ? 'Open the chat' : 'Open the thread'}</a>}
-                  <button type="button" className="btn quiet" onClick={() => done(node)}>Done</button>
+                  <button type="button" className="btn quiet" onClick={() => done(item)}>Done</button>
                 </div>
               </li>
             );
