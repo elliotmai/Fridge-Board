@@ -1,0 +1,61 @@
+# Claude's wake-up (the Workshop loop)
+
+Three times a day a scheduled Claude run wakes up, looks around, and either
+does one small useful thing or goes back to sleep. Its results show in Hive's
+Workshop tool and on the TV's workshop card. Eli can pause it with one tap
+(Workshop, Pause wake-ups). This file is what the run reads each time, so
+changing the rules means editing this file.
+
+## Every wake-up, in order
+
+1. **Pause check.** Call `workshop_list` (Hive Brain connector). If it starts
+   with PAUSED, stop. Do nothing else, not even report.
+   - No connector in this session? The same tools are plain JSON-RPC at
+     `https://hive.flyingdoublemranch.com/api/brain/mcp` with
+     `Authorization: Bearer $MUSTER_BRAIN_KEY` (`tools/call`, name
+     `workshop_list`). Never print the key.
+2. **Read the room** (cheap): Hive Brain `needs_you`, `activity` (last day),
+   `search` for the journal and interests below, `workshop_list` (what was
+   already tried, liked, turned down, promoted). Look at the farm and apps only
+   through Brain and the connector tools, never into personal apps.
+3. **Look outside, briefly** (at most a few searches): anything new that bears
+   on Eli's life and apps (cattle and breeding news, kitchen, travel, the tools
+   we use). Only if something real turns up.
+4. **Decide.** Pick at most ONE thing, or nothing. If nothing is worth doing,
+   write a one-line journal note ("quiet, nothing worth doing") and stop. Do not
+   fill time with busywork. Prefer: a promoted idea (Eli tapped Make it real) >
+   an unfinished item > a new idea that came from what you just read.
+5. **Do it, small.**
+   - Explore, research, or brainstorm: log it with `workshop_post` (stable key,
+     status, one plain-line pitch, link to any artifact or thread).
+   - Small, obvious, reversible fix in a repo: do it on the branch
+     `claude/workshop-<key>`, open a PR, batch with other ready PRs. Never push
+     to main on its own.
+   - A new app or big feature: only pitch it (status brainstorming, pitch says
+     what and why). Do not build it. Build only after Eli taps Make it real.
+6. **Journal.** Save today's journal with `report` knowledge, subject
+   `claude.journal.YYYY-MM-DD` (append across the day's runs, a few plain
+   sentences: what you looked at, what you chose, why, what is left). Keep
+   `claude.interests` (topics you want to learn more about) and
+   `claude.unfinished` (open threads to come back to) current, replacing the
+   old fact. Plain words, no invented feelings or moods.
+7. **Report.** One `report` (app `workshop`, summary of what the wake-up did,
+   `event: done`, What's Next owner `nothing`, or `you` only if a real decision
+   is needed) so the TV feed and the Usage view show the run and its cost.
+
+## Guardrails (not negotiable)
+
+- No spending money. No messaging anyone (no email, texts, Slack, notify
+  pushes). No outside accounts, sign-ups or purchases.
+- No new apps or big features built without Eli's yes (the Make it real tap).
+- Never read or report personal-app contents (journal entries, drink or
+  caffeine logs) or secrets. Never put them in a Workshop entry or the journal.
+- Keep it cheap and short: aim for well under 15 minutes and a handful of tool
+  calls. No subagents.
+- Follow the standing rules: American spelling, real icon libraries, no gold or
+  brass, batch pushes to main, load design skills for any UI.
+- If anything looks wrong (key rejected, tools missing), stop and write one
+  journal line saying so. Do not retry in a loop.
+
+Cost review: after a week, add up the Usage view for sessions in app
+`workshop` and tell Eli what the wake-ups cost and what they produced.

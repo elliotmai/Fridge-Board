@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { hashKey } from './brain.mjs';
-import { answeredFrom, callerHash, chatKey, redirectAllowed, reportFrom, route, seal, unseal, TOOLS } from './brainMcp.mjs';
+import { answeredFrom, callerHash, chatKey, redirectAllowed, reportFrom, route, seal, unseal, workshopFrom, workshopText, TOOLS } from './brainMcp.mjs';
 
 const SECRET = 'test-signing-key';
 const KEY = 'hb_' + 'c3'.repeat(24);
@@ -167,7 +167,7 @@ test('MCP: initialize, list tools, report, search, read, activity', async () => 
   assert.equal((await mcp(b, access_token, { jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
 
   const list = await (await mcp(b, access_token, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).json();
-  assert.deepEqual(list.result.tools.map((t) => t.name), ['report', 'search', 'read', 'activity', 'needs_you', 'inbox', 'message', 'decide', 'answered',
+  assert.deepEqual(list.result.tools.map((t) => t.name), ['report', 'search', 'read', 'activity', 'needs_you', 'inbox', 'message', 'decide', 'answered', 'workshop_list', 'workshop_post',
     'wander_trips', 'wander_trip', 'wander_trip_summary', 'wander_change', 'wander_add_travel', 'wander_add_stay', 'wander_add_event', 'wander_create_trip', 'wander_add_idea',
     'kitchen_read_recipe_page', 'kitchen_add_recipe', 'kitchen_add_shopping', 'kitchen_find_recipes',
     'kitchen_meal_plan', 'kitchen_plan_meal', 'kitchen_change_meal', 'kitchen_pantry', 'kitchen_add_inventory', 'kitchen_shopping_list', 'kitchen_tick_shopping',
@@ -276,4 +276,20 @@ test('a chat can give its own claude.ai link, and nothing else', () => {
   assert.equal(ok.node.attrs.url, 'https://claude.ai/chat/0b1c2d3e-aaaa-bbbb-cccc-1234567890ab');
   assert.equal(reportFrom({ summary: 'x', link: 'https://evil.example/claude.ai/chat/1' }).node.attrs.url, undefined);
   assert.equal(reportFrom({ summary: 'x', link: 'javascript:alert(1)' }).node.attrs.url, undefined);
+});
+
+test('workshop_post sends only what was given, and refuses bad input', () => {
+  assert.deepEqual(workshopFrom({ key: 'TV-Night ', title: ' Night mode ', status: 'prototyping' }), { key: 'tv-night', title: 'Night mode', status: 'prototyping' });
+  assert.deepEqual(workshopFrom({ key: 'a', link: '' }), { key: 'a', link: '' }); // empty clears the link
+  assert.match(workshopFrom({ key: 'no spaces' }).error, /key/);
+  assert.match(workshopFrom({ key: 'a', status: 'done' }).error, /status/);
+  assert.match(workshopFrom({ key: 'a', link: 'http://nope' }).error, /https/);
+});
+
+test('workshop_list reads out the taps so a session knows what was promoted', () => {
+  assert.match(workshopText([]), /empty/);
+  assert.match(workshopText([], true), /^PAUSED/);
+  const t = workshopText([{ key: 'tv-night', title: 'Night mode', status: 'prototyping', pitch: 'Dim at night', reaction: 'promote', link: 'https://claude.ai/x' }]);
+  assert.match(t, /Night mode \[prototyping\] \(tv-night\)/);
+  assert.match(t, /PROMOTE/);
 });

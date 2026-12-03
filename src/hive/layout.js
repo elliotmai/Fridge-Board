@@ -43,7 +43,7 @@ export function defaultLayout() {
       app('letseat'), app('pool'), app('property'),
       app('ourden'), app('journal'), app('sidequest'), app('aerologger'),
       folder('f:health', 'Health', ['stimultrack', 'alcohol']), app('finances'), app('calendar'),
-      app('brain'), app('insights'), app('muster'), app('feedback'), app('settings'),
+      app('brain'), app('workshop'), app('insights'), app('muster'), app('feedback'), app('settings'),
       widget('trip'), widget('shopping'), widget('breeding'),
     ],
     dock: [app('board'), app('kitchenhub'), app('wander'), app('learnleaf')],
