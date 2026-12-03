@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: 'placeholder',
+    date: 'December 2026',
+    items: [
+      "An app's top bar no longer drifts out of view while you scroll inside it.",
+    ],
+  },
+  {
     version: '2026.12.02.4',
     date: 'December 2026',
     items: [

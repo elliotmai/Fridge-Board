@@ -449,7 +449,12 @@ p.w-note { text-decoration: none; }
 .folder-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5) var(--s2); }
 
 /* ---------- framed apps ---------- */
-.frame-view { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--surface); }
+/* iOS Safari can detach a `position: fixed` bar while a touch-scroll is live
+   inside a child iframe, letting it visibly drift until the gesture ends and
+   the page recomposites (it snaps back once you scroll to the top). Forcing
+   this onto its own compositing layer keeps the bar glued to the viewport
+   while the iframe scrolls. */
+.frame-view { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--surface); transform: translateZ(0); -webkit-backface-visibility: hidden; }
 .frame-bar {
   display: flex; align-items: center; gap: 10px; padding: calc(6px + env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) 6px max(10px, env(safe-area-inset-left, 0px));
   min-height: 56px; box-sizing: border-box; background: var(--surface); border-bottom: 1px solid var(--line);
