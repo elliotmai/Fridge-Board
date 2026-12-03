@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, CalendarCheck, CaretLeft, CaretRight, ChartBar, Envelope, GoogleLogo, House, Key, Monitor, Users } from '@phosphor-icons/react';
 import { forgetUsage, setUsageOn, usageOn } from './usage';
+import { ACCOUNT_COLORS } from './calendarModel';
 import { FEEDBACK_URL } from '@/config/app';
 import { useTheme } from '@/context/ThemeContext';
 import { callApi } from '@/data/api';
@@ -731,8 +732,6 @@ function GooglePage({ ctx }) {
 }
 
 /* ------------------------------------------------ linked Google accounts -- */
-
-const ACCOUNT_COLORS = { sky: '#4a8fc7', leaf: '#5a9a57', plum: '#8a5fa8', coral: '#d2664d', teal: '#389793', rose: '#c0577b', slate: '#68788a', clay: '#a56f50' };
 
 /** What Google's round trip left in the address (?gaccounts=…), read once and cleared. */
 function takeAccountsReturn() {

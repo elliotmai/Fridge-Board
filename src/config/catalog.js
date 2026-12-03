@@ -56,6 +56,9 @@ export const CATALOG = {
   // Finances: personal (each person sees only their own). Its first section reads your own email accounts
   // for subscriptions and ways to save (netlify/lib/finances.mjs). Never tracked by name, never in Hive Brain.
   finances: { name: 'Finances', color: '#0e5c55', glyph: 'wallet', audience: 'anyone', native: true, personal: true, blurb: 'Your subscriptions and recurring bills, found in your email, and where you could pay less.' },
+  // Calendar: every linked Google account's calendars in one place (Settings, Linked Google accounts).
+  // Your own accounts are yours; another person's show only if they turned the household switch on.
+  calendar: { name: 'Calendar', color: '#2f5fb3', glyph: 'calendar', audience: 'anyone', native: true, blurb: 'Every Google calendar you have linked, and the household\'s shared ones, in one week view.' },
   muster: { name: 'Muster', url: 'https://muster.flyingdoublemranch.com', color: '#24292f', glyph: 'pulse', audience: 'owner', blurb: 'Every project you have going, and what Claude is waiting on.' },
   // Ticket Booth's form: report a bug or ask for a feature in any app. Each
   // ticket then shows in Hive Brain as a session (there is no admin page).
@@ -80,6 +83,7 @@ export const GROUPS = {
   Together: ['ourden', 'journal', 'sidequest'],
   Health: ['stimultrack', 'alcohol'],
   Money: ['finances'],
+  Plan: ['calendar'],
   School: ['learnleaf'],
   Tools: ['brain', 'insights', 'muster', 'feedback', 'settings'],
 };

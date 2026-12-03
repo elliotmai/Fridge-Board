@@ -68,6 +68,7 @@ const idleOf = (s) => s.idle ?? (s.idleToBoard ? 'board' : 'off');
 const Brain = lazy(() => import('./Brain').then((m) => ({ default: m.Brain })));
 const Insights = lazy(() => import('./Insights').then((m) => ({ default: m.Insights })));
 const Finances = lazy(() => import('./Finances').then((m) => ({ default: m.Finances })));
+const Calendar = lazy(() => import('./Calendar').then((m) => ({ default: m.Calendar })));
 
 const isView = (h) => !!CATALOG[h] && CATALOG[h].frame !== false;
 const viewFromHash = () => viewIn(window.location, isView);
@@ -301,7 +302,7 @@ export function Hive() {
 
   // "Connect Google" and the like, from a widget or the board: Hive → Account.
   useEffect(() => {
-    const on = (e) => { if (viewRef.current) leaveApp(); setFolder(null); setSheet(accountsOn ? (e?.detail?.page === 'email' ? 'email' : 'google') : 'settings'); };
+    const on = (e) => { if (viewRef.current) leaveApp(); setFolder(null); setSheet(accountsOn ? (['email', 'gaccounts'].includes(e?.detail?.page) ? e.detail.page : 'google') : 'settings'); };
     window.addEventListener(OPEN_ACCOUNT, on);
     return () => window.removeEventListener(OPEN_ACCOUNT, on);
   }, [leaveApp]);
@@ -478,6 +479,13 @@ export function Hive() {
         // data-private: usage tracking never names anything tapped in here (public/hive-track.js).
         <div className={`hive-view finances-view${paneOf('finances') ? ` pane-${paneOf('finances')}` : ''}`} data-app-view="finances" data-private="">
           <Suspense fallback={null}><Finances onHome={toolHome('finances')} signedIn={!!user} /></Suspense>
+        </div>
+      )}
+
+      {(view === 'calendar' || side === 'calendar') && (
+        // data-private: usage tracking never names what's tapped in here (public/hive-track.js); event titles are personal.
+        <div className={`hive-view calendar-view${paneOf('calendar') ? ` pane-${paneOf('calendar')}` : ''}`} data-app-view="calendar" data-private="">
+          <Suspense fallback={null}><Calendar onHome={toolHome('calendar')} signedIn={!!user} /></Suspense>
         </div>
       )}
 
