@@ -351,7 +351,7 @@ export function makeSolar(canvas, W, H, dpr = 1) {
 
     const n = list.length || 1;
     const maxRx = W / 2 - 80;
-    const TILT = 0.52; // how far we look down on the plane
+    const TILT = 0.58; // how far we look down on the plane
     const bodies = [];
     list.forEach((pl, i) => {
       const look = lookOf(pl.key || pl.id);
@@ -359,11 +359,11 @@ export function makeSolar(canvas, W, H, dpr = 1) {
       const ry = rx * TILT;
       const seed = [...String(pl.key || pl.id)].reduce((a, c) => a + c.charCodeAt(0), 0);
       const period = 0.00016 / Math.pow(rx / 150, 1.5); // Kepler: farther out, slower
-      const a = time * period + seed * 0.37;
+      const a = time * period + i * 2.4 + (seed % 97) * 0.05; // spread round the sun
       const depth = Math.sin(a); // -1 far side, +1 near side
       const px = cx + Math.cos(a) * rx, py = cy + Math.sin(a) * ry;
       const scale = 0.82 + 0.22 * (depth + 1) / 2;
-      const rad = 15 * (SIZE[look] || 1) * (1 + Math.min(0.45, (pl.active || 0) * 0.12)) * scale;
+      const rad = 21 * (SIZE[look] || 1) * (1 + Math.min(0.45, (pl.active || 0) * 0.12)) * scale;
       const toSun = Math.atan2(cy - py, cx - px);
       const body = {
         kind: 'planet', id: pl.id, key: pl.key || pl.id, name: pl.name, look, seed, px, py, rad, toSun, depth,

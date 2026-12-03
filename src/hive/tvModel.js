@@ -9,11 +9,10 @@
  *   planets  the solar system: busiest repos and projects, their live moons
  *   ticker   the notices along the bottom
  */
-import { MOON, label, readableTitles, system } from './brainModel.js';
+import { MOON, STALE_MS, label, needsYou, readableTitles, system, whoseMove, workKey } from './brainModel.js';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-const ENDED = new Set(['done', 'failed']);
 
 /** One color per planet, picked by its name so it never changes; its lane and feed lines match. No golds. */
 export const PLANET_COLORS = ['#5ee0c0', '#ff9f6b', '#6bc4ff', '#f78fd8', '#b9b4d8', '#c48cff', '#7c8cff', '#8fe36b', '#ff7a7a'];
@@ -27,30 +26,19 @@ export function palette(nodes) {
   return new Map(keys.map((k, i) => [k, PLANET_COLORS[i % PLANET_COLORS.length]]));
 }
 
-/** The latest event per node that names a What's Next owner, and the latest of any kind. */
-function latest(events) {
-  const owner = new Map(); const any = new Map();
+/** The latest event of any kind per node (private ones left out). */
+function lastEvents(events) {
+  const any = new Map();
   for (const e of events) {
     if (e.private) continue;
     const a = any.get(e.node_id);
     if (!a || e.at > a.at) any.set(e.node_id, e);
-    if (!e.next_owner) continue;
-    const o = owner.get(e.node_id);
-    if (!o || e.at > o.at) owner.set(e.node_id, e);
   }
-  return { owner, any };
+  return any;
 }
 
-/** Whose move it is: the latest What's Next, else what the session's status says. */
-export function ownerOf(node, ownerEvent) {
-  if (ownerEvent && ['you', 'claude', 'nothing'].includes(ownerEvent.next_owner)) {
-    if (ownerEvent.next_owner === 'you' && node.attrs?.cleared_at && Date.parse(node.attrs.cleared_at) >= Date.parse(ownerEvent.at)) return 'nothing';
-    return ownerEvent.next_owner;
-  }
-  if (node.status === 'waiting') return 'you';
-  if (ENDED.has(node.status)) return 'nothing';
-  return 'claude';
-}
+/** Whose move each session is (brainModel's whoseMove, the rule Needs you uses), private events left out. */
+const movesOf = (nodes, events) => whoseMove(nodes, events.filter((e) => !e.private));
 
 const DOING = {
   start: 'Starting', prompt: 'Reading your message', reply: 'Replied', note: 'Working', learned: 'Learned something',
@@ -91,7 +79,8 @@ const clip = (t, n) => {
 export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 * HOUR } = {}) {
   const named = readableTitles(nodes, events);
   const planetOf = new Map(system(named).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
-  const { owner, any } = latest(events);
+  const any = lastEvents(events);
+  const moves = movesOf(named, events);
   const colors = palette(nodes);
   const colorOf = (key) => colors.get(key) || OWNER_COLOR.claude;
   const rows = named
@@ -101,39 +90,45 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
       return (n.status === 'working' || n.status === 'waiting') ? age < 2 * 24 * HOUR : age < recentMs;
     })
     .map((n) => {
-      const o = ownerOf(n, owner.get(n.id));
+      const m = moves.get(n.id);
+      const o = m?.owner || 'claude';
       const last = any.get(n.id);
       const planet = planetOf.get(n.id) || null;
-      const step = owner.get(n.id)?.next_line || (last && last.type !== 'prompt' ? last.summary : '') || '';
+      const step = m?.event?.next_line || (last && last.type !== 'prompt' ? last.summary : '') || '';
       return {
         id: n.id, title: clip(n.title, 70), owner: o, status: statusText(o, n, last),
         planet: planet && planet.id !== 'other' ? label(planet) : null,
         color: o === 'you' ? OWNER_COLOR.you : o === 'nothing' ? OWNER_COLOR.nothing : planet && planet.id !== 'other' ? colorOf(planet.key) : OWNER_COLOR.claude,
-        step: clip(step, 90), at: n.last_seen_at, pulse: pulse(events, n.id, now),
+        step: clip(step, 90), at: n.last_seen_at, pulse: pulse(events, n.id, now), work: workKey(n),
       };
     });
+  // A thread's session and its connector chat are one piece of work: one lane, the newest.
+  const one = new Map();
+  for (const r of rows) if (!one.has(r.work) || String(r.at) > String(one.get(r.work).at)) one.set(r.work, r);
   const rank = { you: 0, claude: 1, nothing: 2 };
-  rows.sort((a, b) => rank[a.owner] - rank[b.owner] || String(b.at).localeCompare(String(a.at)));
-  return rows.slice(0, max);
+  const list = [...one.values()];
+  list.sort((a, b) => rank[a.owner] - rank[b.owner] || String(b.at).localeCompare(String(a.at)));
+  return list.slice(0, max);
 }
 
 /**
- * Whose move it is across the household's sessions: `you` and `claude` count
- * what is still outstanding for each (sessions seen in the last week, so an
- * abandoned one drops off), `nothing` counts sessions finished today (since
- * local midnight).
+ * Whose move it is across the household's work, each piece counted once (a
+ * thread's session and its chat are one): `you` is what Needs you lists,
+ * `claude` what is still Claude's to do (heard from in the last 3 days),
+ * `nothing` what finished today (since local midnight).
  */
-export function tally(nodes, events, now = Date.now(), openMs = 7 * 24 * HOUR) {
-  const { owner } = latest(events);
+export function tally(nodes, events, now = Date.now()) {
+  const moves = movesOf(nodes, events);
   const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
-  const out = { you: 0, claude: 0, nothing: 0 };
+  const claude = new Set(); const done = new Set();
   for (const n of nodes) {
     if (!MOON.has(n.kind)) continue;
-    const seen = Date.parse(n.last_seen_at || 0);
-    const who = ownerOf(n, owner.get(n.id));
-    if (who === 'nothing') { if (seen >= midnight.getTime()) out.nothing++; } else if (now - seen < openMs) out[who]++;
+    const m = moves.get(n.id);
+    const seen = Math.max(Date.parse(n.last_seen_at || 0) || 0, Date.parse(m?.event?.at || 0) || 0);
+    if (m?.owner === 'claude' && n.status !== 'failed' && now - seen < STALE_MS) claude.add(workKey(n));
+    if (m?.owner === 'nothing' && seen >= midnight.getTime()) done.add(workKey(n));
   }
-  return out;
+  return { you: needsYou(nodes, events.filter((e) => !e.private), null, now).length, claude: claude.size, nothing: done.size };
 }
 
 const WORD = {
@@ -174,7 +169,7 @@ export function feed(nodes, events, { max = 5 } = {}) {
  */
 export function planets(nodes, events, now = Date.now(), { max = 7, moons = 4 } = {}) {
   const named = readableTitles(nodes, events);
-  const { owner } = latest(events);
+  const moves = movesOf(nodes, events);
   const colors = palette(nodes);
   const colorOf = (key) => colors.get(key) || OWNER_COLOR.claude;
   return system(named)
@@ -185,7 +180,7 @@ export function planets(nodes, events, now = Date.now(), { max = 7, moons = 4 } 
       moons: p.moons
         .filter((m) => now - Date.parse(m.node.last_seen_at || 0) < 24 * HOUR)
         .slice(0, moons)
-        .map((m) => ({ id: m.node.id, color: OWNER_COLOR[ownerOf(m.node, owner.get(m.node.id))] })),
+        .map((m) => ({ id: m.node.id, color: OWNER_COLOR[moves.get(m.node.id)?.owner || 'claude'] })),
     }));
 }
 

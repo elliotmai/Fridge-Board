@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Brain, ChatsCircle, Cloud, CloudRain, CloudSun, Lightbulb, Megaphone, Pulse, Robot, Sun, Terminal, Television } from '@phosphor-icons/react';
+import { BeerStein, Brain, ChatsCircle, Cloud, CloudRain, CloudSun, Lightbulb, Megaphone, Pulse, Robot, Sun, Terminal, Television } from '@phosphor-icons/react';
 import { callApi } from '@/data/api';
 import { demoMode } from '@/data/sources';
 import { useTick } from '@/hooks/useTick';
@@ -92,8 +92,9 @@ function Dashboard({ scale, demo }) {
   const sample = useDemoBrain(demo);
   const { data: brain, fresh, live } = demo ? sample : real;
   const { data: board } = useLiveBoard();
-  const liveTickets = useTickets(!demo);
-  const tickets = demo ? SAMPLE_TICKETS : liveTickets;
+  const extras = useExtras(!demo);
+  const tickets = demo ? SAMPLE_TICKETS : extras.tickets;
+  const drinks = demo ? 2 : extras.drinks;
   const [lit, setLit] = useState({}); // lane id → when it lit
   const solar = useRef(null); // the solar view's fire(planetId)
   const seen = useRef(new Set());
@@ -158,11 +159,12 @@ function Dashboard({ scale, demo }) {
         {!brain && <div className="tv-wait">Connecting to the brain…</div>}
         {brain && (
           <div className="tv-chips" aria-label="Today">
-            <div className="tv-chip"><Terminal size={30} weight="duotone" /><b>{S.sessions}</b> sessions</div>
-            <div className="tv-chip"><ChatsCircle size={30} weight="duotone" /><b>{S.prompts}</b> prompts</div>
-            <div className="tv-chip"><Brain size={30} weight="duotone" /><b>{S.replies}</b> replies</div>
-            <div className="tv-chip"><Robot size={30} weight="duotone" /><b>{S.subagents}</b> subagents</div>
-            <div className="tv-chip"><Lightbulb size={30} weight="duotone" /><b>{S.facts}</b> learned</div>
+            <div className="tv-chip"><Terminal size={34} weight="duotone" /><b>{S.sessions}</b><span>sessions</span></div>
+            <div className="tv-chip"><ChatsCircle size={34} weight="duotone" /><b>{S.prompts}</b><span>prompts</span></div>
+            <div className="tv-chip"><Brain size={34} weight="duotone" /><b>{S.replies}</b><span>replies</span></div>
+            <div className="tv-chip"><Robot size={34} weight="duotone" /><b>{S.subagents}</b><span>subagents</span></div>
+            <div className="tv-chip"><Lightbulb size={34} weight="duotone" /><b>{S.facts}</b><span>learned</span></div>
+            {drinks != null && <div className="tv-chip drinks"><BeerStein size={34} weight="duotone" /><b>{drinks}</b><span>drink{drinks === 1 ? '' : 's'} today</span></div>}
           </div>
         )}
       </div>
@@ -212,13 +214,19 @@ const ago = (at, now) => {
 
 /* --------------------------------------------------------------- data --- */
 
-/** Open tickets (only the owner's household gets them), every 5 minutes. */
-function useTickets(on) {
-  const [t, setT] = useState(null);
+/**
+ * What /api/hive/tv adds, every 5 minutes: open tickets (only the owner's
+ * household gets them) and how many drinks the screen's owner logged today.
+ */
+function useExtras(on) {
+  const [t, setT] = useState({ tickets: null, drinks: null });
   useEffect(() => {
     if (!on) return undefined;
     let alive = true;
-    const load = () => callApi('/api/hive/tv').then((r) => { if (alive && r.ok) setT(r.data?.tickets || null); });
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    const load = () => callApi(`/api/hive/tv?tz=${encodeURIComponent(tz)}`).then((r) => {
+      if (alive && r.ok) setT({ tickets: r.data?.tickets || null, drinks: typeof r.data?.drinks === 'number' ? r.data.drinks : null });
+    });
     load();
     const id = setInterval(load, 5 * 60_000);
     return () => { alive = false; clearInterval(id); };
@@ -254,6 +262,7 @@ function Solar({ planets: list, fireRef, scale, still }) {
     const c = canvas.current;
     if (!c) return undefined;
     const dpr = Math.min(2, (window.devicePixelRatio || 1) * scale);
+    c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
     const solar = makeSolar(c, W, H, dpr);
     const gap = still ? 1000 : 33;
     let raf = 0, last = -Infinity;

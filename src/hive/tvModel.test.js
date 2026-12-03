@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as mod from './tvModel.js';
-import { drift, feed, isNight, laneFor, lanes, ownerOf, planetFor, planets, pulse, stats, tally, ticker, tvClock } from './tvModel.js';
+import { drift, feed, isNight, laneFor, lanes, planetFor, planets, pulse, stats, tally, ticker, tvClock } from './tvModel.js';
 
 const NOW = Date.parse('2026-12-03T16:00:00Z');
 const at = (min) => new Date(NOW - min * 60_000).toISOString();
@@ -24,14 +24,6 @@ const events = [
   { id: 5, node_id: 'a1', at: at(2), type: 'subagent_stop', summary: 'Explored' },
   { id: 6, node_id: 's1', at: at(3), type: 'reply', summary: 'private thing', private: true },
 ];
-
-test('ownerOf: latest What’s Next, cleared waits, else status', () => {
-  assert.equal(ownerOf({ status: 'working' }, { next_owner: 'you', at: at(5) }), 'you');
-  assert.equal(ownerOf({ status: 'working', attrs: { cleared_at: at(1) } }, { next_owner: 'you', at: at(5) }), 'nothing');
-  assert.equal(ownerOf({ status: 'waiting' }, null), 'you');
-  assert.equal(ownerOf({ status: 'done' }, null), 'nothing');
-  assert.equal(ownerOf({ status: 'working' }, null), 'claude');
-});
 
 test('lanes: waiting on you first, recent only, with planet and pulse', () => {
   const l = lanes(nodes, events, NOW);
@@ -120,4 +112,16 @@ test('stats count today only', () => {
   ];
   const kn = [{ created_at: t(8) }, { created_at: new Date(2026, 11, 1).toISOString() }];
   assert.deepEqual(stats(ns, ev, kn, now), { sessions: 2, prompts: 1, replies: 2, subagents: 1, facts: 1 });
+});
+
+test('a thread and its chat count once, in lanes and the tally', () => {
+  const url = 'https://claude.ai/code/project/x?thread=1';
+  const ns = [
+    { id: 'r', key: 'repo:elliotmai/a', kind: 'repo', title: 'a', last_seen_at: at(1) },
+    { id: 't', kind: 'session', title: 'Fix it', parent_id: 'r', status: 'working', last_seen_at: at(1), attrs: { url } },
+    { id: 'c', kind: 'chat', title: 'Fix it', parent_id: 'r', status: 'working', last_seen_at: at(2), attrs: { url } },
+  ];
+  const ev = [{ id: 1, node_id: 'c', at: at(3), type: 'reply', next_owner: 'you', next_line: 'Look' }];
+  assert.equal(lanes(ns, ev, NOW).length, 1);
+  assert.deepEqual(tally(ns, ev, NOW), { you: 1, claude: 0, nothing: 0 });
 });

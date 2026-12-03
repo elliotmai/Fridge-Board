@@ -45,3 +45,24 @@ test('a ticket lookup failure still answers', async () => {
   const r = await handle(get(), deps('h1', { call: async () => { throw new Error('down'); } }));
   assert.equal((await r.json()).tickets, null);
 });
+
+test('drinks: the pairing owner for a screen, the person otherwise', async () => {
+  const { drinker, drinksOn } = await import('../functions/tv.mjs');
+  const read = async (path, schema) => {
+    if (schema === 'core') { assert.match(path, /user_id=eq\.scr/); return [{ created_by: 'eli' }]; }
+    return [];
+  };
+  assert.equal(await drinker({ uid: 'scr', screen: 'h1' }, read), 'eli');
+  assert.equal(await drinker({ uid: 'me' }, read), 'me');
+  assert.equal(await drinker(null, read), null);
+  const uid = '11111111-2222-3333-4444-555555555555';
+  let asked = '';
+  assert.equal(await drinksOn(uid, '2026-12-03', async (p) => { asked = p; return [{ key: 'a' }, { key: 'b' }]; }), 2);
+  assert.match(asked, /value->>date=eq\.2026-12-03/);
+  assert.equal(await drinksOn('x; drop', '2026-12-03', read), null);
+});
+
+test('drinks count rides along with tickets', async () => {
+  const r = await handle(get(), deps('h1', { gate: async () => ({ ok: true, household: 'h1', user: { uid: 'me' } }), whose: async (u) => u.uid, count: async () => 3 }));
+  assert.equal((await r.json()).drinks, 3);
+});

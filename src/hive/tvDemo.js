@@ -23,6 +23,8 @@ function seed(now) {
   SESSIONS.forEach(([title, repo, status, owner, line], i) => {
     nodes.push({ id: `s${i}`, key: `session:${i}`, kind: 'session', title, parent_id: `r${repo}`, status, last_seen_at: iso(1 + i * 6) });
     for (let k = 0; k < 6; k++) events.push({ id: `e${i}-${k}`, node_id: `s${i}`, at: iso(2 + i * 6 + k * 9), type: k % 2 ? 'update' : 'reply', summary: SAID[(i + k) % SAID.length] });
+    for (let k = 0; k < 3; k++) events.push({ id: `p${i}-${k}`, node_id: `s${i}`, at: iso(5 + i * 6 + k * 14), type: 'prompt' });
+    if (i % 2 === 0) events.push({ id: `a${i}`, node_id: `s${i}`, at: iso(8 + i * 6), type: 'subagent_start', summary: 'Explore' });
     events.push({ id: `w${i}`, node_id: `s${i}`, at: iso(1 + i * 6), type: 'reply', summary: SAID[i % SAID.length], next_owner: owner, next_line: line });
   });
   const knowledge = [1, 2, 3, 4].map((k) => ({ id: `k${k}`, created_at: iso(k * 20) }));
