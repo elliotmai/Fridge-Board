@@ -28,23 +28,26 @@ test('central time: day, hour and weekday in Chicago', () => {
   assert.equal(central(new Date('2026-12-08T03:00:00Z')).day, '2026-12-07');
 });
 
-test('a new ticket gets its task and issue, then is marked filed', async () => {
-  const d = db({ tickets_unfiled: [T], tickets_update: T, tickets_filed: true });
+test('a new ticket is claimed, then gets its task, issue and agent session', async () => {
+  const d = db({ tickets_unfiled: [T], tickets_update: T, tickets_claim: true });
   const n = await fileNew({ call: d.call, owner: OWNER, image: async () => 'QUJD', w: fakeWork() });
   assert.equal(n, 1);
-  assert.deepEqual(d.calls.map((c) => c.fn), ['tickets_unfiled', 'tickets_update', 'tickets_filed', 'tickets_update']);
+  assert.deepEqual(d.calls.map((c) => c.fn), ['tickets_unfiled', 'tickets_claim', 'tickets_update', 'tickets_update']);
   assert.deepEqual(d.calls[3].args, { id: T.ticketId, t: { sessionUrl: 'https://claude.ai/code/session_run1' } }, 'the run’s session is saved on the ticket');
-  assert.deepEqual(d.calls[1].args.t, { taskId: 'TB-261203-36', issueUrl: 'https://github.com/elliotmai/ourden/issues/9' });
+  assert.deepEqual(d.calls[2].args.t, { taskId: 'TB-261203-36', issueUrl: 'https://github.com/elliotmai/ourden/issues/9' });
   assert.deepEqual(fakeWork.images, [{ name: '1-shot.png', base64: 'QUJD' }]);
   assert.match(fakeWork.started, /Our Den: Zoom https:\/\/github\.com\/elliotmai\/ourden\/issues\/9/, 'the build routine starts at once');
+  const taken = db({ tickets_unfiled: [T], tickets_claim: false });
+  assert.equal(await fileNew({ call: taken.call, owner: OWNER, w: fakeWork() }), 0, 'one the form already claimed is skipped');
+  assert.deepEqual(taken.calls.map((c) => c.fn), ['tickets_unfiled', 'tickets_claim']);
 });
 
 test('a failing step does not stop the ticket being filed (tried once)', async () => {
-  const d = db({ tickets_unfiled: [T], tickets_filed: true });
+  const d = db({ tickets_unfiled: [T], tickets_claim: true });
   fakeWork.started = null;
   const w = fakeWork({ learnleafTask: async () => { throw new Error('down'); }, fileIssue: async () => { throw new Error('down'); } });
   assert.equal(await fileNew({ call: d.call, owner: OWNER, image: async () => null, w }), 1);
-  assert.deepEqual(d.calls.map((c) => c.fn), ['tickets_unfiled', 'tickets_filed']);
+  assert.deepEqual(d.calls.map((c) => c.fn), ['tickets_unfiled', 'tickets_claim']);
   assert.equal(fakeWork.started, null, 'no issue, no build run');
 });
 

@@ -9,7 +9,7 @@ const T = { ticketId: '261203-36', app: 'Our Den', type: 'bug', title: 'Zoom', d
 
 /** Fakes for everything outside: database, owner check, email, phone, storage. */
 function world(answers = {}, extra = {}) {
-  const calls = [], mails = [], buzzes = [];
+  const calls = [], mails = [], buzzes = [], files = [];
   const deps = {
     app: () => null,
     call: async (fn, args) => { calls.push({ fn, args }); return fn in answers ? answers[fn] : fn === 'tickets_apps' ? ['Our Den', 'A'] : T; },
@@ -23,9 +23,10 @@ function world(answers = {}, extra = {}) {
     uuid: () => '00000000-0000-4000-8000-000000000000',
     subjects: async () => [],
     build: async () => true,
+    file: async (o) => { files.push(o); return 1; },
     ...extra,
   };
-  return { deps, calls, mails, buzzes };
+  return { deps, calls, mails, buzzes, files };
 }
 
 test('the form can list apps, from Ticket Booth’s own address (CORS)', async () => {
@@ -174,4 +175,16 @@ test('an answer restarts the build and saves the new session on the ticket', asy
   const res = await handle(post({ action: 'answer', repo: 'elliotmai/ourden', issue: 9, answer: 'Yes' }), w.deps);
   assert.equal(res.status, 200);
   assert.deepEqual(w.calls.find((c) => c.fn === 'tickets_update').args, { id: '261203-36', t: { sessionUrl: 'https://claude.ai/code/session_new' } });
+});
+
+test('a new ticket is filed and given its agent at once, after the answer when the platform allows', async () => {
+  const w = world();
+  let later = null;
+  const res = await handle(post({ action: 'submit', ticket: { app: 'Our Den', title: 'Zoom', details: 'Slides', email: 'sub@example.com' } }), w.deps, { waitUntil: (p) => { later = p; } });
+  assert.equal(res.status, 200);
+  assert.ok(later, 'filing handed to waitUntil');
+  await later;
+  assert.deepEqual(w.files, [{ owner: OWNER }]);
+  const broken = world({}, { file: async () => { throw new Error('GitHub down'); } });
+  assert.equal((await handle(post({ action: 'submit', ticket: { app: 'Our Den', title: 'Zoom', details: 'Slides', email: 'sub@example.com' } }), broken.deps)).status, 200, 'a filing failure never fails the submit');
 });

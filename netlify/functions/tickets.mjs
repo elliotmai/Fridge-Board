@@ -39,7 +39,7 @@ import { rpc } from '../lib/notifyCenter.mjs';
 import { admin, adminRead } from '../lib/household.mjs';
 import { sendEmail } from '../lib/email.mjs';
 import { notify } from '../lib/notify.mjs';
-import { ADMIN_URL, buzz, resolveNotice } from '../lib/ticketsRun.mjs';
+import { ADMIN_URL, buzz, fileNew, resolveNotice } from '../lib/ticketsRun.mjs';
 import { answer, dashboard, label, learnleafApps, startBuild } from '../lib/ticketsWork.mjs';
 import { verifyPass } from '../lib/hiveAssertion.mjs';
 import { HIVE_PUBLIC_KEY } from '../../src/config/hive.js';
@@ -176,7 +176,7 @@ export function newTicketEmail(t, links) {
 const DEFAULTS = {
   app: appFor, call: rpc, owner: ownerFromPass, people: owners, mail: sendEmail, upload: uploadLink, read: readLink,
   send: notify, who: (email) => target({ email }, { app: 'ticketbooth' }), uuid: randomUUID,
-  subjects: learnleafApps, board: dashboard, reply: answer, relabel: label, build: startBuild,
+  subjects: learnleafApps, board: dashboard, reply: answer, relabel: label, build: startBuild, file: fileNew,
 };
 
 /** The form's app list: the active subjects of the owner's LearnLeaf "Personal Projects", else Hive's own list. */
@@ -189,7 +189,7 @@ async function appList(d) {
   return (await d.call('tickets_apps', {})).map((n) => ({ id: n, name: n }));
 }
 
-export async function handle(req, deps = {}) {
+export async function handle(req, deps = {}, context = null) {
   const d = { ...DEFAULTS, ...deps };
   const origin = req.headers.get('origin');
   const cors = isAppOrigin(origin) ? { 'access-control-allow-origin': origin, vary: 'origin' } : {};
@@ -238,6 +238,14 @@ export async function handle(req, deps = {}) {
         await Promise.all(people.map((p) => d.mail({ to: p.email, ...mail }).catch((e) => console.error('[tickets] new-ticket email failed:', e.message))));
         await Promise.all(people.map((p) => buzz({ user: p.id }, { title: `New ${ticket.type} for ${ticket.app}`, message: ticket.title, click: ADMIN_URL, tags: ['ticket'] }, d.send)));
       } catch (e) { console.error('[tickets] telling the owner failed:', e.message); }
+      // File it now: LearnLeaf task, GitHub issue, and an agent (the build
+      // routine) whose session link shows on the board. After the answer
+      // when the platform allows it, so the form isn't kept waiting.
+      const filing = (async () => {
+        const [owner] = await d.people().catch(() => []);
+        await d.file({ owner: owner || null });
+      })().catch((e) => console.warn('[tickets] filing at once failed (the five-minute run will):', e.message));
+      if (context?.waitUntil) context.waitUntil(filing); else await filing;
       return reply(200, { ok: true, ticketId: ticket.ticketId });
     }
 
@@ -313,4 +321,4 @@ export async function handle(req, deps = {}) {
 }
 
 
-export default (req) => handle(req);
+export default (req, context) => handle(req, {}, context);
