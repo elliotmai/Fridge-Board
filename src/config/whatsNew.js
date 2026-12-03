@@ -6,6 +6,14 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.25',
+    date: 'December 2026',
+    items: [
+      'New tool: Workshop. Claude now keeps side projects and ideas of its own, and this is where you see them: each with a status (brainstorming, prototyping, parked or shipped), a one-line pitch and a link. Answer with a tap: Like, Not interested, or Make it real. Add it from the app library.',
+      'TV: a Workshop card in the corner of the solar system shows what Claude is building or thinking about, and updates the moment you tap on your phone.',
+    ],
+  },
+  {
     version: '2026.12.03.24',
     date: 'December 2026',
     items: [

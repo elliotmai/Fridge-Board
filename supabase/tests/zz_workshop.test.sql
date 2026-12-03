@@ -1,0 +1,86 @@
+\set ON_ERROR_STOP on
+\o /dev/null
+-- Claude's workshop: a brain key posts ideas for its household (retry-safe by key),
+-- the household answers with a tap, screens and strangers can't.
+insert into auth.users (id, email, email_confirmed_at) values
+  ('d0d0d0d0-0000-0000-0000-000000000001', 'ana@workshop.test', now()),
+  ('d0d0d0d0-0000-0000-0000-000000000002', 'screen@workshop.test', now()),
+  ('d0d0d0d0-0000-0000-0000-000000000003', 'cy@workshop.test', now());
+
+set role authenticated;
+select set_config('request.jwt.claim.sub', 'd0d0d0d0-0000-0000-0000-000000000001', false);
+create temp table wh as select core.create_household('Workshop home') as id;
+grant select on wh to authenticated, service_role;
+create temp table wkeys (who text, k text);
+grant all on wkeys to authenticated, service_role;
+insert into wkeys select 'ana', brain.create_key('Claude');
+select set_config('request.jwt.claim.sub', 'd0d0d0d0-0000-0000-0000-000000000003', false);
+select core.create_household('Cy''s place');
+insert into wkeys select 'cy', brain.create_key('Cy');
+reset role;
+-- A screen is a household member with role screen.
+insert into core.screens (user_id, household_id, name) values ('d0d0d0d0-0000-0000-0000-000000000002', (select id from wh), 'TV');
+insert into core.household_members (household_id, user_id, role) values ((select id from wh), 'd0d0d0d0-0000-0000-0000-000000000002', 'screen');
+create temp table whash (who text, hash text);
+insert into whash select who, encode(extensions.digest(k, 'sha256'), 'hex') from wkeys;
+grant select on whash to service_role;
+
+set role service_role;
+create temp table r1 as select brain.key_workshop_post((select hash from whash where who = 'ana'),
+  '{"key":"tv-night","title":"Night mode for the TV","pitch":"Dim at night","by":"A thread"}') as j;
+select 1 / (case when (select (j ->> 'created')::boolean and (j ->> 'saved')::boolean from r1) then 1 else 0 end);
+-- Same post again: no twin, nothing saved.
+create temp table r2 as select brain.key_workshop_post((select hash from whash where who = 'ana'),
+  '{"key":"tv-night","title":"Night mode for the TV","pitch":"Dim at night","by":"A thread"}') as j;
+select 1 / (case when (select not (j ->> 'created')::boolean and not (j ->> 'saved')::boolean from r2) then 1 else 0 end);
+-- A change keeps the answer fields and bumps status.
+select brain.key_workshop_post((select hash from whash where who = 'ana'), '{"key":"tv-night","status":"prototyping","link":"https://claude.ai/code/x"}');
+select 1 / (case when (select count(*) = 1 and bool_and(status = 'prototyping' and link = 'https://claude.ai/code/x' and pitch = 'Dim at night') from brain.key_workshop((select hash from whash where who = 'ana'))) then 1 else 0 end);
+-- A new idea needs a title; bad status and http links are refused.
+do $$ begin
+  perform brain.key_workshop_post((select hash from whash where who = 'ana'), '{"key":"no-title"}');
+  raise exception 'needs title';
+exception when invalid_parameter_value then null; end $$;
+do $$ begin
+  perform brain.key_workshop_post((select hash from whash where who = 'ana'), '{"key":"x1","title":"t","status":"done"}');
+  raise exception 'bad status';
+exception when invalid_parameter_value then null; end $$;
+do $$ begin
+  perform brain.key_workshop_post((select hash from whash where who = 'ana'), '{"key":"x2","title":"t","link":"http://nope"}');
+  raise exception 'bad link';
+exception when invalid_parameter_value then null; end $$;
+-- Another household sees none of it.
+select 1 / (case when (select count(*) = 0 from brain.key_workshop((select hash from whash where who = 'cy'))) then 1 else 0 end);
+reset role;
+
+-- The household taps; the screen and strangers can't.
+set role authenticated;
+select set_config('request.jwt.claim.sub', 'd0d0d0d0-0000-0000-0000-000000000001', false);
+select brain.workshop_react((select id from brain.workshop where key = 'tv-night'), 'promote');
+select 1 / (case when (select reaction = 'promote' and reacted_by = 'd0d0d0d0-0000-0000-0000-000000000001' from brain.workshop where key = 'tv-night') then 1 else 0 end);
+select brain.workshop_react((select id from brain.workshop where key = 'tv-night'), null);
+select 1 / (case when (select reaction is null and reacted_at is null from brain.workshop where key = 'tv-night') then 1 else 0 end);
+do $$ begin perform brain.workshop_react((select id from brain.workshop where key = 'tv-night'), 'love'); raise exception 'bad answer';
+exception when invalid_parameter_value then null; end $$;
+select set_config('request.jwt.claim.sub', 'd0d0d0d0-0000-0000-0000-000000000002', false);
+select 1 / (case when (select count(*) = 1 from brain.workshop) then 1 else 0 end);  -- the screen sees it
+do $$ begin perform brain.workshop_react((select id from brain.workshop where key = 'tv-night'), 'like'); raise exception 'screen tapped';
+exception when insufficient_privilege then null; end $$;
+select set_config('request.jwt.claim.sub', 'd0d0d0d0-0000-0000-0000-000000000003', false);
+select 1 / (case when (select count(*) = 0 from brain.workshop) then 1 else 0 end);
+do $$ begin perform brain.workshop_react('00000000-0000-0000-0000-000000000000', 'like'); raise exception 'stranger tapped';
+exception when insufficient_privilege then null; end $$;
+reset role;
+
+-- One tap pauses the wake-ups; the key's person can read it, a screen can't change it.
+set role authenticated;
+select set_config('request.jwt.claim.sub', 'd0d0d0d0-0000-0000-0000-000000000001', false);
+select brain.workshop_pause(true);
+select set_config('request.jwt.claim.sub', 'd0d0d0d0-0000-0000-0000-000000000002', false);
+select 1 / (case when (select paused from brain.workshop_state) then 1 else 0 end);
+do $$ begin perform brain.workshop_pause(false); raise exception 'screen paused';
+exception when insufficient_privilege then null; end $$;
+reset role;
+set role service_role;
+select 1 / (case when brain.key_workshop_paused((select hash from whash where who = 'ana')) and not brain.key_workshop_paused((select hash from whash where who = 'cy')) then 1 else 0 end);
+reset role;

@@ -59,6 +59,9 @@ export const CATALOG = {
   // Calendar: every linked Google account's calendars in one place (Settings, Linked Google accounts).
   // Your own accounts are yours; another person's show only if they turned the household switch on.
   calendar: { name: 'Calendar', color: '#2f5fb3', glyph: 'calendar', audience: 'anyone', native: true, blurb: 'Every Google calendar you have linked, and the household\'s shared ones, in one week view.' },
+  // Workshop: Claude's side projects and ideas (brain.workshop), logged by Claude sessions through the Hive Brain connector.
+  // You answer with taps. Also shown on the Hive TV.
+  workshop: { name: 'Workshop', color: '#4b43b8', glyph: 'flask', audience: 'household', native: true, blurb: 'Side projects and ideas Claude is working on, with a tap to like one, pass, or make it real.' },
   muster: { name: 'Muster', url: 'https://muster.flyingdoublemranch.com', color: '#24292f', glyph: 'pulse', audience: 'owner', blurb: 'Every project you have going, and what Claude is waiting on.' },
   // Ticket Booth's form: report a bug or ask for a feature in any app. Each
   // ticket then shows in Hive Brain as a session (there is no admin page).
@@ -85,7 +88,7 @@ export const GROUPS = {
   Money: ['finances'],
   Plan: ['calendar'],
   School: ['learnleaf'],
-  Tools: ['brain', 'insights', 'muster', 'feedback', 'settings'],
+  Tools: ['brain', 'workshop', 'insights', 'muster', 'feedback', 'settings'],
 };
 
 export function folderName(a, b) {

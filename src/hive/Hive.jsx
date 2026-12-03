@@ -68,6 +68,7 @@ const idleOf = (s) => s.idle ?? (s.idleToBoard ? 'board' : 'off');
 const Brain = lazy(() => import('./Brain').then((m) => ({ default: m.Brain })));
 const Insights = lazy(() => import('./Insights').then((m) => ({ default: m.Insights })));
 const Finances = lazy(() => import('./Finances').then((m) => ({ default: m.Finances })));
+const Workshop = lazy(() => import('./Workshop').then((m) => ({ default: m.Workshop })));
 const Calendar = lazy(() => import('./Calendar').then((m) => ({ default: m.Calendar })));
 
 const isView = (h) => !!CATALOG[h] && CATALOG[h].frame !== false;
@@ -479,6 +480,12 @@ export function Hive() {
         // data-private: usage tracking never names anything tapped in here (public/hive-track.js).
         <div className={`hive-view finances-view${paneOf('finances') ? ` pane-${paneOf('finances')}` : ''}`} data-app-view="finances" data-private="">
           <Suspense fallback={null}><Finances onHome={toolHome('finances')} signedIn={!!user} /></Suspense>
+        </div>
+      )}
+
+      {(view === 'workshop' || side === 'workshop') && (
+        <div className={`hive-view workshop-view${paneOf('workshop') ? ` pane-${paneOf('workshop')}` : ''}`} data-app-view="workshop">
+          <Suspense fallback={null}><Workshop onHome={toolHome('workshop')} signedIn={!!user} /></Suspense>
         </div>
       )}
 

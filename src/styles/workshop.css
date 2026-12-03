@@ -1,0 +1,82 @@
+/* Workshop (src/hive/Workshop.jsx). Colors come from tokens.css, so it follows the light and dark themes.
+   One accent of its own, an indigo (--wk), the Brain's family. No gold or brass. */
+.workshop-view { position: fixed; inset: 0; z-index: 30; background: var(--bg); color: var(--ink); overflow: hidden; }
+.wk { --wk: #4b43b8; --wk-zone: #e8e6f7; height: 100%; display: flex; flex-direction: column; font-family: var(--font); }
+:root.dark .wk { --wk: #b3acff; --wk-zone: #1e1d33; }
+.wk button, .wk a { font: inherit; color: inherit; cursor: pointer; }
+.wk :focus-visible { outline: 3px solid var(--wk); outline-offset: 2px; }
+
+.wk-top {
+  display: flex; align-items: center; gap: var(--s4);
+  padding: calc(var(--s2) + env(safe-area-inset-top, 0px)) max(var(--s4), env(safe-area-inset-right, 0px)) var(--s2) max(var(--s4), env(safe-area-inset-left, 0px));
+  background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.wk-home { display: inline-flex; align-items: center; gap: 2px; background: none; border: 0; font-size: var(--t-md); padding: var(--s2); min-height: 44px; margin-left: calc(-1 * var(--s2)); }
+.wk-top h1 { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--t-lg); margin: 0; }
+.wk-top h1 svg { color: var(--wk); }
+
+.wk-body { flex: 1; overflow: auto; padding: var(--s4) max(var(--s4), env(safe-area-inset-right, 0px)) calc(var(--s7) + env(safe-area-inset-bottom, 0px)) max(var(--s4), env(safe-area-inset-left, 0px)); }
+.wk-page { max-width: 880px; margin: 0 auto; }
+.wk-intro { color: var(--muted); line-height: 1.55; margin: 0 0 var(--s4); max-width: 42rem; }
+
+.wk-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s2); list-style: none; margin: 0 0 var(--s5); padding: 0; }
+.wk-stats li { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--s3); text-align: center; }
+.wk-stats b { display: block; font: 700 var(--t-xl)/1 var(--font-clock); font-variant-numeric: tabular-nums; }
+.wk-stats span { font-size: var(--t-xs); color: var(--muted); }
+
+.wk-note { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s4); border-radius: var(--r-sm); background: var(--surface); border: 1px solid var(--line); margin: 0 0 var(--s4); }
+.wk-note svg { color: var(--late); flex: none; }
+.wk-quiet { color: var(--muted); }
+.wk-empty { max-width: 32rem; margin: 8vh 0 0; }
+.wk-empty h2 { font-size: var(--t-xl); line-height: 1.15; margin: 0 0 var(--s3); }
+.wk-empty p { color: var(--muted); line-height: 1.55; margin: 0; }
+
+.wk-group { margin: 0 0 var(--s5); }
+.wk-group h2, .wk-group summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s2); font-size: var(--t-md); margin: 0 0 var(--s3); font-weight: 700; }
+.wk-group h2 em, .wk-group summary em { font-style: normal; color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.wk-group h2 small { flex-basis: 100%; font-size: var(--t-sm); color: var(--muted); font-weight: 400; }
+.wk-declined summary { cursor: pointer; align-items: center; min-height: 44px; color: var(--muted); }
+.wk-declined summary svg { align-self: center; }
+
+.wk-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); }
+.wk-card { background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--st, var(--wk)); border-radius: var(--r-md); padding: var(--s4); display: flex; flex-direction: column; gap: var(--s3); }
+.wk-card.s-prototyping { --st: var(--ahead); }
+.wk-card.s-brainstorming { --st: var(--wk); }
+.wk-card.s-parked { --st: var(--muted); }
+.wk-card.s-shipped { --st: var(--ok); }
+.wk-card.r-promote { background: var(--wk-zone); border-color: var(--wk); }
+.wk-card.r-not_interested { opacity: .7; }
+
+.wk-head { display: flex; align-items: flex-start; gap: var(--s3); }
+.wk-ico { flex: none; width: 36px; height: 36px; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--st); background: color-mix(in srgb, var(--st) 14%, transparent); font-size: 20px; }
+.wk-title { flex: 1; min-width: 0; }
+.wk-title h3 { margin: 0; font-size: var(--t-md); line-height: 1.25; overflow-wrap: anywhere; }
+.wk-meta { margin: 2px 0 0; font-size: var(--t-xs); color: var(--muted); display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.wk-chip { font-weight: 700; color: var(--st); }
+.wk-chip::after { content: "·"; margin-left: var(--s2); color: var(--muted); font-weight: 400; }
+.wk-open { flex: none; width: 44px; height: 44px; margin: -6px -8px 0 0; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--muted); }
+.wk-open:hover { background: var(--sunken); color: var(--ink); }
+.wk-pitch { margin: 0; line-height: 1.5; }
+
+.wk-taps { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.wk-taps button {
+  display: inline-flex; align-items: center; gap: var(--s2); min-height: 44px; padding: 0 var(--s3);
+  border-radius: 22px; border: 1px solid var(--line); background: var(--bg); font-size: var(--t-sm); font-weight: 600;
+}
+.wk-taps button:hover { background: var(--sunken); }
+.wk-taps button[aria-pressed="true"] { background: var(--wk); border-color: var(--wk); color: var(--bg); }
+.wk-taps button.t-not_interested[aria-pressed="true"] { background: var(--muted); border-color: var(--muted); }
+.wk-ack { margin: 0; font-size: var(--t-sm); color: var(--wk); font-weight: 600; }
+
+@media (max-width: 520px) {
+  .wk-stats li { padding: var(--s2); }
+  .wk-stats b { font-size: var(--t-lg); }
+  .wk-taps button { flex: 1 1 auto; justify-content: center; }
+}
+@media (prefers-reduced-motion: no-preference) { .wk-card { transition: background var(--d-quick), border-color var(--d-quick); } }
+
+.wk-pause { margin-left: auto; display: inline-flex; align-items: center; gap: var(--s2); min-height: 44px; padding: 0 var(--s4); border-radius: 22px; border: 1px solid var(--line); background: var(--bg); font-size: var(--t-sm); font-weight: 600; }
+.wk-pause:hover { background: var(--sunken); }
+.wk-pause[aria-pressed="true"] { background: var(--wk); border-color: var(--wk); color: var(--bg); }
+.wk-paused { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s4); border-radius: var(--r-sm); background: var(--wk-zone); border: 1px solid var(--wk); color: var(--wk); font-weight: 600; margin: 0 0 var(--s4); }
+@media (max-width: 420px) { .wk-pause { padding: 0 var(--s3); } }
