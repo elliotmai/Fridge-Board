@@ -1,0 +1,52 @@
+import { useEffect, useState } from 'react';
+
+/**
+ * Hive TV's sample brain, for /tv?demo (previews and screenshots, like the
+ * board's ?demo): a few repos and sessions, with a new event every few
+ * seconds so the planets fire and the lanes light up. Nothing real.
+ */
+const REPOS = ['ticket-booth', 'Fridge-Board', 'GalaxyFarm', 'mykitchenhub', 'house-sensors', 'muster'];
+const SESSIONS = [
+  ['Move Ticket Booth to Supabase', 0, 'working', 'claude', 'Merge both PRs once checks pass'],
+  ['Build a TV dashboard for Hive', 1, 'waiting', 'you', 'Pick a TV look'],
+  ['Edit owner herds', 2, 'working', 'claude', 'Herd notes table and tag search'],
+  ['Plan my week', 3, 'waiting', 'you', 'Approve 5 dinners'],
+  ['Fix sensor offline alerts', 4, 'working', 'claude', 'Freeze alert thresholds'],
+  ['Track how people use the apps', 1, 'done', 'nothing', '3 ideas posted at 7:41 AM'],
+];
+const SAID = ['Opened a pull request', 'Tests pass', 'Edited 3 files', 'Checks are green', 'Wrote the migration', 'Posted an update'];
+
+function seed(now) {
+  const iso = (min) => new Date(now - min * 60_000).toISOString();
+  const nodes = REPOS.map((r, i) => ({ id: `r${i}`, key: `repo:elliotmai/${r}`, kind: 'repo', title: `elliotmai/${r}`, status: 'working', last_seen_at: iso(i * 7) }));
+  const events = [];
+  SESSIONS.forEach(([title, repo, status, owner, line], i) => {
+    nodes.push({ id: `s${i}`, key: `session:${i}`, kind: 'session', title, parent_id: `r${repo}`, status, last_seen_at: iso(1 + i * 6) });
+    for (let k = 0; k < 6; k++) events.push({ id: `e${i}-${k}`, node_id: `s${i}`, at: iso(2 + i * 6 + k * 9), type: k % 2 ? 'update' : 'reply', summary: SAID[(i + k) % SAID.length] });
+    events.push({ id: `w${i}`, node_id: `s${i}`, at: iso(1 + i * 6), type: 'reply', summary: SAID[i % SAID.length], next_owner: owner, next_line: line });
+  });
+  return { nodes, events, knowledge: [], edges: [] };
+}
+
+export function useDemoBrain(on) {
+  const [data, setData] = useState(() => (on ? seed(Date.now()) : null));
+  const [fresh, setFresh] = useState([]);
+  useEffect(() => {
+    if (!on) return undefined;
+    let n = 0;
+    const id = setInterval(() => {
+      const i = Math.floor(Math.random() * 5);
+      const e = { id: `live${n++}`, node_id: `s${i}`, at: new Date().toISOString(), type: 'update', summary: SAID[n % SAID.length], seenAt: Date.now() };
+      setData((d) => ({ ...d, events: [e, ...d.events], nodes: d.nodes.map((x) => (x.id === e.node_id ? { ...x, last_seen_at: e.at } : x)) }));
+      setFresh((f) => [...f, e].slice(-40));
+    }, 2600);
+    return () => clearInterval(id);
+  }, [on]);
+  return { data, fresh, live: on };
+}
+
+export const SAMPLE_SENSORS = [
+  { id: 'a', name: 'Pool', temp: 82, offline: false },
+  { id: 'b', name: 'Barn water', temp: 44, offline: false },
+];
+export const SAMPLE_TICKETS = { open: 3, items: [{ id: 't1', title: 'Sticky bars', app: 'LearnLeaf', type: 'bug', agent: true }] };

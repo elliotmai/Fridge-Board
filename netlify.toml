@@ -30,6 +30,13 @@
   to = "/apps/stimultrack/"
   status = 301
 
+# The Hive TV Android app (tv-app/): the latest build on the "tv-app" release.
+[[redirects]]
+  from = "/tv/app.apk"
+  to = "https://github.com/elliotmai/Fridge-Board/releases/download/tv-app/hive-tv.apk"
+  status = 302
+  force = true
+
 [[redirects]]
   from = "/*"
   to = "/index.html"
