@@ -67,6 +67,9 @@ export async function fileNew({ call = rpc, owner, now = new Date(), image = ima
   let filed = 0;
   const issues = [];
   for (const t of todo) {
+    // The form files a ticket at once and this run catches any it missed:
+    // whichever claims it first files it.
+    if (!(await call('tickets_claim', { id: t.ticketId }))) continue;
     const fields = {};
     if (owner) {
       try { fields.taskId = await w.learnleafTask(owner, t, t.subjectId, central(now).day); } catch (e) { console.warn('[tickets] LearnLeaf task not made:', e.message); }
@@ -83,7 +86,6 @@ export async function fileNew({ call = rpc, owner, now = new Date(), image = ima
       } catch (e) { console.warn('[tickets] GitHub issue not filed:', e.message); }
     }
     if (Object.keys(fields).length) await call('tickets_update', { id: t.ticketId, t: fields });
-    await call('tickets_filed', { id: t.ticketId });
     filed++;
   }
   // New issues start the build routine now, rather than at its next scheduled run.
