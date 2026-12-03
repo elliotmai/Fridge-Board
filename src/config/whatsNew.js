@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.3',
+    date: 'December 2026',
+    items: [
+      'Hive TV: every project keeps its own planet (type, size, rings and color), the sun and Milky Way are dimmer so the planets lead, prompts today are counted, and the session list shows everything that needs you, matching the You count.',
+    ],
+  },
+  {
     version: '2026.12.03.2',
     date: 'December 2026',
     items: [

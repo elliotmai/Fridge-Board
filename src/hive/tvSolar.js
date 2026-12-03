@@ -46,19 +46,19 @@ function drawSky(W, H) {
     const rad = 40 + r() * 120;
     const tint = r() < 0.5 ? [120, 110, 170] : r() < 0.7 ? [170, 130, 110] : [110, 140, 190];
     const dg = x.createRadialGradient(px, py, 0, px, py, rad);
-    dg.addColorStop(0, rgb(tint, 0.05 + r() * 0.05)); dg.addColorStop(1, rgb(tint, 0));
+    dg.addColorStop(0, rgb(tint, 0.015 + r() * 0.015)); dg.addColorStop(1, rgb(tint, 0));
     x.fillStyle = dg; x.fillRect(px - rad, py - rad, rad * 2, rad * 2);
   }
   for (let i = 0; i < 2600; i++) {
     const px = (r() - 0.5) * W * 1.6, py = (r() + r() + r() - 1.5) * 90;
-    x.fillStyle = `rgba(230,230,255,${0.08 + r() * 0.3})`;
+    x.fillStyle = `rgba(230,230,255,${0.03 + r() * 0.1})`; // faint: the band stays behind the planets
     x.fillRect(px, py, 0.8, 0.8);
   }
   // Dark dust lanes across the band.
   for (let i = 0; i < 26; i++) {
     const px = (r() - 0.5) * W * 1.5, py = (r() - 0.5) * 50, rad = 30 + r() * 70;
     const dg = x.createRadialGradient(px, py, 0, px, py, rad);
-    dg.addColorStop(0, 'rgba(3,3,10,0.35)'); dg.addColorStop(1, 'rgba(3,3,10,0)');
+    dg.addColorStop(0, 'rgba(3,3,10,0.2)'); dg.addColorStop(1, 'rgba(3,3,10,0)');
     x.fillStyle = dg; x.fillRect(px - rad, py - rad, rad * 2, rad * 2);
   }
   x.restore();
@@ -296,7 +296,7 @@ export function makeSolar(canvas, W, H, dpr = 1) {
   function drawSunNow(t) {
     const pulse = 1 + 0.03 * Math.sin(t / 2300);
     // Corona: a wide soft glow, a tighter bright one, faint streamers.
-    for (const [rad, a, col] of [[SUN_R * 5.2 * pulse, 0.16, '255,170,90'], [SUN_R * 2.6, 0.32, '255,200,120'], [SUN_R * 1.45, 0.55, '255,235,190']]) {
+    for (const [rad, a, col] of [[SUN_R * 4.6 * pulse, 0.1, '255,170,90'], [SUN_R * 2.4, 0.22, '255,200,120'], [SUN_R * 1.4, 0.42, '255,235,190']]) {
       const g = x.createRadialGradient(cx, cy, SUN_R * 0.9, cx, cy, rad);
       g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`);
       x.fillStyle = g; x.beginPath(); x.arc(cx, cy, rad, 0, TAU); x.fill();
@@ -306,7 +306,7 @@ export function makeSolar(canvas, W, H, dpr = 1) {
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * TAU, len = SUN_R * (1.9 + 0.5 * Math.sin(i * 2.3 + t / 3000));
       const g = x.createLinearGradient(Math.cos(a) * SUN_R, Math.sin(a) * SUN_R, Math.cos(a) * len, Math.sin(a) * len);
-      g.addColorStop(0, 'rgba(255,220,170,0.16)'); g.addColorStop(1, 'rgba(255,220,170,0)');
+      g.addColorStop(0, 'rgba(255,220,170,0.1)'); g.addColorStop(1, 'rgba(255,220,170,0)');
       x.strokeStyle = g; x.lineWidth = 10;
       x.beginPath(); x.moveTo(Math.cos(a) * SUN_R, Math.sin(a) * SUN_R); x.lineTo(Math.cos(a) * len, Math.sin(a) * len); x.stroke();
     }
@@ -325,6 +325,11 @@ export function makeSolar(canvas, W, H, dpr = 1) {
     x.save();
     x.beginPath(); x.arc(px, py, rad, 0, TAU); x.clip();
     x.drawImage(strip, off, 0, sh, sh, px - rad, py - rad, rad * 2, rad * 2);
+    if (p.tint) { // the project's own color, washed over its surface
+      x.globalCompositeOperation = 'soft-light'; x.globalAlpha = 0.55;
+      x.fillStyle = p.tint; x.fillRect(px - rad, py - rad, rad * 2, rad * 2);
+      x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1;
+    }
     x.restore();
     shade(x, px, py, rad, toSun, ATMOS[p.look]);
     if (p.ringed) ring(x, px, py, rad, tilt, 'front', p.look, toSun);
@@ -357,7 +362,9 @@ export function makeSolar(canvas, W, H, dpr = 1) {
     const bodies = [];
     // Orbits in name order, so a planet keeps its orbit as activity reshuffles the list.
     [...list].sort((p, q) => String(p.key || p.id).localeCompare(String(q.key || q.id))).forEach((pl, i) => {
-      const look = lookOf(pl.key || pl.id);
+      const fallback = lookOf(pl.key || pl.id);
+      const style = pl.style || { look: fallback, size: SIZE[fallback] || 1, rings: RINGED.has(fallback), color: null };
+      const look = style.look;
       const rx = 150 + (maxRx - 150) * (n === 1 ? 0.45 : i / (n - 1));
       const ry = rx * TILT;
       const seed = [...String(pl.key || pl.id)].reduce((a, c) => a + c.charCodeAt(0), 0);
@@ -366,11 +373,11 @@ export function makeSolar(canvas, W, H, dpr = 1) {
       const depth = Math.sin(a); // -1 far side, +1 near side
       const px = cx + Math.cos(a) * rx, py = cy + Math.sin(a) * ry;
       const scale = 0.82 + 0.22 * (depth + 1) / 2;
-      const rad = 21 * (SIZE[look] || 1) * (1 + Math.min(0.45, (pl.active || 0) * 0.12)) * scale;
+      const rad = 21 * style.size * scale; // its fixed size: activity shows in moons and firings, not by resizing
       const toSun = Math.atan2(cy - py, cx - px);
       const body = {
         kind: 'planet', id: pl.id, key: pl.key || pl.id, name: pl.name, look, seed, px, py, rad, toSun, depth,
-        spin: 0.004 + (seed % 5) * 0.0012, ringed: RINGED.has(look) && (pl.active || 0) >= 1, rx, ry,
+        spin: 0.004 + (seed % 5) * 0.0012, ringed: style.rings, tint: style.color ? hexToRgb(style.color) : null, rx, ry,
       };
       bodies.push(body);
       (pl.moons || []).forEach((m, j) => {

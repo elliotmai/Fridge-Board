@@ -14,16 +14,46 @@ import { MOON, STALE_MS, label, needsYou, readableTitles, system, whoseMove, wor
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 
-/** One color per planet, picked by its name so it never changes; its lane and feed lines match. No golds. */
+/** Planet colors (no golds). */
 export const PLANET_COLORS = ['#5ee0c0', '#ff9f6b', '#6bc4ff', '#f78fd8', '#b9b4d8', '#c48cff', '#7c8cff', '#8fe36b', '#ff7a7a'];
 export const OWNER_COLOR = { you: '#ff6b81', claude: '#7c8cff', nothing: '#5ee0c0' };
+
 /**
- * Colors for every planet the brain knows, handed out in name order so they
- * stay put as activity moves around and neighbors rarely match.
+ * Each project's planet, fixed so it always looks the same: its type (the
+ * surface tvSolar.js paints), size, rings and color. Keyed by repo or
+ * project name in lowercase. A project not listed gets one worked out from
+ * its name, which never changes either.
  */
-export function palette(nodes) {
-  const keys = [...new Set(nodes.filter((n) => ['repo', 'project', 'app', 'household'].includes(n.kind)).map((n) => n.key))].sort();
-  return new Map(keys.map((k, i) => [k, PLANET_COLORS[i % PLANET_COLORS.length]]));
+export const PLANET_STYLES = {
+  'fridge-board': { look: 'gas', size: 1.5, rings: true, color: '#c48cff' },
+  galaxyfarm: { look: 'terra', size: 1.2, rings: false, color: '#8fe36b' },
+  mykitchenhub: { look: 'desert', size: 1.0, rings: false, color: '#ff9f6b' },
+  muster: { look: 'ice', size: 1.1, rings: true, color: '#6bc4ff' },
+  'ticket-booth': { look: 'violet', size: 1.05, rings: false, color: '#f78fd8' },
+  'house-sensors': { look: 'ocean', size: 1.0, rings: false, color: '#5ee0c0' },
+  'pool-heater-monitor': { look: 'ocean', size: 1.0, rings: false, color: '#5ee0c0' },
+  'learnleaf-organizer': { look: 'terra', size: 0.95, rings: false, color: '#7c8cff' },
+  tripplan: { look: 'ocean', size: 1.1, rings: false, color: '#6bc4ff' },
+  sidequest: { look: 'desert', size: 0.9, rings: false, color: '#ff7a7a' },
+  journaltogether: { look: 'rock', size: 0.8, rings: false, color: '#b9b4d8' },
+  alcoholtracker: { look: 'desert', size: 0.8, rings: false, color: '#ff7a7a' },
+  'property-maintenance': { look: 'rock', size: 0.9, rings: false, color: '#b9b4d8' },
+  'znt-manager': { look: 'terra', size: 0.85, rings: false, color: '#5ee0c0' },
+  'cattle-graph': { look: 'rock', size: 0.75, rings: false, color: '#8fe36b' },
+  'aerologger.github.io': { look: 'ice', size: 0.95, rings: false, color: '#7c8cff' },
+  ourden: { look: 'violet', size: 0.9, rings: true, color: '#c48cff' },
+  'app-template': { look: 'rock', size: 0.7, rings: false, color: '#b9b4d8' },
+};
+const LOOKS = ['terra', 'gas', 'ice', 'desert', 'rock', 'violet', 'gas', 'ocean'];
+const hash = (str) => { let h = 2166136261; for (const c of String(str)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+
+/** A planet's fixed style from its node key (repo:owner/Name, project:…). */
+export function planetStyle(key) {
+  const name = String(key ?? '').replace(/^[a-z]+:/, '').split('/').pop().toLowerCase();
+  if (PLANET_STYLES[name]) return PLANET_STYLES[name];
+  const h = hash(name);
+  const look = LOOKS[h % LOOKS.length];
+  return { look, size: 0.8 + ((h >>> 8) % 5) * 0.1, rings: ['gas', 'ice', 'violet'].includes(look) && ((h >>> 4) & 1) === 1, color: PLANET_COLORS[(h >>> 12) % PLANET_COLORS.length] };
 }
 
 /** The latest event of any kind per node (private ones left out). */
@@ -73,17 +103,23 @@ const clip = (t, n) => {
 };
 
 /**
- * Sessions worth a lane: still going (working or waiting) or heard from in
- * the last `recentMs`. Waiting on you first, then the busiest and newest.
+ * Sessions worth a lane: everything that needs you (as the tally counts it),
+ * then what is still going or was heard from in the last `recentMs`.
+ * Waiting on you first, newest first.
  */
-export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 * HOUR } = {}) {
+export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 * HOUR, me = null } = {}) {
   const named = readableTitles(nodes, events);
   const planetOf = new Map(system(named).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
   const any = lastEvents(events);
   const moves = movesOf(named, events);
+  // Everything that needs you (the same list as the You count), however old;
+  // the rest only while working or lately heard from.
+  const needs = new Set(needsYou(named, events.filter((e) => !e.private), me, now).map((x) => x.node.id));
   const rows = named
     .filter((n) => MOON.has(n.kind))
     .filter((n) => {
+      if (needs.has(n.id)) return true;
+      if (moves.get(n.id)?.owner === 'you') return false; // gone stale: not counted, not shown
       const age = now - Date.parse(n.last_seen_at || 0);
       return (n.status === 'working' || n.status === 'waiting') ? age < 2 * 24 * HOUR : age < recentMs;
     })
@@ -111,11 +147,12 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
 
 /**
  * Whose move it is across the household's work, each piece counted once (a
- * thread's session and its chat are one): `you` is what Needs you lists,
+ * thread's session and its chat are one): `you` is what Needs you lists
+ * for `me` (the TV's owner; everyone's without),
  * `claude` what is still Claude's to do (heard from in the last 3 days),
  * `nothing` what finished today (since local midnight).
  */
-export function tally(nodes, events, now = Date.now()) {
+export function tally(nodes, events, now = Date.now(), me = null) {
   const moves = movesOf(nodes, events);
   const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
   const claude = new Set(); const done = new Set();
@@ -126,7 +163,7 @@ export function tally(nodes, events, now = Date.now()) {
     if (m?.owner === 'claude' && n.status !== 'failed' && now - seen < STALE_MS) claude.add(workKey(n));
     if (m?.owner === 'nothing' && seen >= midnight.getTime()) done.add(workKey(n));
   }
-  return { you: needsYou(nodes, events.filter((e) => !e.private), null, now).length, claude: claude.size, nothing: done.size };
+  return { you: needsYou(nodes, events.filter((e) => !e.private), me, now).length, claude: claude.size, nothing: done.size };
 }
 
 const WORD = {
@@ -143,8 +180,7 @@ export function feed(nodes, events, { max = 5 } = {}) {
   const named = readableTitles(nodes, events);
   const byId = new Map(named.map((n) => [n.id, n]));
   const planetOf = new Map(system(named).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
-  const colors = palette(nodes);
-  const colorOf = (key) => colors.get(key) || OWNER_COLOR.claude;
+  const colorOf = (key) => planetStyle(key).color;
   return [...events]
     .filter((e) => !e.private && byId.has(e.node_id))
     .sort((a, b) => String(b.at).localeCompare(String(a.at)))
@@ -168,13 +204,12 @@ export function feed(nodes, events, { max = 5 } = {}) {
 export function planets(nodes, events, now = Date.now(), { max = 7, moons = 4 } = {}) {
   const named = readableTitles(nodes, events);
   const moves = movesOf(nodes, events);
-  const colors = palette(nodes);
-  const colorOf = (key) => colors.get(key) || OWNER_COLOR.claude;
+  const colorOf = (key) => planetStyle(key).color;
   return system(named)
     .filter((p) => p.node.id !== 'other' && p.last && now - Date.parse(p.last) < 7 * 24 * HOUR)
     .slice(0, max)
     .map((p) => ({
-      id: p.node.id, key: p.node.key, name: label(p.node), color: colorOf(p.node.key), active: p.active,
+      id: p.node.id, key: p.node.key, name: label(p.node), color: colorOf(p.node.key), style: planetStyle(p.node.key), active: p.active,
       moons: p.moons
         .filter((m) => now - Date.parse(m.node.last_seen_at || 0) < 24 * HOUR)
         .slice(0, moons)

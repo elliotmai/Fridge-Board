@@ -6,7 +6,7 @@
  * and only the service role reads them, so this hands the TV a short summary:
  *
  *   { tickets: { open, items: [{ id, title, app, type, agent }] } | null,
- *     drinks: <number> | null }
+ *     drinks: <number> | null, prompts: <number> | null, me: <uid> | null }
  *
  * Only for a screen or person in the owner's household (boardGate, then the
  * household check): anyone can start a household, and ticket titles are the
@@ -17,10 +17,14 @@
  * signed in. Only the count, never what or when. Eli asked for it on the TV
  * (2026-12-03); it is their own number on screens they paired.
  *
+ * `prompts` is how many prompts the household's people sent their Claudes
+ * since `?since=` (the TV's local midnight). Prompts are private in the
+ * brain, so the TV can't count them itself: only the number leaves here.
+ *
  * Environment: SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY.
  */
 import { localDateTime, safeZone } from '../lib/drinks.mjs';
-import { adminRead, boardGate, householdOf } from '../lib/household.mjs';
+import { adminRead, boardGate, householdMembers, householdOf } from '../lib/household.mjs';
 import { isScreen } from '../lib/screens.mjs';
 import { rpc } from '../lib/notifyCenter.mjs';
 import { json } from '../lib/shared.mjs';
@@ -56,7 +60,17 @@ export async function drinksOn(uid, day, read = adminRead) {
   return rows.filter(Boolean).length;
 }
 
-const DEFAULTS = { gate: boardGate, people: owners, homeOf: householdOf, call: rpc, whose: drinker, count: drinksOn };
+/** How many prompts the household's people sent since `since` (an ISO time within the last two days). */
+export async function promptsSince(hid, since, { read = adminRead, members = householdMembers, now = Date.now() } = {}) {
+  const t = Date.parse(since);
+  if (!hid || !(t > now - 48 * 3600_000 && t <= now)) return null;
+  const ids = (await members(hid, read)).map((m) => m.id).filter((id) => /^[0-9a-f-]{36}$/i.test(String(id)));
+  if (!ids.length) return 0;
+  const rows = await read(`events?select=id&type=eq.prompt&at=gte.${encodeURIComponent(new Date(t).toISOString())}&owner_id=in.(${ids.join(',')})&limit=5000`, 'brain');
+  return rows.length;
+}
+
+const DEFAULTS = { gate: boardGate, people: owners, homeOf: householdOf, call: rpc, whose: drinker, count: drinksOn, prompts: promptsSince };
 
 export async function handle(req, deps = {}) {
   const d = { ...DEFAULTS, ...deps };
@@ -69,13 +83,19 @@ export async function handle(req, deps = {}) {
     const ownersHome = owner ? await d.homeOf(owner.id) : null;
     if (ownersHome && gate.household === ownersHome) tickets = ticketSummary(await d.call('tickets_list', { f: { status: 'Open' } }));
   } catch (e) { console.warn('[tv] tickets:', e.message); }
-  let drinks = null;
+  let drinks = null, me = null;
   try {
     const uid = gate.viaKey ? null : await d.whose(gate.user);
+    me = uid; // whose Needs you the TV counts: the person who paired it
     const tz = safeZone(new URL(req.url).searchParams.get('tz'));
     if (uid) drinks = await d.count(uid, localDateTime(new Date(), tz).date);
   } catch (e) { console.warn('[tv] drinks:', e.message); }
-  return json(200, { tickets, drinks }, { 'cache-control': 'no-store' });
+  let prompts = null;
+  try {
+    const since = new URL(req.url).searchParams.get('since');
+    if (gate.household && since) prompts = await d.prompts(gate.household, since);
+  } catch (e) { console.warn('[tv] prompts:', e.message); }
+  return json(200, { tickets, drinks, prompts, me }, { 'cache-control': 'no-store' });
 }
 
 export default (req) => handle(req);
