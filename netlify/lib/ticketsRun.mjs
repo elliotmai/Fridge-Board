@@ -3,7 +3,8 @@
  * five minutes), and the "it's done" notice every way of closing a ticket
  * shares:
  *
- *   file       new tickets get their LearnLeaf task and GitHub issue
+ *   file       new tickets get their LearnLeaf task and GitHub issue, and the
+ *              build routine is started at once
  *   close      a closed GitHub issue or a Completed LearnLeaf task closes its
  *              ticket and emails the submitter (once; Hive says if it changed)
  *   questions  a build question on an issue is emailed to the owner once
@@ -64,6 +65,7 @@ async function imageBase64(path, a = admin()) {
 export async function fileNew({ call = rpc, owner, now = new Date(), image = imageBase64, w = work } = {}) {
   const todo = await call('tickets_unfiled', {});
   let filed = 0;
+  const issues = [];
   for (const t of todo) {
     const fields = {};
     if (owner) {
@@ -77,11 +79,16 @@ export async function fileNew({ call = rpc, owner, now = new Date(), image = ima
           if (b64) images.push({ name: `${i + 1}-${String(p).split('/').pop().replace(/^[0-9]+-/, '')}`, base64: b64 });
         }
         fields.issueUrl = await w.fileIssue(t, images);
+        issues.push(`${t.app}: ${t.title} ${fields.issueUrl}`);
       } catch (e) { console.warn('[tickets] GitHub issue not filed:', e.message); }
     }
     if (Object.keys(fields).length) await call('tickets_update', { id: t.ticketId, t: fields });
     await call('tickets_filed', { id: t.ticketId });
     filed++;
+  }
+  // New issues start the build routine now, rather than at its next scheduled run.
+  if (issues.length) {
+    await w.startBuild(`New Ticket Booth issues:\n${issues.join('\n')}`).catch((e) => console.warn('[tickets] build routine not started:', e.message));
   }
   return filed;
 }

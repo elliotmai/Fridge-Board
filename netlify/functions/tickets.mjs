@@ -40,7 +40,7 @@ import { admin, adminRead } from '../lib/household.mjs';
 import { sendEmail } from '../lib/email.mjs';
 import { notify } from '../lib/notify.mjs';
 import { ADMIN_URL, buzz, resolveNotice } from '../lib/ticketsRun.mjs';
-import { answer, dashboard, label, learnleafApps } from '../lib/ticketsWork.mjs';
+import { answer, dashboard, label, learnleafApps, startBuild } from '../lib/ticketsWork.mjs';
 import { verifyPass } from '../lib/hiveAssertion.mjs';
 import { HIVE_PUBLIC_KEY } from '../../src/config/hive.js';
 import { isAppOrigin, json } from '../lib/shared.mjs';
@@ -176,7 +176,7 @@ export function newTicketEmail(t, links) {
 const DEFAULTS = {
   app: appFor, call: rpc, owner: ownerFromPass, people: owners, mail: sendEmail, upload: uploadLink, read: readLink,
   send: notify, who: (email) => target({ email }, { app: 'ticketbooth' }), uuid: randomUUID,
-  subjects: learnleafApps, board: dashboard, reply: answer, relabel: label,
+  subjects: learnleafApps, board: dashboard, reply: answer, relabel: label, build: startBuild,
 };
 
 /** The form's app list: the active subjects of the owner's LearnLeaf "Personal Projects", else Hive's own list. */
@@ -252,6 +252,8 @@ export async function handle(req, deps = {}) {
       if (action === 'answer') {
         if (!str(body.answer, 10000)) throw new BadRequest('Type an answer first');
         await d.reply(String(body.repo || ''), body.issue, str(body.answer, 10000));
+        // The answer re-queues the issue: start the build routine now.
+        await d.build(`The owner answered a question on ${body.repo}#${body.issue}.`).catch((e) => console.warn('[tickets] build routine not started:', e.message));
         return reply(200, { ok: true });
       }
       if (action === 'label') {

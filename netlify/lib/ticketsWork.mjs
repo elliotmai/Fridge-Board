@@ -150,6 +150,29 @@ export async function label(repo, n, { add = [], remove = [] }, { call = gh } = 
 }
 
 /** Ticket ids of closed ticket-booth issues (however they were closed). */
+/* ------------------------------------------------------ build routine -- */
+
+/** The Claude Code scheduled task that turns ticket-booth issues into draft PRs. */
+export const BUILD_ROUTINE = 'trig_019uuLx96MxvNCHuF8GVcjhE';
+
+/**
+ * Start the build routine now (instead of waiting for its fallback schedule).
+ * Needs TICKETS_BUILD_TOKEN, the routine's API token; without it this does
+ * nothing and returns false. `text` reaches the run as context.
+ */
+export async function startBuild(text, { f = fetch } = {}) {
+  const token = env('TICKETS_BUILD_TOKEN');
+  if (!token) return false;
+  const res = await f(`https://api.anthropic.com/v1/claude_code/routines/${BUILD_ROUTINE}/fire`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'anthropic-beta': 'experimental-cc-routine-2026-04-01', 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({ text: String(text || '').slice(0, 4000) }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) throw new Error(`Build routine answered ${res.status}`);
+  return true;
+}
+
 export async function closedTicketIds({ call = gh } = {}) {
   const items = await search(`org:${OWNER} label:${LABEL} state:closed type:issue`, call);
   return items.map((i) => /Ticket Booth:\**\s*([0-9]{6}-[0-9]+)/.exec(i.body || '')?.[1]).filter(Boolean);

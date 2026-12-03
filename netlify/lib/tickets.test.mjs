@@ -22,6 +22,7 @@ function world(answers = {}, extra = {}) {
     read: async (p) => `https://storage.example/read/${p}?token=t`,
     uuid: () => '00000000-0000-4000-8000-000000000000',
     subjects: async () => [],
+    build: async () => true,
     ...extra,
   };
   return { deps, calls, mails, buzzes };
