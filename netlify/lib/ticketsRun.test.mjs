@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { central, closeFinished, fileNew, mailQuestions } from './ticketsRun.mjs';
+import { answers, central, closeFinished, fileNew, mailQuestions, reviews, toBrain } from './ticketsRun.mjs';
 
 const OWNER = { id: 'o1', email: 'owner@example.com', name: 'Owner' };
 const T = { ticketId: '261203-36', app: 'Our Den', type: 'bug', title: 'Zoom', details: 'd', email: 'sub@example.com', name: 'Sam', status: 'Open', attachments: ['incoming/u/1-shot.png'] };
@@ -21,6 +21,7 @@ const fakeWork = (over = {}) => ({
   openQuestions: async () => [],
   dashboard: async () => ({ failing: [], needsInfo: [], inReview: [], backlog: [], later: [] }),
   startBuild: async (text) => { fakeWork.started = text; return 'https://claude.ai/code/session_run1'; },
+  requeueIssue: async (repo, n) => { fakeWork.requeued = `${repo}#${n}`; },
   ...over,
 });
 
@@ -34,7 +35,14 @@ test('a new ticket is claimed, then gets its task, issue and agent session', asy
   const d = db({ tickets_unfiled: [T], tickets_update: T, tickets_claim: true, tickets_list: [{ ...T, issueUrl: 'x' }, old, { ...old, ticketId: 'has', sessionUrl: 'https://claude.ai/code/session_old' }] });
   const n = await fileNew({ call: d.call, owner: OWNER, image: async () => 'QUJD', w: fakeWork() });
   assert.equal(n, 1);
-  assert.deepEqual(d.calls.map((c) => c.fn), ['tickets_unfiled', 'tickets_claim', 'tickets_update', 'tickets_update', 'tickets_list', 'tickets_update']);
+  assert.deepEqual(d.calls.map((c) => c.fn), ['tickets_unfiled', 'tickets_claim', 'tickets_update', 'tickets_update', 'tickets_list', 'tickets_update', 'tickets_brain']);
+  const rep = d.calls[6].args;
+  assert.equal(rep.owner, 'o1');
+  assert.equal(rep.p.node.key, 'ticket:261203-36');
+  assert.equal(rep.p.node.kind, 'session');
+  assert.equal(rep.p.node.attrs.url, 'https://claude.ai/code/session_run1', 'the Brain links to the agent');
+  assert.equal(rep.p.repo, 'elliotmai/ourden');
+  assert.equal(rep.p.event.next_owner, 'claude');
   assert.deepEqual(d.calls[5].args, { id: '261202-1', t: { sessionUrl: 'https://claude.ai/code/session_run1' } }, 'an older ticket with no agent link gets this run');
   assert.deepEqual(d.calls[3].args, { id: T.ticketId, t: { sessionUrl: 'https://claude.ai/code/session_run1' } }, 'the run’s session is saved on the ticket');
   assert.deepEqual(d.calls[2].args.t, { taskId: 'TB-261203-36', issueUrl: 'https://github.com/elliotmai/ourden/issues/9' });
@@ -50,7 +58,8 @@ test('a failing step does not stop the ticket being filed (tried once)', async (
   fakeWork.started = null;
   const w = fakeWork({ learnleafTask: async () => { throw new Error('down'); }, fileIssue: async () => { throw new Error('down'); } });
   assert.equal(await fileNew({ call: d.call, owner: OWNER, image: async () => null, w }), 1);
-  assert.deepEqual(d.calls.map((c) => c.fn), ['tickets_unfiled', 'tickets_claim']);
+  assert.deepEqual(d.calls.map((c) => c.fn), ['tickets_unfiled', 'tickets_claim', 'tickets_brain']);
+  assert.equal(d.calls[2].args.p.event.next_owner, 'you', 'an unfiled ticket needs the owner');
   assert.equal(fakeWork.started, null, 'no issue, no build run');
 });
 
@@ -133,4 +142,41 @@ test('closeIssue closes the issue as completed, and only GitHub issue links', as
   assert.deepEqual(sent[0], { path: '/repos/elliotmai/ourden/issues/9', init: { method: 'PATCH', body: { state: 'closed', state_reason: 'completed' } } });
   assert.equal(await closeIssue('https://github.com/someone/else/issues/1', { call }), false);
   assert.equal(await closeIssue('', { call }), false);
+});
+
+test('toBrain: a session per ticket, only GitHub repos, and a failure never throws', async () => {
+  const d = db({ tickets_brain: { ok: true } });
+  await toBrain(OWNER, { ...T, issueUrl: 'https://github.com/elliotmai/ourden/issues/9', sessionUrl: '' }, { type: 'done', status: 'done', owner: 'nothing', summary: 'Done' }, { call: d.call });
+  const p = d.calls[0].args.p;
+  assert.equal(p.node.status, 'done');
+  assert.equal(p.node.attrs.url, 'https://github.com/elliotmai/ourden/issues/9', 'no agent yet: the issue');
+  assert.equal(p.node.title, 'Ticket: Zoom (Our Den)');
+  assert.equal(await toBrain(null, T, { type: 'x' }, { call: d.call }), null, 'no owner, no report');
+  assert.equal(await toBrain(OWNER, T, { type: 'x', status: 'working', owner: 'claude', summary: 's' }, { call: async () => { throw new Error('down'); } }), null);
+});
+
+test('an answer on the issue sends it back to the agent and shows Claude working', async () => {
+  const issue = 'https://github.com/elliotmai/ourden/issues/9';
+  const d = db({ tickets_list: [{ ...T, issueUrl: issue }], tickets_update: T, tickets_brain: {} });
+  const qs = [
+    { key: 'q:a', repo: 'elliotmai/ourden', issue: 9, url: issue, question: 'The settings page', fromAgent: false },
+    { key: 'q:b', repo: 'elliotmai/ourden', issue: 10, url: 'x', question: 'Which page?\n---\n_Generated by [Claude Code](https://claude.ai/code)_', fromAgent: true },
+  ];
+  fakeWork.requeued = null;
+  assert.equal(await answers({ call: d.call, owner: OWNER, w: fakeWork({ openQuestions: async () => qs }) }), 1);
+  assert.equal(fakeWork.requeued, 'elliotmai/ourden#9');
+  assert.deepEqual(d.calls.find((c) => c.fn === 'tickets_update').args, { id: '261203-36', t: { sessionUrl: 'https://claude.ai/code/session_run1' } });
+  assert.equal(d.calls.find((c) => c.fn === 'tickets_brain').args.p.event.next_owner, 'claude');
+});
+
+test('a draft PR asks the owner once, in the Brain', async () => {
+  const issue = 'https://github.com/elliotmai/ourden/issues/9';
+  const d = db({ tickets_list: [{ ...T, issueUrl: issue }], tickets_first_seen: ({ keys }) => keys, tickets_brain: {} });
+  const board = { failing: [], needsInfo: [], backlog: [], later: [], inReview: [{ url: issue, pr: 12, prUrl: 'https://github.com/elliotmai/ourden/pull/12', sessionUrl: '' }] };
+  assert.equal(await reviews({ call: d.call, owner: OWNER, w: fakeWork({ dashboard: async () => board }) }), 1);
+  const p = d.calls.find((c) => c.fn === 'tickets_brain').args.p;
+  assert.equal(p.event.next_owner, 'you');
+  assert.equal(p.node.attrs.url, 'https://github.com/elliotmai/ourden/pull/12');
+  const seen = db({ tickets_list: [{ ...T, issueUrl: issue }], tickets_first_seen: [] });
+  assert.equal(await reviews({ call: seen.call, owner: OWNER, w: fakeWork({ dashboard: async () => board }) }), 0, 'already asked');
 });

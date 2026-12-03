@@ -16,15 +16,9 @@
  *                LearnLeaf task and GitHub issue follow within five minutes
  *                (netlify/functions/tickets-run.mjs).
  *
- * The household owner, from the admin page opened inside Hive (it sends a
- * Hive pass made for 'feedback' in x-hive-pass):
- *     admin      → { tickets, board }             open tickets (attachment links signed)
- *                and the build pipeline from GitHub
- *     resolve    { ticketId, quiet? } → { changed } marks it done and emails the
- *                submitter once (quiet: no email, for spam and duplicates)
- *     requeue    { ticketId }                     clears its build-pipeline state
- *     answer     { repo, issue, answer }           answers a build question (re-queues it)
- *     label      { repo, issue, add?, remove? }    "later" on or off
+ * There is no admin page: each ticket shows in Hive Brain as a session
+ * (netlify/lib/ticketsRun.mjs toBrain), questions are answered on the GitHub
+ * issue, and a ticket closes when its issue does.
  *
  * Ticket Booth's automation, with the app key Hive made it (x-hive-notify-key,
  * MADE_KEYS in notify.mjs):
@@ -40,9 +34,7 @@ import { admin, adminRead } from '../lib/household.mjs';
 import { sendEmail } from '../lib/email.mjs';
 import { notify } from '../lib/notify.mjs';
 import { ADMIN_URL, alertOwner, closeElsewhere, fileNew, resolveNotice } from '../lib/ticketsRun.mjs';
-import { answer, dashboard, label, learnleafApps, startBuild } from '../lib/ticketsWork.mjs';
-import { verifyPass } from '../lib/hiveAssertion.mjs';
-import { HIVE_PUBLIC_KEY } from '../../src/config/hive.js';
+import { learnleafApps } from '../lib/ticketsWork.mjs';
 import { isAppOrigin, json } from '../lib/shared.mjs';
 
 export const config = { path: '/api/tickets' };
@@ -150,33 +142,21 @@ export async function owners(read = adminRead) {
   return people.filter((p) => p.email).map((p) => ({ id: p.id, email: p.email, name: p.display_name || '' }));
 }
 
-/** The owner a Hive pass for 'feedback' belongs to, or null. */
-export async function ownerFromPass(req, { verify = verifyPass, list = owners, now = Date.now() } = {}) {
-  const pass = req.headers.get('x-hive-pass');
-  if (!pass) return null;
-  let claims;
-  try { claims = verify(pass, 'feedback', HIVE_PUBLIC_KEY, { now }); } catch (e) {
-    console.warn('[tickets] refused a pass:', e.message);
-    return null;
-  }
-  return (await list()).find((o) => o.id === claims.sub) || null;
-}
-
 /* ------------------------------------------------------------- emails -- */
 
 export function newTicketEmail(t, links) {
   let text = `Ticket ${t.ticketId}\nApp: ${t.app}\nType: ${t.type}\nFrom: ${t.name || '(no name)'} <${t.email}>\n\n${t.title}\n\n${t.details}\n`;
   if (links.length) text += `\nAttachments (links work for 7 days):\n${links.map((l) => `- ${l}`).join('\n')}\n`;
-  text += `\n---\nMark it resolved in the admin page to email the submitter that it's done:\n${ADMIN_URL}\n`;
+  text += `\n---\nFollow it in Hive Brain, where it shows as a session. Close the GitHub issue to close the ticket.\n${ADMIN_URL}\n`;
   return { subject: `[${t.app}] New ${t.type}: ${t.title}`, text, replyTo: t.email };
 }
 
 /* ------------------------------------------------------------ handler -- */
 
 const DEFAULTS = {
-  app: appFor, call: rpc, owner: ownerFromPass, people: owners, mail: sendEmail, upload: uploadLink, read: readLink,
+  app: appFor, call: rpc, people: owners, mail: sendEmail, upload: uploadLink, read: readLink,
   send: notify, who: (email) => target({ email }, { app: 'ticketbooth' }), uuid: randomUUID,
-  subjects: learnleafApps, board: dashboard, reply: answer, relabel: label, build: startBuild, file: fileNew, elsewhere: closeElsewhere,
+  subjects: learnleafApps, file: fileNew, elsewhere: closeElsewhere,
 };
 
 /** The form's app list: the active subjects of the owner's LearnLeaf "Personal Projects", else Hive's own list. */
@@ -240,7 +220,7 @@ export async function handle(req, deps = {}, context = null) {
         await Promise.all(people.map((p) => alertOwner(p, note, mail, d)));
       } catch (e) { console.error('[tickets] telling the owner failed:', e.message); }
       // File it now: LearnLeaf task, GitHub issue, and an agent (the build
-      // routine) whose session link shows on the board. After the answer
+      // routine) whose session shows in Hive Brain. After the answer
       // when the platform allows it, so the form isn't kept waiting.
       const filing = (async () => {
         const [owner] = await d.people().catch(() => []);
@@ -248,47 +228,6 @@ export async function handle(req, deps = {}, context = null) {
       })().catch((e) => console.warn('[tickets] filing at once failed (the five-minute run will):', e.message));
       if (context?.waitUntil) context.waitUntil(filing); else await filing;
       return reply(200, { ok: true, ticketId: ticket.ticketId });
-    }
-
-    /* The owner: the admin page inside Hive. */
-    if (['admin', 'resolve', 'requeue', 'answer', 'label'].includes(action)) {
-      const me = await d.owner(req);
-      if (!me) return reply(401, { ok: false, error: 'Open the admin page inside Hive, signed in as the household owner' });
-      if (action === 'admin') {
-        const open = await d.call('tickets_list', { f: { status: 'Open' } });
-        const tickets = await Promise.all(open.map(async (t) => ({
-          ...t, attachments: (await Promise.all((t.attachments || []).map((a) => d.read(a, 3600).catch(() => null)))).filter(Boolean),
-        })));
-        let board = null;
-        try { board = await d.board(); } catch (e) { console.warn('[tickets] dashboard unread:', e.message); }
-        return reply(200, { ok: true, tickets, board, generated: new Date().toISOString() });
-      }
-      if (action === 'answer') {
-        if (!str(body.answer, 10000)) throw new BadRequest('Type an answer first');
-        await d.reply(String(body.repo || ''), body.issue, str(body.answer, 10000));
-        // The answer re-queues the issue: start the build routine now.
-        try {
-          const sessionUrl = await d.build(`The owner answered a question on ${body.repo}#${body.issue}.`);
-          const issueUrl = `https://github.com/${body.repo}/issues/${body.issue}`;
-          const ticket = sessionUrl && (await d.call('tickets_list', { f: { status: 'Open' } }) || []).find((t) => t.issueUrl === issueUrl);
-          if (ticket) await d.call('tickets_update', { id: ticket.ticketId, t: { sessionUrl } });
-        } catch (e) { console.warn('[tickets] build routine not started:', e.message); }
-        return reply(200, { ok: true });
-      }
-      if (action === 'label') {
-        await d.relabel(String(body.repo || ''), body.issue, { add: Array.isArray(body.add) ? body.add : [], remove: Array.isArray(body.remove) ? body.remove : [] });
-        return reply(200, { ok: true });
-      }
-      if (action === 'requeue') {
-        const t = await d.call('tickets_update', { id: ticketId(body), t: { pipeline: '' } });
-        return t ? reply(200, { ok: true }) : reply(404, { ok: false, error: 'No such ticket' });
-      }
-      const out = await d.call('tickets_complete', { id: ticketId(body) });
-      if (!out) return reply(404, { ok: false, error: 'No such ticket' });
-      if (out.changed && body.quiet !== true) await resolveNotice(out.ticket, { ...d, owners: await d.people().catch(() => []) });
-      // Hive is the source of truth: closing here closes the issue and task too.
-      await d.elsewhere(out.ticket, { owner: me });
-      return reply(200, { ok: true, changed: out.changed });
     }
 
     /* Ticket Booth's automation, with its app key. */

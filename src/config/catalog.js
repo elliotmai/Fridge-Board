@@ -57,10 +57,9 @@ export const CATALOG = {
   // for subscriptions and ways to save (netlify/lib/finances.mjs). Never tracked by name, never in Hive Brain.
   finances: { name: 'Finances', color: '#0e5c55', glyph: 'wallet', audience: 'anyone', native: true, personal: true, blurb: 'Your subscriptions and recurring bills, found in your email, and where you could pay less.' },
   muster: { name: 'Muster', url: 'https://muster.flyingdoublemranch.com', color: '#24292f', glyph: 'pulse', audience: 'owner', blurb: 'Every project you have going, and what Claude is waiting on.' },
-  // Ticket Booth's admin page (passcode-protected): every app's bug reports and
-  // requests. The "Report a bug" links in each app still go to the public form.
-  feedback: { name: 'Feedback', url: 'https://tickets.flyingdoublemranch.com/admin', color: '#6b6f76', glyph: 'ticket', audience: 'owner', blurb: 'Bug reports and feature requests from every app.',
-    shortcuts: [{ label: 'Report a bug', path: 'https://tickets.flyingdoublemranch.com/' }] },
+  // Ticket Booth's form: report a bug or ask for a feature in any app. Each
+  // ticket then shows in Hive Brain as a session (there is no admin page).
+  feedback: { name: 'Feedback', url: 'https://tickets.flyingdoublemranch.com/', color: '#6b6f76', glyph: 'ticket', audience: 'owner', blurb: 'Report a bug or ask for a feature in any app. Follow it in Brain.' },
 };
 
 export const AUDIENCE = {
