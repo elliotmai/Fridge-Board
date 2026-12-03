@@ -4,7 +4,7 @@ import { callApi } from '@/data/api';
 import { demoMode } from '@/data/sources';
 import { useTick } from '@/hooks/useTick';
 import { householdMessage, pairAsScreen, supabase, useHiveUser } from './account';
-import { useBrain } from './brainData';
+import { BRAIN_PING, useBrain } from './brainData';
 import { SAMPLE_TICKETS, useDemoBrain } from './tvDemo';
 import { SolarCanvas } from './SolarCanvas';
 import { signals, useLiveBoard } from './widgets';
@@ -241,7 +241,8 @@ const ago = (at, now) => {
  * What /api/hive/tv adds: open tickets (only the owner's household gets
  * them), how many drinks the screen's owner logged today, and the
  * household's prompts today (private in the brain, so counted there).
- * Asked every 5 minutes, and again a moment after a drink is logged: the
+ * Asked every 5 minutes, at most every 30 seconds while the brain is busy
+ * (prompts), and again a moment after a drink is logged: the
  * database pings the private topic 'tv-drinks:<owner>' (no drink in it) on
  * any drink write (supabase/migrations/20261203060000_tv_drink_pings.sql).
  */
@@ -266,7 +267,14 @@ function useExtras(on) {
     loadRef.current = load;
     load();
     const id = setInterval(load, 5 * 60_000);
-    return () => { alive = false; loadRef.current = null; clearInterval(id); };
+    // Brain activity can change the prompt count: ask again, at most every 30 seconds.
+    let last = Date.now(), later = null;
+    const onBrain = () => {
+      if (later) return;
+      later = setTimeout(() => { later = null; last = Date.now(); load(); }, Math.max(2000, last + 30_000 - Date.now()));
+    };
+    window.addEventListener(BRAIN_PING, onBrain);
+    return () => { alive = false; loadRef.current = null; clearInterval(id); clearTimeout(later); window.removeEventListener(BRAIN_PING, onBrain); };
   }, [on]);
 
   // A drink logged anywhere shows in a couple of seconds.

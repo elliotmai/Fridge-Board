@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.11',
+    date: 'December 2026',
+    items: [
+      'TV and Brain: new sessions, firings in the solar system, Needs you changes and messages now show up within a second or so, instead of sometimes taking up to 30 seconds.',
+    ],
+  },
+  {
     version: '2026.12.03.10',
     date: 'December 2026',
     items: [
