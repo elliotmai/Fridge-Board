@@ -427,7 +427,10 @@ export function makeSolar(canvas, W, H, dpr = 1) {
   }
 
   /** The sky with every orbit drawn on it, composed again only when the planets change. */
-  function backdrop(orbits) {
+  function backdrop(planets) {
+    const seen = new Map(); // rx → the orbit, dim only if every planet on it is
+    for (const p of planets) seen.set(p.rx, { rx: p.rx, ry: p.ry, dim: (seen.get(p.rx)?.dim ?? true) && p.dim });
+    const orbits = [...seen.values()];
     const id = orbits.map((o) => `${o.rx.toFixed(1)}${o.dim ? 'd' : ''}`).join(',');
     if (back && id === backKey) return back;
     if (!back) back = canvasOf(Math.round(W * dpr), Math.round(H * dpr));
@@ -458,20 +461,34 @@ export function makeSolar(canvas, W, H, dpr = 1) {
     const maxRx = W / 2 - 80;
     const TILT = 0.58; // how far we look down on the plane
     const bodies = [];
-    // Orbits in name order, so a planet keeps its orbit as activity reshuffles the list.
-    [...list].sort((p, q) => String(p.key || p.id).localeCompare(String(q.key || q.id))).forEach((pl, i) => {
+    // A few shared orbits rather than one per planet, so planets never pile up:
+    // planets on one orbit are spaced evenly round it, and
+    // each orbit takes a share in proportion to its length. Name order, so a
+    // planet keeps its place as activity reshuffles the list.
+    const sorted = [...list].sort((p, q) => String(p.key || p.id).localeCompare(String(q.key || q.id)));
+    const K = Math.min(4, Math.max(1, Math.ceil(n / 8)));
+    const radii = K === 1 ? [150 + (maxRx - 150) * 0.55] : Array.from({ length: K }, (_, k) => 185 + (maxRx - 185) * k / (K - 1));
+    const total = radii.reduce((a, r) => a + r, 0);
+    const counts = radii.map((r) => Math.floor(n * r / total));
+    for (let k = K - 1, left = n - counts.reduce((a, c) => a + c, 0); left > 0; k = (k - 1 + K) % K, left--) counts[k]++; // spares go outermost first
+    const slot = []; // planet index → [orbit, place on it, planets on it]
+    counts.forEach((c, k) => { for (let j = 0; j < c; j++) slot.push([k, j, c]); });
+    const crowd = n > 14 ? Math.sqrt(14 / n) : 1; // a full sky draws them a little smaller
+    sorted.forEach((pl, i) => {
       const fallback = lookOf(pl.key || pl.id);
       const style = pl.style || { look: fallback, size: SIZE[fallback] || 1, rings: RINGED.has(fallback), color: null };
       const look = style.look;
-      const rx = 150 + (maxRx - 150) * (n === 1 ? 0.45 : i / (n - 1));
+      const [k, j, c] = slot[i];
+      const rx = radii[k];
       const ry = rx * TILT;
-      const seed = [...String(pl.key || pl.id)].reduce((a, c) => a + c.charCodeAt(0), 0);
-      const period = 0.000035 / Math.pow(rx / 150, 1.5); // Kepler: farther out, slower
-      const a = time * period + i * TAU * 0.618; // golden-angle spread round the sun
+      const seed = [...String(pl.key || pl.id)].reduce((a, ch) => a + ch.charCodeAt(0), 0);
+      // Every orbit turns at the same pace, so the whole system wheels round
+      // as one and planets on neighboring orbits never drift into each other;
+      // each orbit is set half a place round from the one inside it.
+      const a = time * 0.000012 + ((j + (k % 2) * 0.5) / c) * TAU;
       const depth = Math.sin(a); // -1 far side, +1 near side
       const px = cx + Math.cos(a) * rx, py = cy + Math.sin(a) * ry;
       const scale = 0.82 + 0.22 * (depth + 1) / 2;
-      const crowd = n > 10 ? Math.sqrt(10 / n) : 1; // every project shows, so a full sky draws them smaller
       const rad = 21 * style.size * scale * crowd; // its fixed size: activity shows in moons and firings, not by resizing
       const toSun = Math.atan2(cy - py, cx - px);
       const body = {
