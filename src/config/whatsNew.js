@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.16',
+    date: 'December 2026',
+    items: [
+      'Feedback: fixes for tickets now merge themselves once their checks pass, with no review step. You only hear about a ticket when its checks fail, a merge is refused, or the agent flags it as looking bogus or devious, and then it is your call.',
+    ],
+  },
+  {
     version: '2026.12.03.15',
     date: 'December 2026',
     items: [

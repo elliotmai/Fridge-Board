@@ -2,10 +2,11 @@
  * Every five minutes: Ticket Booth's follow-up work (netlify/lib/ticketsRun.mjs).
  * New tickets get their LearnLeaf task and GitHub issue, build questions
  * reach the owner and their answers go back to the agent, each run; closing
- * finished tickets and asking for PR reviews run on the half hour.
+ * finished tickets and merging green batch PRs (no review step) run on the
+ * half hour.
  * Never throws: a step that fails is tried next time.
  */
-import { answers, closeFinished, fileNew, mailQuestions, reviews } from '../lib/ticketsRun.mjs';
+import { answers, closeFinished, fileNew, mailQuestions, merges } from '../lib/ticketsRun.mjs';
 import { target } from './notify.mjs';
 import { owners } from './tickets.mjs';
 import { admin } from '../lib/household.mjs';
@@ -24,8 +25,8 @@ export default async () => {
   await step('questions', mailQuestions);
   await step('answers', answers);
   if (now.getUTCMinutes() % 30 < 5) {
+    await step('merged', merges);
     await step('closed', closeFinished);
-    await step('reviews', reviews);
   }
   if (Object.values(out).some((v) => v && (typeof v === 'string' || v > 0 || v.length))) console.log('[tickets-run]', JSON.stringify(out));
   return new Response(null, { status: 204 });
