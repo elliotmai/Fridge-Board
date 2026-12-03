@@ -459,3 +459,13 @@ test('a "Desktop session" takes the name of the thread it works for, or what it 
   assert.equal(out[2].title, 'All five crawlers are running.');
   assert.equal(out[3].title, 'galaxyfarm session', "a repo's session keeps its name");
 });
+
+test('a project left with no work is not a planet', async () => {
+  const { system } = await import('./brainModel.js');
+  const ns = [
+    { id: 'p', key: 'project:claude chats', kind: 'project', title: 'Claude chats' },
+    { id: 'r', key: 'repo:a/b', kind: 'repo', title: 'a/b' },
+    { id: 's', kind: 'session', parent_id: 'r', title: 'x', last_seen_at: '1' },
+  ];
+  assert.deepEqual(system(ns).map((p) => p.node.key), ['repo:a/b']);
+});

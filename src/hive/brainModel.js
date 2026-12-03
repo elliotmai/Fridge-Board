@@ -102,6 +102,10 @@ export function system(nodes, edges = []) {
     planets.delete(appId);
   }
 
+  // A project only holds work: one left with none (its chats moved to their
+  // real projects) is not a planet.
+  for (const [id, pl] of planets) if (pl.node.kind === 'project' && !pl.moons.length && !pl.apps?.length) planets.delete(id);
+
   const rank = (a, b) => b.active - a.active || String(b.last ?? '').localeCompare(String(a.last ?? ''));
   for (const pl of planets.values()) pl.moons.sort((a, b) => String(b.node.last_seen_at).localeCompare(String(a.node.last_seen_at)));
   const out = [...planets.values()].filter((p) => p.node.id !== 'other' || p.moons.length);
