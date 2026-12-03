@@ -263,7 +263,7 @@ const groupActions = [
   {
     name: 'farm_tank_matches',
     title: 'Find records for tank bulls',
-    description: "For bulls in the semen tanks whose straws aren't linked to a record: the farm's ancestor records and the cattle-graph breed catalog (Neo4j) animals that could be him, by registration number first, then name, and only in the straw's breed (or a breed we have in the tanks). Each with how sure (certain, likely, possible) and why. Then link with farm_tank_link.",
+    description: "For bulls in the semen tanks whose straws aren't linked to a record: the farm's ancestor records and the cattle-graph breed catalog animals that could be him, by registration number first, then name, and only in the straw's breed (or a breed we have in the tanks). Each with how sure (certain, likely, possible) and why. Then link with farm_tank_link.",
     inputSchema: { type: 'object', properties: { sire: { type: 'string', maxLength: 160, description: 'Only this bull (the straw name, or part of it).' } } },
     async run(ctx, args) {
       const sire = clip(args?.sire, 160);
