@@ -109,8 +109,9 @@ export function firings(events, nodes, now, windowMs = 4000) {
   return out;
 }
 
-/* Work that has ended (finished, failed) or gone quiet this long no longer asks anything of anyone. */
+/* Work that has ended (finished, failed): with no What's Next of its own, it asks nothing of anyone. */
 const ENDED = new Set(['done', 'failed']);
+/* An ask this old is marked stale on screen. It is never hidden: only an answer or Done ends it. */
 export const STALE_MS = 3 * DAY;
 /* Events that say a chat carried on (its Claude reported again), so the person must have answered. */
 const QUIET = new Set(['learned', 'tool', 'subagent_start', 'subagent_stop', 'end']);
@@ -179,8 +180,10 @@ export function whoseMove(nodes, events) {
 
 /**
  * Everything outstanding for one person: each piece of their work whose
- * move is theirs (whoseMove), once per piece of work, unless it failed,
- * was marked done without a What's Next, or has been quiet STALE_MS.
+ * move is theirs (whoseMove), once per piece of work, however old. An ask
+ * leaves only when the person answers it or marks it Done; a session's
+ * container stopping (status done) doesn't end it. Asks older than
+ * STALE_MS carry `stale: true` so screens can show them as old.
  * Without `me`, anyone's. Newest first, with the planet it belongs to.
  */
 export function needsYou(nodes, events, me = null, now = Date.now()) {
@@ -191,13 +194,11 @@ export function needsYou(nodes, events, me = null, now = Date.now()) {
     if (!MOON.has(n.kind) || (me && n.owner_id !== me)) continue;
     const m = moves.get(n.id);
     if (m?.owner !== 'you') continue;
-    // Finished or failed work asks nothing more (its twin may still hold the ask).
-    if (ENDED.has(n.status)) continue;
-    // An ask goes stale by its own age, not by the session reporting other things since.
+    // An ask is as old as its own YOU line, not the session's later chatter.
     const at = m.event?.at ?? n.last_seen_at;
-    if (at && now - Date.parse(at) > STALE_MS) continue;
+    const stale = Boolean(at && now - Date.parse(at) > STALE_MS);
     const k = workKey(n);
-    const item = { node: n, line: m.event?.next_line ?? null, at, planet: planets.get(n.id) ?? null };
+    const item = { node: n, line: m.event?.next_line ?? null, at, stale, planet: planets.get(n.id) ?? null };
     const had = best.get(k);
     // Show the node that asked (it holds the YOU line), else the most recent.
     const better = !had || (m.event && m.event.node_id === n.id && had.node.id !== m.event.node_id) ||

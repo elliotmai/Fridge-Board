@@ -237,10 +237,11 @@ test('needs you: only my work, everything whose latest What\'s Next is YOU, unti
     { id: 7, node_id: 'm6', at: '2026-11-01T10:00:00Z', next_owner: 'you', next_line: 'Long quiet' },
   ];
   const list = nv(ns, ev, 'me', Date.parse('2026-11-29T13:00:00Z'));
-  assert.deepEqual(list.map((x) => x.node.id), ['m1'], 'only live work; ended, quiet, cleared, a housemate\'s and a superseded ask do not count');
+  assert.deepEqual(list.map((x) => x.node.id), ['m1', 'm5', 'm6'], 'an ask stays, ended or quiet, until answered or cleared; a housemate\'s and a superseded ask do not count');
+  assert.deepEqual(list.map((x) => x.stale), [false, false, true], 'a long-quiet ask is marked stale, not hidden');
   assert.equal(list[0].line, 'Try the timeline');
   assert.equal(list[0].planet.id, 'r');
-  assert.equal(waitingCount(ns, ev, [{ to_user: 'me', read_at: null }, { to_user: 'me', read_at: 'x' }, { to_user: 'mate' }], 'me', Date.parse('2026-11-29T13:00:00Z')), 2);
+  assert.equal(waitingCount(ns, ev, [{ to_user: 'me', read_at: null }, { to_user: 'me', read_at: 'x' }, { to_user: 'mate' }], 'me', Date.parse('2026-11-29T13:00:00Z')), 4);
 });
 
 test('raw markup titles become readable, and links go to the work', async () => {
@@ -318,7 +319,7 @@ test('needs you empties as the person acts: answers, twins, chats moving on, cle
   ];
   const now = Date.parse('2026-12-03T12:00:00Z');
   let list = nv(ns, ev, 'me', now);
-  assert.deepEqual(list.map((x) => x.node.id), ['tc', 'c3'], 'twins count once; a chat that moved on and a cleared twin drop out');
+  assert.deepEqual(list.map((x) => x.node.id), ['tc', 's3'], 'twins count once; a stopped session keeps its ask; a chat that moved on and a cleared twin drop out');
   assert.equal(list[0].line, 'Approve the card');
   assert.equal(whoseMove(ns, ev).get('c2').owner, 'claude');
   assert.equal(whoseMove(ns, ev).get('c4').owner, 'nothing');
@@ -326,11 +327,14 @@ test('needs you empties as the person acts: answers, twins, chats moving on, cle
   // The person answers in the thread: the hook reports their prompt as Claude's move.
   const answered = [...ev, { id: 8, node_id: 'ts', at: '2026-12-03T10:20:00Z', type: 'prompt', next_owner: 'claude' }];
   list = nv(ns, answered, 'me', now);
-  assert.deepEqual(list.map((x) => x.node.id), ['c3']);
+  assert.deepEqual(list.map((x) => x.node.id), ['s3']);
   assert.equal(whoseMove(ns, answered).get('tc').owner, 'claude', 'the chat twin follows its session');
 
-  // Quiet for more than three days: no longer listed.
-  assert.deepEqual(nv(ns, ev, 'me', Date.parse('2026-12-07T12:00:00Z')), []);
+  // Quiet for more than three days: still listed, marked stale, until answered or Done.
+  const later = nv(ns, ev, 'me', Date.parse('2026-12-20T12:00:00Z'));
+  assert.deepEqual(later.map((x) => x.node.id), ['tc', 's3']);
+  assert.ok(later.every((x) => x.stale));
+  assert.ok(list.every((x) => !x.stale));
 });
 
 test('one app under several names is one planet, ignoring case, owner and kind', async () => {

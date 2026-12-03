@@ -114,12 +114,14 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
   const moves = movesOf(named, events);
   // Everything that needs you (the same list as the You count), however old;
   // the rest only while working or lately heard from.
-  const needs = new Set(needsYou(named, events.filter((e) => !e.private), me, now).map((x) => x.node.id));
+  const needList = needsYou(named, events.filter((e) => !e.private), me, now);
+  const needs = new Set(needList.map((x) => x.node.id));
+  const oldAsk = new Map(needList.filter((x) => x.stale).map((x) => [x.node.id, Math.floor((now - Date.parse(x.at)) / (24 * HOUR))]));
   const rows = named
     .filter((n) => MOON.has(n.kind))
     .filter((n) => {
       if (needs.has(n.id)) return true;
-      if (moves.get(n.id)?.owner === 'you') return false; // gone stale: not counted, not shown
+      if (moves.get(n.id)?.owner === 'you') return false; // someone else's ask: not counted, not shown
       const age = now - Date.parse(n.last_seen_at || 0);
       return (n.status === 'working' || n.status === 'waiting') ? age < 2 * 24 * HOUR : age < recentMs;
     })
@@ -130,7 +132,7 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
       const planet = planetOf.get(n.id) || null;
       const step = m?.event?.next_line || (last && last.type !== 'prompt' ? last.summary : '') || '';
       return {
-        id: n.id, title: clip(n.title, 70), owner: o, status: statusText(o, n, last),
+        id: n.id, title: clip(n.title, 70), owner: o, status: oldAsk.has(n.id) ? `Needs you · ${oldAsk.get(n.id)}d` : statusText(o, n, last), stale: oldAsk.has(n.id),
         planet: planet && planet.id !== 'other' ? label(planet) : null,
         color: OWNER_COLOR[o] || OWNER_COLOR.claude, // the same colors as the tally: you, claude, done
         step: clip(step, 90), at: n.last_seen_at, pulse: pulse(events, n.id, now), work: workKey(n),

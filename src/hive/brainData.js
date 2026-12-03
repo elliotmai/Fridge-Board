@@ -13,18 +13,22 @@ const NODE_COLS = 'id,key,kind,title,parent_id,owner_id,status,visibility,attrs,
 const EVENT_COLS = 'id,node_id,to_node_id,at,type,summary,next_owner,next_line,tokens,cost_usd,private';
 const KNOW_COLS = 'id,node_id,subject,title,body,source_url,status,superseded_by,verified_at,created_at,visibility';
 const DAYS = 14;
+/* What's Next lines are read further back than other events: an ask stays until it's answered or done. */
+const ASK_DAYS = 60;
 
 export async function loadBrain() {
   const sb = await supabase();
   const b = sb.schema('brain');
   const since = new Date(Date.now() - DAYS * 86_400_000).toISOString();
-  const [nodes, events, knowledge, edges] = await Promise.all([
+  const asks = new Date(Date.now() - ASK_DAYS * 86_400_000).toISOString();
+  const [nodes, recent, owned, knowledge, edges] = await Promise.all([
     b.from('nodes').select(NODE_COLS).order('last_seen_at', { ascending: false }).limit(2000).then(must),
     b.from('events').select(EVENT_COLS).gte('at', since).order('at', { ascending: false }).limit(5000).then(must),
+    b.from('events').select(EVENT_COLS).not('next_owner', 'is', null).lt('at', since).gte('at', asks).order('at', { ascending: false }).limit(3000).then(must),
     b.from('knowledge').select(KNOW_COLS).order('created_at', { ascending: false }).limit(2000).then(must),
     b.from('edges').select('src,dst,rel').limit(5000).then(must),
   ]);
-  return { nodes, events, knowledge, edges };
+  return { nodes, events: [...recent, ...owned], knowledge, edges };
 }
 
 /** Search what the brain knows (current facts first). */
