@@ -19,7 +19,7 @@ const fakeWork = (over = {}) => ({
   learnleafDone: async () => {},
   openQuestions: async () => [],
   dashboard: async () => ({ failing: [], needsInfo: [], inReview: [], backlog: [], later: [] }),
-  startBuild: async (text) => { fakeWork.started = text; return true; },
+  startBuild: async (text) => { fakeWork.started = text; return 'https://claude.ai/code/session_run1'; },
   ...over,
 });
 
@@ -32,7 +32,8 @@ test('a new ticket gets its task and issue, then is marked filed', async () => {
   const d = db({ tickets_unfiled: [T], tickets_update: T, tickets_filed: true });
   const n = await fileNew({ call: d.call, owner: OWNER, image: async () => 'QUJD', w: fakeWork() });
   assert.equal(n, 1);
-  assert.deepEqual(d.calls.map((c) => c.fn), ['tickets_unfiled', 'tickets_update', 'tickets_filed']);
+  assert.deepEqual(d.calls.map((c) => c.fn), ['tickets_unfiled', 'tickets_update', 'tickets_filed', 'tickets_update']);
+  assert.deepEqual(d.calls[3].args, { id: T.ticketId, t: { sessionUrl: 'https://claude.ai/code/session_run1' } }, 'the run’s session is saved on the ticket');
   assert.deepEqual(d.calls[1].args.t, { taskId: 'TB-261203-36', issueUrl: 'https://github.com/elliotmai/ourden/issues/9' });
   assert.deepEqual(fakeWork.images, [{ name: '1-shot.png', base64: 'QUJD' }]);
   assert.match(fakeWork.started, /Our Den: Zoom https:\/\/github\.com\/elliotmai\/ourden\/issues\/9/, 'the build routine starts at once');
@@ -86,15 +87,29 @@ test('digests: nothing before 8 AM Central; daily only with something to do; wee
 test('the build routine is fired with its token, or not at all without one', async () => {
   const { startBuild } = await import('./ticketsWork.mjs');
   const sent = [];
-  const f = async (url, init) => { sent.push({ url, init }); return { ok: true }; };
+  const f = async (url, init) => { sent.push({ url, init }); return { ok: true, json: async () => ({ type: 'routine_fire', claude_code_session_url: 'https://claude.ai/code/session_01abc' }) }; };
   delete process.env.TICKETS_BUILD_TOKEN;
   assert.equal(await startBuild('x', { f }), false);
   process.env.TICKETS_BUILD_TOKEN = 'tok';
-  assert.equal(await startBuild('New issues', { f }), true);
+  assert.equal(await startBuild('New issues', { f }), 'https://claude.ai/code/session_01abc');
+  assert.equal(await startBuild('x', { f: async () => ({ ok: true, json: async () => ({}) }) }), '');
   assert.match(sent[0].url, /\/v1\/claude_code\/routines\/trig_[A-Za-z0-9]+\/fire$/);
   assert.equal(sent[0].init.headers.authorization, 'Bearer tok');
   assert.equal(sent[0].init.headers['anthropic-beta'], 'experimental-cc-routine-2026-04-01');
   assert.deepEqual(JSON.parse(sent[0].init.body), { text: 'New issues' });
   await assert.rejects(startBuild('x', { f: async () => ({ ok: false, status: 401 }) }), /401/);
   delete process.env.TICKETS_BUILD_TOKEN;
+});
+
+test('the build board picks up the Claude session link from the PR', async () => {
+  const { dashboard } = await import('./ticketsWork.mjs');
+  process.env.TICKETS_GITHUB_TOKEN = 'tok';
+  const issue = { number: 9, title: 'Zoom', html_url: 'https://github.com/elliotmai/ourden/issues/9', repository_url: 'https://api.github.com/repos/elliotmai/ourden', labels: [{ name: 'in-progress' }] };
+  const pr = { number: 12, html_url: 'https://github.com/elliotmai/ourden/pull/12', repository_url: 'https://api.github.com/repos/elliotmai/ourden', draft: true,
+    body: 'Fixes #9\n\nhttps://claude.ai/code/session_01XYZ' };
+  const call = async (path) => ({ items: path.includes('type%3Apr') ? [pr] : [issue] });
+  const board = await dashboard({ call });
+  assert.equal(board.inReview[0].sessionUrl, 'https://claude.ai/code/session_01XYZ');
+  assert.equal(board.inReview[0].pr, 12);
+  delete process.env.TICKETS_GITHUB_TOKEN;
 });
