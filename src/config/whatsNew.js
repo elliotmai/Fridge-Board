@@ -10,6 +10,7 @@ export const WHATS_NEW = [
     date: 'December 2026',
     items: [
       'Brain and TV: answering a thread now clears its Needs you item every time, including answers passed along from the project chat and taps on a decision card.',
+      'Brain feed: each line now says in a few words what happened ("Merged orbit spacing fix", "Answered: Pick a design") instead of just started, replied or answered. Empty lines and repeats are left out.',
     ],
   },
   {
