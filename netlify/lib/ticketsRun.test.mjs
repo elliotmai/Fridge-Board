@@ -30,10 +30,12 @@ test('central time: day, hour and weekday in Chicago', () => {
 });
 
 test('a new ticket is claimed, then gets its task, issue and agent session', async () => {
-  const d = db({ tickets_unfiled: [T], tickets_update: T, tickets_claim: true });
+  const old = { ...T, ticketId: '261202-1', issueUrl: 'https://github.com/elliotmai/ourden/issues/1', sessionUrl: '' };
+  const d = db({ tickets_unfiled: [T], tickets_update: T, tickets_claim: true, tickets_list: [{ ...T, issueUrl: 'x' }, old, { ...old, ticketId: 'has', sessionUrl: 'https://claude.ai/code/session_old' }] });
   const n = await fileNew({ call: d.call, owner: OWNER, image: async () => 'QUJD', w: fakeWork() });
   assert.equal(n, 1);
-  assert.deepEqual(d.calls.map((c) => c.fn), ['tickets_unfiled', 'tickets_claim', 'tickets_update', 'tickets_update']);
+  assert.deepEqual(d.calls.map((c) => c.fn), ['tickets_unfiled', 'tickets_claim', 'tickets_update', 'tickets_update', 'tickets_list', 'tickets_update']);
+  assert.deepEqual(d.calls[5].args, { id: '261202-1', t: { sessionUrl: 'https://claude.ai/code/session_run1' } }, 'an older ticket with no agent link gets this run');
   assert.deepEqual(d.calls[3].args, { id: T.ticketId, t: { sessionUrl: 'https://claude.ai/code/session_run1' } }, 'the run’s session is saved on the ticket');
   assert.deepEqual(d.calls[2].args.t, { taskId: 'TB-261203-36', issueUrl: 'https://github.com/elliotmai/ourden/issues/9' });
   assert.deepEqual(fakeWork.images, [{ name: '1-shot.png', base64: 'QUJD' }]);
