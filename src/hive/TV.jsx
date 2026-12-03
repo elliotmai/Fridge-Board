@@ -287,6 +287,14 @@ function CrawlCard({ crawls: list }) {
     return () => clearInterval(id);
   }, [list.length]);
   const c = list[turn % list.length];
+  const prev = turn > 0 && list.length > 1 ? list[(turn - 1) % list.length] : null;
+  const row = (x, cls, key) => (
+    <div key={key} className={`row ${x.state} ${cls}`} aria-hidden={cls === 'out' || undefined}>
+      <div className="top"><b>{x.breed}</b>{x.pct != null && x.state === 'running' && <em>{x.pct}%</em>}</div>
+      <div className="line">{crawlLine(x)}</div>
+      <div className="bar"><i style={{ width: `${x.pct ?? 0}%` }} /></div>
+    </div>
+  );
   return (
     <div className="tv-crawl" aria-label="Breed crawls">
       <h3>
@@ -295,10 +303,10 @@ function CrawlCard({ crawls: list }) {
           <span className="dots" aria-hidden="true">{list.map((x) => <i key={x.id} className={x.id === c.id ? 'on' : ''} />)}</span>
         )}
       </h3>
-      <div key={c.id} className={`row ${c.state}`}>
-        <div className="top"><b>{c.breed}</b>{c.pct != null && c.state === 'running' && <em>{c.pct}%</em>}</div>
-        <div className="line">{crawlLine(c)}</div>
-        <div className="bar"><i style={{ width: `${c.pct ?? 0}%` }} /></div>
+      {/* The old breed sweeps out to the left as the next one sweeps in from the right. */}
+      <div className="crawl-slide">
+        {prev && prev.id !== c.id && row(prev, 'out', `out-${turn}`)}
+        {row(c, turn > 0 ? 'in' : '', `in-${turn}`)}
       </div>
     </div>
   );
