@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.23',
+    date: 'December 2026',
+    items: [
+      'TV: the sessions and Brain feed column now takes a third of the screen, the solar system gets the rest, and the bottom bar shows how many tickets are open instead of the subagent count. The drinks number is back, and a hiccup in the database no longer blanks the drinks or prompts numbers.',
+    ],
+  },
+  {
     version: '2026.12.03.22',
     date: 'December 2026',
     items: [

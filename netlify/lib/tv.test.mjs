@@ -80,4 +80,5 @@ test('prompts: the household’s people since the TV’s midnight, only the coun
   assert.match(asked, /^brain events\?select=id&type=eq\.prompt&at=gte\.2026-12-03T06%3A00%3A00\.000Z&owner_id=in\.\(11111111/);
   assert.equal(await promptsSince('h1', '2026-11-01T00:00:00Z', { read, members, now }), null);
   assert.equal(await promptsSince(null, '2026-12-03T06:00:00Z', { read, members, now }), null);
+  assert.equal(await promptsSince('h1', '2026-12-03T06:00:00Z', { read, members: async () => [], now }), null);
 });

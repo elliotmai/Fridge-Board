@@ -342,7 +342,7 @@ export function laneFor(event, nodes) {
 /**
  * Today's Claude and brain numbers for the sky's corner, counted from local
  * midnight: sessions that did anything, prompts and replies (counts only,
- * never words), subagents started, and facts the brain learned.
+ * never words), and facts the brain learned.
  */
 export function stats(nodes = [], events = [], knowledge = [], now = Date.now()) {
   const d = new Date(now); d.setHours(0, 0, 0, 0);
@@ -354,7 +354,6 @@ export function stats(nodes = [], events = [], knowledge = [], now = Date.now())
     sessions: new Set(today.filter((e) => ['session', 'thread', 'chat'].includes(kind.get(e.node_id))).map((e) => e.node_id)).size,
     prompts: count('prompt'),
     replies: count('reply'),
-    subagents: count('subagent_start') || new Set(today.filter((e) => kind.get(e.node_id) === 'subagent').map((e) => e.node_id)).size,
     facts: knowledge.filter((k) => Date.parse(k.created_at) >= since).length,
   };
 }

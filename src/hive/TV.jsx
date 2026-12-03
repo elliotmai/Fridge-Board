@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BatteryWarning, BeerStein, Brain, ChatsCircle, Cow, Cloud, CloudRain, CloudSun, Lightbulb, Megaphone, Pulse, Robot, Sun, Terminal, Television } from '@phosphor-icons/react';
+import { BatteryWarning, BeerStein, Brain, ChatsCircle, Cow, Cloud, CloudRain, CloudSun, Lightbulb, Megaphone, Pulse, Sun, Ticket, Terminal, Television } from '@phosphor-icons/react';
 import { callApi } from '@/data/api';
 import { demoMode } from '@/data/sources';
 import { useTick } from '@/hooks/useTick';
@@ -200,11 +200,11 @@ function Dashboard({ scale, demo }) {
         {brain && (
           <div className="tv-chips" aria-label="Today">
             <div className="tv-chip"><Terminal size={34} weight="duotone" /><b>{S.sessions}</b><span>sessions</span></div>
-            <div className="tv-chip"><ChatsCircle size={34} weight="duotone" /><b>{demo || extras.prompts == null ? S.prompts : extras.prompts}</b><span>prompts</span></div>
+            <div className="tv-chip"><ChatsCircle size={34} weight="duotone" /><b>{demo ? S.prompts : Math.max(extras.prompts ?? 0, S.prompts)}</b><span>prompts</span></div>
             <div className="tv-chip"><Brain size={34} weight="duotone" /><b>{S.replies}</b><span>replies</span></div>
-            <div className="tv-chip"><Robot size={34} weight="duotone" /><b>{S.subagents}</b><span>subagents</span></div>
+            {tickets?.open != null && <div className="tv-chip"><Ticket size={34} weight="duotone" /><b>{tickets.open}</b><span>ticket{tickets.open === 1 ? '' : 's'} open</span></div>}
             <div className="tv-chip"><Lightbulb size={34} weight="duotone" /><b>{S.facts}</b><span>learned</span></div>
-            {drinks != null && <div className="tv-chip drinks"><BeerStein size={34} weight="duotone" /><b>{drinks}</b><span>drink{drinks === 1 ? '' : 's'} today</span></div>}
+            {(drinks != null || me) && <div className="tv-chip drinks"><BeerStein size={34} weight="duotone" /><b>{drinks ?? '–'}</b><span>drink{drinks === 1 ? '' : 's'} today</span></div>}
           </div>
         )}
       </div>
@@ -318,17 +318,20 @@ function useExtras(on) {
   const loadRef = useRef(null);
   useEffect(() => {
     if (!on) return undefined;
-    let alive = true;
+    let alive = true, again = null;
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
     const num = (v) => (typeof v === 'number' ? v : null);
     const load = () => {
       const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
       return callApi(`/api/hive/tv?tz=${encodeURIComponent(tz)}&since=${encodeURIComponent(midnight.toISOString())}`).then((r) => {
-        if (!alive || !r.ok) return;
+        if (!alive) return;
+        if (!r.ok) { clearTimeout(again); again = setTimeout(() => loadRef.current?.(), 20_000); return; } // try again soon, keep what we had
         const who = r.data?.me || null;
-        setT({ tickets: r.data?.tickets || null, drinks: num(r.data?.drinks), prompts: num(r.data?.prompts), me: who, loaded: true });
+        // A reply with a blank (the database hiccuped) never wipes a number we already had.
+        setT((p) => ({ tickets: r.data?.tickets || p.tickets, drinks: num(r.data?.drinks) ?? (p.me === who ? p.drinks : null),
+                       prompts: num(r.data?.prompts) ?? p.prompts, me: who, loaded: true }));
         setMe(who);
-      });
+      }).catch(() => { if (alive) { clearTimeout(again); again = setTimeout(() => loadRef.current?.(), 20_000); } });
     };
     loadRef.current = load;
     load();
@@ -340,7 +343,7 @@ function useExtras(on) {
       later = setTimeout(() => { later = null; last = Date.now(); load(); }, Math.max(2000, last + 30_000 - Date.now()));
     };
     window.addEventListener(BRAIN_PING, onBrain);
-    return () => { alive = false; loadRef.current = null; clearInterval(id); clearTimeout(later); window.removeEventListener(BRAIN_PING, onBrain); };
+    return () => { alive = false; loadRef.current = null; clearInterval(id); clearTimeout(later); clearTimeout(again); window.removeEventListener(BRAIN_PING, onBrain); };
   }, [on]);
 
   // A drink logged anywhere shows in a couple of seconds.
@@ -351,10 +354,13 @@ function useExtras(on) {
     const subscribe = (sb) => {
       if (!alive) return;
       if (channel) sb.removeChannel(channel);
-      channel = sb.channel(`tv-drinks:${me}`, { config: { private: true } })
-        .on('broadcast', { event: 'drinks' }, ping)
+      // A channel we replaced or removed reports CLOSED too: only the current one may trigger a retry
+      // (without this, each resubscribe closed the last channel, which scheduled the next resubscribe, every 2 s).
+      const ch = sb.channel(`tv-drinks:${me}`, { config: { private: true } });
+      channel = ch;
+      ch.on('broadcast', { event: 'drinks' }, ping)
         .subscribe((status) => {
-          if (!alive) return;
+          if (!alive || channel !== ch) return;
           if (status === 'SUBSCRIBED') { if (tries > 0) ping(); tries = 0; }
           else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
             clearTimeout(retry); tries++;
@@ -374,7 +380,7 @@ function useExtras(on) {
 
 /* -------------------------------------------------------------- solar --- */
 
-const W = 1040, H = 872;
+const W = 1280, H = 872;
 
 /* The solar system is SolarCanvas (shared with the Brain app). */
 function Solar({ planets, fireRef, scale, still }) {
