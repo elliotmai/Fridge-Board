@@ -10,7 +10,7 @@
  *   ticker   the notices along the bottom
  */
 import { headline } from './brainHeadline.js';
-import { MOON, STALE_MS, label, needsYou, readableTitles, system, whoseMove, workKey } from './brainModel.js';
+import { MOON, STALE_MS, heldAsks, label, needsYou, readableTitles, system, whoseMove, workKey } from './brainModel.js';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -126,6 +126,7 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
     .filter((n) => {
       if (folded.has(n.id)) return false;
       if (needs.has(n.id)) return true;
+      if (moves.get(n.id)?.held) return false; // on hold: parked, counted apart, no lane
       if (moves.get(n.id)?.owner === 'you') return false; // someone else's ask: not counted, not shown
       const age = now - Date.parse(n.last_seen_at || 0);
       return (n.status === 'working' || n.status === 'waiting') ? age < 2 * 24 * HOUR : age < recentMs;
@@ -158,7 +159,8 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
  * thread's session and its chat are one): `you` is what Needs you lists
  * for `me` (the TV's owner; everyone's without),
  * `claude` what is still Claude's to do (heard from in the last 3 days),
- * `nothing` what finished today (since local midnight).
+ * `nothing` what finished today (since local midnight), and `held` the
+ * asks put on hold (in none of the others).
  */
 export function tally(nodes, events, now = Date.now(), me = null) {
   const moves = movesOf(nodes, events);
@@ -169,9 +171,10 @@ export function tally(nodes, events, now = Date.now(), me = null) {
     const m = moves.get(n.id);
     const seen = Math.max(Date.parse(n.last_seen_at || 0) || 0, Date.parse(m?.event?.at || 0) || 0);
     if (m?.owner === 'claude' && n.status !== 'failed' && now - seen < STALE_MS) claude.add(workKey(n));
-    if (m?.owner === 'nothing' && seen >= midnight.getTime()) done.add(workKey(n));
+    if (m?.owner === 'nothing' && !m.held && seen >= midnight.getTime()) done.add(workKey(n));
   }
-  return { you: needsYou(nodes, events.filter((e) => !e.private), me, now).length, claude: claude.size, nothing: done.size };
+  const open = events.filter((e) => !e.private);
+  return { you: needsYou(nodes, open, me, now).length, claude: claude.size, nothing: done.size, held: heldAsks(nodes, open, me, now).length };
 }
 
 /**

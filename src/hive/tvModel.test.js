@@ -37,9 +37,9 @@ test('lanes: waiting on you first, recent only, with planet and pulse', () => {
 });
 
 test('tally: outstanding for you and Claude, done today', () => {
-  assert.deepEqual(tally(nodes, events, NOW), { you: 1, claude: 1, nothing: 1 });
+  assert.deepEqual(tally(nodes, events, NOW), { you: 1, claude: 1, nothing: 1, held: 0 });
   const old = [{ id: 'x', kind: 'session', status: 'working', last_seen_at: at(60 * 30) }, { id: 'y', kind: 'session', status: 'done', last_seen_at: at(60 * 30) }];
-  assert.deepEqual(tally(old, [], NOW), { you: 0, claude: 1, nothing: 0 });
+  assert.deepEqual(tally(old, [], NOW), { you: 0, claude: 1, nothing: 0, held: 0 });
 });
 
 test('feed never shows prompts in words or private events', () => {
@@ -140,7 +140,7 @@ test('a thread and its chat count once, in lanes and the tally', () => {
   ];
   const ev = [{ id: 1, node_id: 'c', at: at(3), type: 'reply', next_owner: 'you', next_line: 'Look' }];
   assert.equal(lanes(ns, ev, NOW).length, 1);
-  assert.deepEqual(tally(ns, ev, NOW), { you: 1, claude: 0, nothing: 0 });
+  assert.deepEqual(tally(ns, ev, NOW), { you: 1, claude: 0, nothing: 0, held: 0 });
 });
 
 test('fireFor: moon to planet to sun, subagents pulse, aimed events cross', () => {
