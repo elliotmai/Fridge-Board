@@ -81,8 +81,6 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
   const planetOf = new Map(system(named).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
   const any = lastEvents(events);
   const moves = movesOf(named, events);
-  const colors = palette(nodes);
-  const colorOf = (key) => colors.get(key) || OWNER_COLOR.claude;
   const rows = named
     .filter((n) => MOON.has(n.kind))
     .filter((n) => {
@@ -98,7 +96,7 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
       return {
         id: n.id, title: clip(n.title, 70), owner: o, status: statusText(o, n, last),
         planet: planet && planet.id !== 'other' ? label(planet) : null,
-        color: o === 'you' ? OWNER_COLOR.you : o === 'nothing' ? OWNER_COLOR.nothing : planet && planet.id !== 'other' ? colorOf(planet.key) : OWNER_COLOR.claude,
+        color: OWNER_COLOR[o] || OWNER_COLOR.claude, // the same colors as the tally: you, claude, done
         step: clip(step, 90), at: n.last_seen_at, pulse: pulse(events, n.id, now), work: workKey(n),
       };
     });
@@ -192,6 +190,48 @@ export function planetFor(event, nodes) {
     if (['repo', 'project', 'app', 'household'].includes(n.kind)) return n.id;
   }
   return null;
+}
+
+const TO_BRAIN = new Set(['learned', 'decision', 'done']);
+
+/**
+ * The light an event sends across the solar system, as hops drawn one after
+ * another: `[{ from, to, kind }]`, each end 'sun', a planet id or a moon id
+ * from `shown` (planets()). The brain's rule (brainModel firings): an event
+ * travels from its node to the node it fired at, else up to its parent.
+ *  - a session (moon) reports to its project (planet), and the planet passes
+ *    it on to the sun (the brain);
+ *  - an event aimed at another session or project crosses between them;
+ *  - a subagent's event pulses on its session's moon, then goes on up;
+ *  - something learned or decided goes to the sun as kind 'brain'.
+ */
+export function fireFor(event, nodes, shown = []) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const planetIds = new Set(shown.map((p) => p.id));
+  const moonOf = new Map(shown.flatMap((p) => p.moons.map((m) => [m.id, p.id])));
+  const end = (id) => {
+    let n = byId.get(id);
+    for (let i = 0; n && i < 8; i++, n = byId.get(n.parent_id)) {
+      if (moonOf.has(n.id) || planetIds.has(n.id)) return n.id;
+    }
+    return 'sun';
+  };
+  const src = byId.get(event.node_id);
+  if (!src) return [];
+  const kind = TO_BRAIN.has(event.type) ? 'brain' : 'report';
+  const from = end(src.id);
+  const hops = [];
+  const up = (at) => { // from a moon to its planet, from a planet to the sun
+    if (moonOf.has(at)) { hops.push({ from: at, to: moonOf.get(at), kind }); at = moonOf.get(at); }
+    if (at !== 'sun') hops.push({ from: at, to: 'sun', kind });
+  };
+  if (src.kind === 'subagent' && from !== 'sun') hops.push({ from, to: from, kind: 'agent' });
+  const aimed = event.to_node_id && byId.has(event.to_node_id) ? end(event.to_node_id) : null;
+  if (aimed && aimed !== from && aimed !== 'sun' && moonOf.get(from) !== aimed) {
+    hops.push({ from, to: aimed, kind: 'link' });
+    if (kind === 'brain') up(aimed);
+  } else if (from !== 'sun') up(from);
+  return hops;
 }
 
 /** The session an event belongs to (a subagent's event counts for its session). */

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as mod from './tvModel.js';
-import { drift, feed, isNight, laneFor, lanes, planetFor, planets, pulse, stats, tally, ticker, tvClock } from './tvModel.js';
+import { drift, feed, fireFor, isNight, laneFor, lanes, planetFor, planets, pulse, stats, tally, ticker, tvClock } from './tvModel.js';
 
 const NOW = Date.parse('2026-12-03T16:00:00Z');
 const at = (min) => new Date(NOW - min * 60_000).toISOString();
@@ -124,4 +124,13 @@ test('a thread and its chat count once, in lanes and the tally', () => {
   const ev = [{ id: 1, node_id: 'c', at: at(3), type: 'reply', next_owner: 'you', next_line: 'Look' }];
   assert.equal(lanes(ns, ev, NOW).length, 1);
   assert.deepEqual(tally(ns, ev, NOW), { you: 1, claude: 0, nothing: 0 });
+});
+
+test('fireFor: moon to planet to sun, subagents pulse, aimed events cross', () => {
+  const shown = planets(nodes, events, NOW);
+  assert.deepEqual(fireFor({ node_id: 's1', type: 'reply' }, nodes, shown), [{ from: 's1', to: 'r1', kind: 'report' }, { from: 'r1', to: 'sun', kind: 'report' }]);
+  assert.deepEqual(fireFor({ node_id: 'a1', type: 'subagent_stop' }, nodes, shown).map((h) => `${h.from}>${h.to}:${h.kind}`), ['s1>s1:agent', 's1>r1:report', 'r1>sun:report']);
+  assert.deepEqual(fireFor({ node_id: 's1', type: 'reply', to_node_id: 'r2' }, nodes, shown), [{ from: 's1', to: 'r2', kind: 'link' }]);
+  assert.deepEqual(fireFor({ node_id: 'r2', type: 'learned' }, nodes, shown), [{ from: 'r2', to: 'sun', kind: 'brain' }]);
+  assert.deepEqual(fireFor({ node_id: 'nope' }, nodes, shown), []);
 });

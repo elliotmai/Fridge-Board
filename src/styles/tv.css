@@ -63,7 +63,7 @@
 .tv-lane p { margin: 2px 0 0; font-size: 20px; color: #a9a4d6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tv-lane .st { text-align: right; white-space: nowrap; }
 .tv-lane .st b { display: block; font-size: 23px; color: #edeaff; }
-.tv-lane.you .st b { color: #ff6b81; }
+.tv-lane .st b { color: var(--c); }
 .tv-lane .spark { height: 22px; display: flex; gap: 3px; align-items: flex-end; justify-content: flex-end; margin-top: 4px; }
 .tv-lane .spark i { width: 6px; border-radius: 2px; background: var(--c); }
 .tv-empty { font-size: 26px; color: #a9a4d6; padding: 30px 4px; }

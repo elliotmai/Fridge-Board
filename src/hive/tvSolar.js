@@ -268,7 +268,9 @@ function ring(x, px, py, rad, tilt, half, look, toSun) {
   if (half === 'front') return;
   x.save();
   x.translate(px, py);
-  x.rotate(toSun + Math.PI);
+  x.rotate(tilt); x.scale(1, 0.26); // only on the ring itself
+  x.beginPath(); x.arc(0, 0, outer, 0, TAU); x.arc(0, 0, inner, 0, TAU, true); x.clip('evenodd');
+  x.scale(1, 1 / 0.26); x.rotate(toSun + Math.PI - tilt);
   x.fillStyle = 'rgba(2,2,8,0.55)';
   x.fillRect(0, -rad * 0.9, outer, rad * 1.8 * 0.35);
   x.restore();
@@ -353,13 +355,14 @@ export function makeSolar(canvas, W, H, dpr = 1) {
     const maxRx = W / 2 - 80;
     const TILT = 0.58; // how far we look down on the plane
     const bodies = [];
-    list.forEach((pl, i) => {
+    // Orbits in name order, so a planet keeps its orbit as activity reshuffles the list.
+    [...list].sort((p, q) => String(p.key || p.id).localeCompare(String(q.key || q.id))).forEach((pl, i) => {
       const look = lookOf(pl.key || pl.id);
       const rx = 150 + (maxRx - 150) * (n === 1 ? 0.45 : i / (n - 1));
       const ry = rx * TILT;
       const seed = [...String(pl.key || pl.id)].reduce((a, c) => a + c.charCodeAt(0), 0);
-      const period = 0.00016 / Math.pow(rx / 150, 1.5); // Kepler: farther out, slower
-      const a = time * period + i * 2.4 + (seed % 97) * 0.05; // spread round the sun
+      const period = 0.000035 / Math.pow(rx / 150, 1.5); // Kepler: farther out, slower
+      const a = time * period + i * TAU * 0.618; // golden-angle spread round the sun
       const depth = Math.sin(a); // -1 far side, +1 near side
       const px = cx + Math.cos(a) * rx, py = cy + Math.sin(a) * ry;
       const scale = 0.82 + 0.22 * (depth + 1) / 2;
@@ -407,35 +410,58 @@ export function makeSolar(canvas, W, H, dpr = 1) {
       x.fillStyle = 'rgba(237,234,255,0.92)'; x.fillText(b.name, b.px, ly);
     }
 
-    // Reports: a comet of light from the planet into the sun, and a flare on the planet.
-    const at = new Map(bodies.filter((b) => b.kind === 'planet').map((b) => [b.id, b]));
+    // Firings (tvModel fireFor): light from one body to another, a comet on
+    // a gentle curve; a moon to its planet in its own color, anything into
+    // the sun warm white, something learned peach, one project to another
+    // violet. A subagent's firing is a ring pulsing out from its moon.
+    const where = new Map([['sun', { x: cx, y: cy, r: SUN_R }]]);
+    for (const b of bodies) {
+      if (b.kind === 'planet') where.set(b.id, { x: b.px, y: b.py, r: b.rad });
+      else where.set(b.id, { x: b.mx, y: b.my, r: b.mr });
+    }
     for (const f of fires) {
-      const b = at.get(f.id);
-      if (!b) continue;
       const k = (t - f.t0) / 1500;
       if (k < 0 || k > 1) continue;
-      const bend = 0.18;
+      const A = where.get(f.from), B = where.get(f.to);
+      if (!A || !B) continue;
+      const col = f.kind === 'agent' ? '160,255,220' : f.kind === 'link' ? '200,160,255' : f.kind === 'brain' ? '255,190,150' : f.to === 'sun' ? '255,240,220' : '170,200,255';
+      if (A === B) { // a pulse on the spot
+        for (const d of [0, 0.25]) {
+          const kk = Math.max(0, k - d);
+          x.strokeStyle = `rgba(${col},${0.8 * (1 - kk)})`; x.lineWidth = 2.5;
+          x.beginPath(); x.arc(A.x, A.y, A.r + 4 + kk * 26, 0, TAU); x.stroke();
+        }
+        continue;
+      }
+      const bend = f.to === 'sun' ? 0.18 : 0.3;
+      const mxp = (A.x + B.x) / 2 - (B.y - A.y) * bend, myp = (A.y + B.y) / 2 + (B.x - A.x) * bend;
       const point = (u) => {
-        const mxp = (b.px + cx) / 2 - (cy - b.py) * bend, myp = (b.py + cy) / 2 + (cx - b.px) * bend;
         const v = 1 - u;
-        return [v * v * b.px + 2 * v * u * mxp + u * u * cx, v * v * b.py + 2 * v * u * myp + u * u * cy];
+        return [v * v * A.x + 2 * v * u * mxp + u * u * B.x, v * v * A.y + 2 * v * u * myp + u * u * B.y];
       };
+      const size = f.to === 'sun' || f.kind === 'link' ? 4.5 : 3;
       const head = Math.min(1, k * 1.25);
       for (let s = 0; s < 14; s++) {
-        const u = head - s * 0.022;
+        const u = head - s * 0.024;
         if (u <= 0) break;
         const [qx, qy] = point(u);
         const a = (1 - s / 14) * (1 - k * 0.6);
-        x.fillStyle = `rgba(255,255,255,${0.75 * a})`;
-        x.beginPath(); x.arc(qx, qy, 4.5 * (1 - s / 16), 0, TAU); x.fill();
+        x.fillStyle = `rgba(${col},${0.8 * a})`;
+        x.beginPath(); x.arc(qx, qy, size * (1 - s / 16), 0, TAU); x.fill();
       }
       const [hx, hy] = point(head);
-      const hg = x.createRadialGradient(hx, hy, 0, hx, hy, 22);
-      hg.addColorStop(0, `rgba(200,220,255,${0.7 * (1 - k)})`); hg.addColorStop(1, 'rgba(200,220,255,0)');
-      x.fillStyle = hg; x.beginPath(); x.arc(hx, hy, 22, 0, TAU); x.fill();
-      const fg = x.createRadialGradient(b.px, b.py, b.rad, b.px, b.py, b.rad * (1.8 + k));
-      fg.addColorStop(0, `rgba(190,210,255,${0.5 * (1 - k)})`); fg.addColorStop(1, 'rgba(190,210,255,0)');
-      x.fillStyle = fg; x.beginPath(); x.arc(b.px, b.py, b.rad * (1.8 + k), 0, TAU); x.fill();
+      const hg = x.createRadialGradient(hx, hy, 0, hx, hy, size * 5);
+      hg.addColorStop(0, `rgba(${col},${0.7 * (1 - k)})`); hg.addColorStop(1, `rgba(${col},0)`);
+      x.fillStyle = hg; x.beginPath(); x.arc(hx, hy, size * 5, 0, TAU); x.fill();
+      // A flare where it leaves, and where it lands once it gets there.
+      const flare = (P, amt) => {
+        if (amt <= 0) return;
+        const fg = x.createRadialGradient(P.x, P.y, P.r, P.x, P.y, P.r * 2.2 + 6);
+        fg.addColorStop(0, `rgba(${col},${0.45 * amt})`); fg.addColorStop(1, `rgba(${col},0)`);
+        x.fillStyle = fg; x.beginPath(); x.arc(P.x, P.y, P.r * 2.2 + 6, 0, TAU); x.fill();
+      };
+      flare(A, 1 - k * 1.6);
+      if (B !== where.get('sun')) flare(B, head >= 1 ? 1 - (k - 0.8) / 0.2 : 0);
     }
   }
 

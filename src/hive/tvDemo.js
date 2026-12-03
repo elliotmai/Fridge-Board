@@ -27,6 +27,7 @@ function seed(now) {
     if (i % 2 === 0) events.push({ id: `a${i}`, node_id: `s${i}`, at: iso(8 + i * 6), type: 'subagent_start', summary: 'Explore' });
     events.push({ id: `w${i}`, node_id: `s${i}`, at: iso(1 + i * 6), type: 'reply', summary: SAID[i % SAID.length], next_owner: owner, next_line: line });
   });
+  nodes.push({ id: 'a0', key: 'subagent:0', kind: 'subagent', title: 'Explore', parent_id: 's0', status: 'working', last_seen_at: iso(2) });
   const knowledge = [1, 2, 3, 4].map((k) => ({ id: `k${k}`, created_at: iso(k * 20) }));
   return { nodes, events, knowledge, edges: [] };
 }
@@ -39,10 +40,15 @@ export function useDemoBrain(on) {
     let n = 0;
     const id = setInterval(() => {
       const i = Math.floor(Math.random() * 5);
-      const e = { id: `live${n++}`, node_id: `s${i}`, at: new Date().toISOString(), type: 'update', summary: SAID[n % SAID.length], seenAt: Date.now() };
+      const k = n++ % 6; // a mix: reports, a subagent, something learned, work aimed at another project
+      const e = {
+        id: `live${n}`, node_id: k === 2 ? 'a0' : `s${i}`, at: new Date().toISOString(), seenAt: Date.now(),
+        type: k === 2 ? 'subagent_stop' : k === 4 ? 'learned' : 'update', summary: SAID[n % SAID.length],
+        ...(k === 5 ? { to_node_id: `r${(i + 2) % REPOS.length}` } : {}),
+      };
       setData((d) => ({ ...d, events: [e, ...d.events], nodes: d.nodes.map((x) => (x.id === e.node_id ? { ...x, last_seen_at: e.at } : x)) }));
       setFresh((f) => [...f, e].slice(-40));
-    }, 2600);
+    }, 1800);
     return () => clearInterval(id);
   }, [on]);
   return { data, fresh, live: on };

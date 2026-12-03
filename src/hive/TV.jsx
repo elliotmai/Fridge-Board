@@ -8,7 +8,7 @@ import { useBrain } from './brainData';
 import { SAMPLE_TICKETS, useDemoBrain } from './tvDemo';
 import { makeSolar } from './tvSolar';
 import { signals, useLiveBoard } from './widgets';
-import { drift, feed, isNight, laneFor, lanes, planetFor, planets, stats, tally, ticker, tvClock } from './tvModel';
+import { drift, feed, fireFor, isNight, laneFor, lanes, planets, stats, tally, ticker, tvClock } from './tvModel';
 import '@/styles/tv.css';
 
 /**
@@ -117,12 +117,11 @@ function Dashboard({ scale, demo }) {
     for (const e of fresh) {
       if (seen.current.has(e.id)) continue;
       seen.current.add(e.id);
-      const p = planetFor(e, nodes);
-      if (p) solar.current?.(p);
+      solar.current?.(fireFor(e, nodes, P));
       const lane = laneFor(e, nodes);
       if (lane) setLit((m) => ({ ...m, [lane]: Date.now() }));
     }
-  }, [fresh, nodes]);
+  }, [fresh, nodes]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!Object.keys(lit).length) return undefined;
     const id = setTimeout(() => setLit((m) => Object.fromEntries(Object.entries(m).filter(([, t]) => Date.now() - t < LIT_MS))), LIT_MS);
@@ -237,6 +236,7 @@ function useExtras(on) {
 /* -------------------------------------------------------------- solar --- */
 
 const W = 1040, H = 872;
+const HOP_MS = 700, FIRE_MS = 1500;
 
 /**
  * The solar system (tvSolar.js draws it): the busiest planets on slow,
@@ -251,9 +251,10 @@ function Solar({ planets: list, fireRef, scale, still }) {
   state.current.list = list;
 
   useEffect(() => {
-    fireRef.current = (id) => {
+    fireRef.current = (hops) => { // one event's light, hop after hop (tvModel fireFor)
       const s = state.current;
-      if (s.fires.length < 12) s.fires.push({ id, t0: performance.now() });
+      const t0 = performance.now();
+      if (s.fires.length < 24) hops.forEach((h, i) => s.fires.push({ ...h, t0: t0 + i * HOP_MS }));
     };
     return () => { fireRef.current = null; };
   }, [fireRef]);
@@ -271,7 +272,7 @@ function Solar({ planets: list, fireRef, scale, still }) {
       if (t - last < gap) return;
       last = t;
       const s = state.current;
-      s.fires = s.fires.filter((f) => t - f.t0 < 1800);
+      s.fires = s.fires.filter((f) => t - f.t0 < FIRE_MS);
       solar.draw(t, s.list, s.fires, still);
     };
     raf = requestAnimationFrame(frame);
