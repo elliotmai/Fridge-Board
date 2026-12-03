@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.15',
+    date: 'December 2026',
+    items: [
+      'TV Brain feed: each line now starts with its project (like GalaxyFarm), never a session’s name or summary. Work with no project shows as Claude.',
+    ],
+  },
+  {
     version: '2026.12.03.14',
     date: 'December 2026',
     items: [

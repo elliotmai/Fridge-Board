@@ -228,3 +228,19 @@ test('chime: only for a new ask, never first look, at night or twice in 20s', ()
   assert.equal(chimeFor(['a|1'], ['a|1', 'b|1'], { now: T0, last: T0 - 5000 }), null);
   assert.deepEqual(askKeys(nodes, events, NOW).length, 1);
 });
+
+test('feed names the project, never the session title: twins, subagents, none', () => {
+  const ns = [
+    { id: 'r', key: 'repo:elliotmai/GalaxyFarm', kind: 'repo', title: 'elliotmai/GalaxyFarm', last_seen_at: at(1) },
+    { id: 'hook', key: 'session:h', kind: 'session', title: 'Search the whole catalog', status: 'working', last_seen_at: at(1), attrs: { url: 'https://claude.ai/code/project/x?thread=1' } },
+    { id: 'chat', key: 'chat:c', kind: 'chat', title: 'Search the catalog', parent_id: 'r', status: 'working', last_seen_at: at(1), attrs: { url: 'https://claude.ai/code/project/x?thread=1' } },
+    { id: 'sub', key: 'subagent:s', kind: 'subagent', title: 'Explore the crawler', parent_id: 'hook', status: 'working', last_seen_at: at(1) },
+    { id: 'lone', key: 'session:l', kind: 'session', title: 'Build the FlightWall for Christmas', status: 'working', last_seen_at: at(1) },
+  ];
+  const ev = [
+    { id: 1, node_id: 'hook', at: at(4), type: 'reply', summary: 'Linked 18 bulls.' },
+    { id: 2, node_id: 'sub', at: at(3), type: 'subagent_stop', summary: 'Found the bug.' },
+    { id: 3, node_id: 'lone', at: at(2), type: 'reply', summary: 'Wired the LEDs.' },
+  ];
+  assert.deepEqual(feed(ns, ev).map((x) => `${x.who}: ${x.text}`), ['Claude: Wired the LEDs', 'GalaxyFarm: Found the bug', 'GalaxyFarm: Linked 18 bulls']);
+});

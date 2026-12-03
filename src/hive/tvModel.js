@@ -114,12 +114,37 @@ const clip = (t, n) => {
  * then what is still going or was heard from in the last `recentMs`.
  * Waiting on you first, newest first.
  */
+/**
+ * The project (planet) each piece of work belongs to, by id. A session with
+ * no project of its own (a project thread's hook session, which starts above
+ * every checkout) takes the project of its twin: the connector chat with the
+ * same link, which names its repo or project. Work with neither has none.
+ */
+export function projectOf(named) {
+  const out = new Map();
+  for (const p of system(named)) if (p.node.id !== 'other') for (const m of p.moons) out.set(m.node.id, p.node);
+  const byUrl = new Map();
+  for (const n of named) {
+    const url = n.attrs?.url;
+    if (url && out.has(n.id) && !byUrl.has(url)) byUrl.set(url, out.get(n.id));
+  }
+  for (const n of named) {
+    if (out.has(n.id) || !MOON.has(n.kind)) continue;
+    const twin = n.attrs?.url && byUrl.get(n.attrs.url);
+    if (twin) out.set(n.id, twin);
+  }
+  return out;
+}
+
+/* Who a line is from when its work has no project: never the session's own title or summary. */
+const NO_PROJECT = 'Claude';
+
 /** The later of two ISO times ('' when neither). */
 const latest = (a, b) => { const x = String(a || ''), y = String(b || ''); return x > y ? x : y; };
 
 export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 * HOUR, me = null } = {}) {
   const named = readableTitles(nodes, events);
-  const planetOf = new Map(system(named).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
+  const planetOf = projectOf(named);
   const any = lastEvents(events);
   const moves = movesOf(named, events);
   // Everything that needs you (the same list as the You count), however old;
@@ -150,7 +175,7 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
       const step = m?.event?.next_line || (last && last.type !== 'prompt' ? last.summary : '') || '';
       return {
         id: n.id, title: clip(n.title, 70), owner: o, status: oldAsk.has(n.id) ? `Needs you · ${oldAsk.get(n.id)}d` : statusText(o, n, last), stale: oldAsk.has(n.id),
-        planet: planet && planet.id !== 'other' ? label(planet) : null,
+        planet: planet ? label(planet) : null,
         color: OWNER_COLOR[o] || OWNER_COLOR.claude, // the same colors as the tally: you, claude, done
         step: clip(step, 90), at: n.last_seen_at, work: workKey(n),
         // How recent, for the order within a group: when it asked you, or its latest activity.
@@ -203,7 +228,7 @@ export function tally(nodes, events, now = Date.now(), me = null) {
 export function feed(nodes, events, { max = 5 } = {}) {
   const named = readableTitles(nodes, events);
   const byId = new Map(named.map((n) => [n.id, n]));
-  const planetOf = new Map(system(named).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
+  const planetOf = projectOf(named);
   const colorOf = (key) => planetStyle(key).color;
   const shown = events.filter((e) => !e.private);
   const out = [];
@@ -214,8 +239,9 @@ export function feed(nodes, events, { max = 5 } = {}) {
     if (!n) continue;
     const said = headline(e, { node: n, events: shown });
     if (!said) continue;
-    const planet = planetOf.get(n.id) || (byId.get(n.parent_id) && !MOON.has(byId.get(n.parent_id).kind) ? byId.get(n.parent_id) : null);
-    const who = planet && planet.id !== 'other' ? label(planet) : clip(label(n), 28);
+    // A subagent's line is from its session's project.
+    const planet = planetOf.get(n.id) || (n.kind === 'subagent' ? planetOf.get(n.parent_id) : null) || null;
+    const who = planet ? clip(label(planet), 28) : NO_PROJECT;
     const asks = e.type !== 'prompt' && e.next_owner === 'you' && e.next_line ? ` · YOU: ${e.next_line}` : '';
     const text = clip(`${said}${asks}`, 110);
     const same = `${who}|${text}`;
