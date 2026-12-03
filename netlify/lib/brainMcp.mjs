@@ -284,6 +284,8 @@ Household members' Claudes can message each other:
 - When the person asks you to tell a housemate something, or to pass something on to their Claude, call message with the housemate's name. To answer a message, pass its id as reply_to.
 - A message is read by the other person's Claude, so write it as a short note to them, and never put secrets in it.
 
+When the person answers something another thread, session or chat asked them (its What's Next said YOU) but tells you instead, call answered with that work's link or project thread id, so it leaves their Needs you list, and pass the answer on to that thread if you can.
+
 The household's apps, as the person you're talking to (they see and change only what they could in the app):
 - Wander trips: wander_trips and wander_trip read them; wander_create_trip makes a new one (the person as owner, Wander friends as travelers); wander_add_travel, wander_add_stay, wander_add_event and wander_add_idea add to them. For a flight confirmation email or screenshot, find the trip by its dates and destination, then draft one leg per flight. If no trip fits, offer to create one first.
 - Wander changes: wander_change edits or removes travel, a stay, an event, an idea or a trip (ids from wander_trip); wander_trip_summary gives a trip at a glance, with the nights that have no stay and the days with nothing planned.
@@ -418,8 +420,31 @@ export const TOOLS = [
     },
     annotations: { title: 'Record a household decision', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
+  {
+    name: 'answered',
+    title: 'Mark an ask as answered',
+    description: "The person answered something another thread, session or chat asked them (its What's Next said YOU), but told you instead of it: mark that ask answered so it leaves their Needs you list. Give the asking work's link (a project thread, Claude Code session or chat address) or its project thread id (cmsg_...). Also pass the person's answer on to that thread if you can, so it can act on it.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        link: { type: 'string', maxLength: 300, description: "The asking work's claude.ai address, if you have it." },
+        thread: { type: 'string', maxLength: 80, description: 'Or its project thread id, cmsg_...' },
+        note: { type: 'string', maxLength: 300, description: 'What they answered, in a short line (never secrets or personal-app contents).' },
+      },
+    },
+    annotations: { title: 'Mark an ask as answered', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
   ...ACTION_TOOLS,
 ];
+
+/** The arguments `answered` sends: a link, a project thread id (also read out of a link), and a note. Null when neither names the work. */
+export function answeredFrom(a) {
+  const link = str(a.link, 300) || null;
+  const thread = str(a.thread, 80) || (link && /[?&]thread=(cmsg_[A-Za-z0-9]{10,60})\b/.exec(link)?.[1]) || null;
+  if (!link && !thread) return null;
+  if (thread && !/^cmsg_[A-Za-z0-9]{10,60}$/.test(thread)) return null;
+  return { link, thread, note: str(a.note, 300) || null };
+}
 
 const str = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : undefined);
 const when = (t) => (t ? new Date(t).toISOString().slice(0, 16).replace('T', ' ') + 'Z' : '');
@@ -562,6 +587,18 @@ export async function callTool(name, a, { call, h }) {
       return text(`Hive Brain didn't take the decision: ${e.message}`, true);
     }
     return text(`Recorded the decision "${r.title}" (${r.subject}). chat_id: ${r.p.node.key}`);
+  }
+  if (name === 'answered') {
+    const args = answeredFrom(a);
+    if (!args) return text('answered needs the asking work: its claude.ai link or its project thread id (cmsg_...).', true);
+    try {
+      const hits = await rpc(call, 'key_answered', { key_hash: h, ...args });
+      if (!hits) return text("Nothing of this person's in Hive Brain has that link, so nothing changed. Check the link or thread id.", true);
+      return text('Marked answered: it leaves their Needs you list. Pass their answer on to that thread too, if you can.');
+    } catch (e) {
+      if (e instanceof Revoked) throw e;
+      return text(`Hive Brain didn't take it: ${e.message}`, true);
+    }
   }
   return null;
 }
