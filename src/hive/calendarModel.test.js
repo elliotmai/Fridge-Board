@@ -41,3 +41,21 @@ test('account legend: yours first, once each; no gold in the palette', () => {
   assert.deepEqual(a.map((x) => x.id), ['y', 'x']);
   assert.ok(!Object.keys(ACCOUNT_COLORS).some((k) => /gold|brass|yellow/.test(k)));
 });
+
+import { formFor, payloadOf, toInput } from './calendarModel.js';
+
+test('the event form starts sensibly and turns into what the server wants', () => {
+  const now = new Date(2026, 11, 3, 14, 20);
+  const today = formFor(null, now, now);
+  assert.equal(today.start, '2026-12-03T15:00');
+  assert.equal(today.end, '2026-12-03T16:00');
+  const later = formFor(null, new Date(2026, 11, 8), now);
+  assert.equal(later.start, '2026-12-08T09:00');
+  const allDay = formFor({ title: 'Sale', allDay: true, start: '2026-12-04', end: '2026-12-06', location: '' });
+  assert.deepEqual([allDay.allDay, allDay.startDay, allDay.endDay], [true, '2026-12-04', '2026-12-05']); // Google's end is exclusive
+  const timed = formFor({ title: 'Dentist', allDay: false, start: new Date(2026, 11, 4, 15).toISOString(), end: new Date(2026, 11, 4, 16).toISOString(), location: 'Park' });
+  assert.equal(timed.start, '2026-12-04T15:00');
+  assert.deepEqual(payloadOf({ ...timed, title: ' Dentist ' }, 'America/Chicago'), { title: 'Dentist', location: 'Park', allDay: false, start: '2026-12-04T15:00', end: '2026-12-04T16:00', timeZone: 'America/Chicago' });
+  assert.deepEqual(payloadOf(allDay, 'x'), { title: 'Sale', location: '', allDay: true, start: '2026-12-04', end: '2026-12-05' });
+  assert.equal(toInput(new Date(2026, 0, 2, 3, 4)), '2026-01-02T03:04');
+});

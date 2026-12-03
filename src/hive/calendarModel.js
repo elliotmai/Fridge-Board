@@ -69,3 +69,35 @@ export function accountsIn(events) {
 }
 
 export { parseDate };
+
+const pad = (n) => String(n).padStart(2, '0');
+/** A Date as the value of a datetime-local input. */
+export const toInput = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+/**
+ * The Add/Edit event form's starting values: from an event, or for a new one
+ * on `day` (an hour from now if that's today, else 9 AM).
+ */
+export function formFor(event, day, now = new Date()) {
+  if (event) {
+    if (event.allDay) {
+      const last = eventDays(event).last;
+      return { title: event.title === '(No title)' ? '' : event.title, allDay: true, startDay: event.start, endDay: iso(last), start: `${event.start}T09:00`, end: `${event.start}T10:00`, location: event.location || '' };
+    }
+    const s = new Date(event.start), e = new Date(event.end);
+    return { title: event.title, allDay: false, startDay: iso(startOf(s)), endDay: iso(startOf(s)), start: toInput(s), end: toInput(e), location: event.location || '' };
+  }
+  const d = startOf(day || now);
+  const sameDay = iso(d) === iso(startOf(now));
+  const s = new Date(d); s.setHours(sameDay ? Math.min(now.getHours() + 1, 22) : 9, 0, 0, 0);
+  const e = new Date(s); e.setHours(s.getHours() + 1);
+  return { title: '', allDay: false, startDay: iso(d), endDay: iso(d), start: toInput(s), end: toInput(e), location: '' };
+}
+
+/** What the server is sent for a form (netlify/lib/googleCalendar.mjs eventBody). */
+export function payloadOf(form, timeZone) {
+  const base = { title: form.title.trim(), location: form.location.trim() };
+  return form.allDay
+    ? { ...base, allDay: true, start: form.startDay, end: form.endDay || form.startDay }
+    : { ...base, allDay: false, start: form.start, end: form.end, timeZone };
+}

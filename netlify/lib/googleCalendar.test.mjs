@@ -98,3 +98,62 @@ test('household: only other members\' shared accounts are read, as them', async 
   assert.ok(contexts[OTHER].calls.some((s) => /share_household/.test(s))); // the other person's rows only when shared
   assert.ok(!contexts[UID].calls.some((s) => /share_household/.test(s)));
 });
+
+import { changeEvent, createEvent, deleteEvent, eventBody, writableCalendars } from './googleCalendar.mjs';
+
+test('event bodies: all-day end is the day after, timed needs a zone, bad input is a 400', () => {
+  assert.deepEqual(eventBody({ title: ' Sale ', allDay: true, start: '2026-12-04', end: '2026-12-05', location: 'Barn' }),
+    { summary: 'Sale', location: 'Barn', start: { date: '2026-12-04' }, end: { date: '2026-12-06' } });
+  assert.deepEqual(eventBody({ title: 'One day', allDay: true, start: '2026-12-31' }).end, { date: '2027-01-01' });
+  const timed = eventBody({ title: 'Dentist', start: '2026-12-04T15:00', end: '2026-12-04T16:00', timeZone: 'America/Chicago' });
+  assert.deepEqual(timed.start, { dateTime: '2026-12-04T15:00:00', timeZone: 'America/Chicago' });
+  assert.throws(() => eventBody({ title: '', allDay: true, start: '2026-12-04' }), /name/);
+  assert.throws(() => eventBody({ title: 'x', start: '2026-12-04T15:00', end: '2026-12-04T16:00' }), /time zone/);
+  assert.throws(() => eventBody({ title: 'x', start: '2026-12-04T16:00', end: '2026-12-04T15:00', timeZone: 'America/Chicago' }), /end after/);
+  assert.throws(() => eventBody({ title: 'x', allDay: true, start: '2026-12-05', end: '2026-12-04' }), /before/);
+  assert.deepEqual(eventBody({ title: 'Renamed' }, { partial: true }), { summary: 'Renamed' }); // an edit sends only what changed
+});
+
+/** A fake Google that records writes. */
+function writer(status = 200) {
+  const calls = [];
+  const f = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method || 'GET', body: (() => { try { return JSON.parse(init.body); } catch { return null; } })() });
+    if (String(url).includes('oauth2.googleapis.com/token')) return json({ access_token: 'at' });
+    if (String(url).includes('/calendarList')) return json({ items: [
+      { id: 'me@x.com', summary: 'Me', primary: true, accessRole: 'owner', selected: true },
+      { id: 'fam', summary: 'Family', accessRole: 'reader', selected: true },
+    ] });
+    if ((init.method || 'GET') === 'DELETE') return { ok: status < 300, status: status < 300 ? 204 : status, json: async () => ({}) };
+    return json({ id: 'new1', htmlLink: 'https://g/new1' }, status < 300, status);
+  };
+  f.calls = calls;
+  return f;
+}
+const ownCtx = () => ctxFor([{ id: 'a1', email: 'me@x.com', color: 'sky', token_cipher: seal('r'.repeat(30)) }]);
+
+test('add, change and delete an event on your own account', async () => {
+  const f = writer();
+  const made = await createEvent(ownCtx(), { accountId: 'a1', calendarId: 'me@x.com', title: 'Dentist', start: '2026-12-04T15:00', end: '2026-12-04T16:00', timeZone: 'America/Chicago' }, { f });
+  assert.equal(made.id, 'new1');
+  const post = f.calls.find((c) => c.method === 'POST' && c.url.includes('/events'));
+  assert.match(post.url, /calendars\/me%40x\.com\/events$/);
+  assert.equal(post.body.summary, 'Dentist');
+  await changeEvent(ownCtx(), { accountId: 'a1', calendarId: 'me@x.com', eventId: 'abc123', title: 'Dentist (moved)' }, { f });
+  assert.ok(f.calls.some((c) => c.method === 'PATCH' && /events\/abc123$/.test(c.url) && c.body.summary === 'Dentist (moved)'));
+  await deleteEvent(ownCtx(), { accountId: 'a1', calendarId: 'me@x.com', eventId: 'abc123' }, { f });
+  assert.ok(f.calls.some((c) => c.method === 'DELETE'));
+  await assert.rejects(changeEvent(ownCtx(), { accountId: 'a1', calendarId: 'me@x.com', eventId: 'abc123' }, { f }), /Nothing to change/);
+  await assert.rejects(deleteEvent(ownCtx(), { accountId: 'a1', calendarId: '../x', eventId: 'abc' }, { f }), /can’t be found/);
+});
+
+test('someone else\'s account can\'t be written to, and Google refusing is explained', async () => {
+  const nobody = { person: { uid: UID }, as: (fn) => fn(() => Promise.resolve([])) };
+  await assert.rejects(createEvent(nobody, { accountId: 'zz', calendarId: 'c', title: 'x', allDay: true, start: '2026-12-04' }, { f: writer() }), /isn’t yours/);
+  await assert.rejects(createEvent(ownCtx(), { accountId: 'a1', calendarId: 'fam', title: 'x', allDay: true, start: '2026-12-04' }, { f: writer(403) }), /won’t let/);
+});
+
+test('only calendars you can write to are offered', async () => {
+  const out = await writableCalendars(ownCtx(), { f: writer() });
+  assert.deepEqual(out[0].calendars.map((c) => c.id), ['me@x.com']);
+});
