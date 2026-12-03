@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.10',
+    date: 'December 2026',
+    items: [
+      'TV: your drink count goes up a couple of seconds after you log a drink, instead of up to 5 minutes later.',
+    ],
+  },
+  {
     version: '2026.12.03.9',
     date: 'December 2026',
     items: [
