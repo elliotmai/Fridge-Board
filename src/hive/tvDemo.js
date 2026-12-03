@@ -28,6 +28,11 @@ function seed(now) {
     events.push({ id: `w${i}`, node_id: `s${i}`, at: iso(1 + i * 6), type: 'reply', summary: SAID[i % SAID.length], next_owner: owner, next_line: line });
   });
   nodes.push({ id: 'a0', key: 'subagent:0', kind: 'subagent', title: 'Explore', parent_id: 's0', status: 'working', last_seen_at: iso(2) });
+  // Two breed crawls, so the crawl panel shows in the sample.
+  const crawl = (code, breed, state, done, total, perMin, why = null) => nodes.push({ id: `c-${code}`, key: `crawl:${code}`, kind: 'session', title: `Crawl ${breed}`, status: state === 'running' ? 'working' : 'waiting', last_seen_at: iso(1),
+    attrs: { source: 'cattle-graph', breed, code, state, done, total, pct: Math.round((done / total) * 100), per_min: perMin, blocked_reason: why, updated_at: iso(1) } });
+  crawl('SIMM', 'Simmental', 'running', 41200, 96000, 38);
+  crawl('MAINE', 'Maine-Anjou', 'running', 8800, 31000, 22);
   const knowledge = [1, 2, 3, 4].map((k) => ({ id: `k${k}`, created_at: iso(k * 20) }));
   return { nodes, events, knowledge, edges: [] };
 }

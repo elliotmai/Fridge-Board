@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as mod from './tvModel.js';
-import { askKeys, chimeFor, drift, feed, fireFor, isNight, laneFor, lanes, planetFor, planets, pulse, stats, tally, ticker, tvClock } from './tvModel.js';
+import { askKeys, chimeFor, claudeLimit, crawls, drift, feed, fireFor, isNight, laneFor, lanes, planetFor, planets, pulse, stats, tally, ticker, tvClock } from './tvModel.js';
 
 const NOW = Date.parse('2026-12-03T16:00:00Z');
 const at = (min) => new Date(NOW - min * 60_000).toISOString();
@@ -243,4 +243,26 @@ test('feed names the project, never the session title: twins, subagents, none', 
     { id: 3, node_id: 'lone', at: at(2), type: 'reply', summary: 'Wired the LEDs.' },
   ];
   assert.deepEqual(feed(ns, ev).map((x) => `${x.who}: ${x.text}`), ['Claude: Wired the LEDs', 'GalaxyFarm: Found the bug', 'GalaxyFarm: Linked 18 bulls']);
+});
+
+test('crawls: shown only while one runs; stalled after 10 minutes; not in lanes', () => {
+  const c = (code, state, mins, extra = {}) => ({ id: code, key: `crawl:${code}`, kind: 'session', title: `Crawl ${code}`, status: 'working', last_seen_at: at(mins),
+    attrs: { source: 'cattle-graph', breed: code, code, state, done: 50, total: 200, per_min: 12, updated_at: at(mins), ...extra } });
+  assert.deepEqual(crawls([c('A', 'finished', 1), c('B', 'blocked', 1)], NOW), []);
+  const list = crawls([c('A', 'running', 1), c('B', 'blocked', 2, { blocked_reason: 'Login needed' }), c('C', 'running', 30), c('D', 'finished', 1)], NOW);
+  assert.deepEqual(list.map((x) => [x.breed, x.state]), [['A', 'running'], ['B', 'blocked'], ['C', 'stale']]);
+  assert.equal(list[0].pct, 25);
+  assert.equal(list[1].blocked, 'Login needed');
+  assert.ok(!lanes([...nodes, c('A', 'running', 1)], events, NOW).some((l) => l.id === 'A'));
+});
+
+test('claudeLimit: until it lifts, an hour without a time, gone once Claude replies', () => {
+  const lim = (mins, resets) => ({ id: 'L', node_id: 's1', at: at(mins), type: 'limit', payload: resets ? { resets_at: resets } : {} });
+  const later = new Date(NOW + 2 * 3_600_000).toISOString();
+  assert.deepEqual(claudeLimit([lim(5, later)], NOW), { resetsAt: later });
+  assert.equal(claudeLimit([lim(5, new Date(NOW - 1000).toISOString())], NOW), null);
+  assert.deepEqual(claudeLimit([lim(5)], NOW), { resetsAt: null });
+  assert.equal(claudeLimit([lim(90)], NOW), null);
+  assert.equal(claudeLimit([lim(5, later), { id: 'R', node_id: 's1', at: at(1), type: 'reply' }], NOW), null);
+  assert.equal(claudeLimit(events, NOW), null);
 });

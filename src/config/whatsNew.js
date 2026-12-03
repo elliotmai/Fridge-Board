@@ -6,6 +6,14 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.17',
+    date: 'December 2026',
+    items: [
+      'TV: while a cattle breed crawl is running, a small Crawling card in the sky shows each breed with its progress and speed, and marks any that are blocked or stalled. It goes away when nothing is crawling.',
+      'TV: when Claude runs out of usage, a red "Claude is out of usage" pill says when it will be back, and it clears once Claude is working again.',
+    ],
+  },
+  {
     version: '2026.12.03.16',
     date: 'December 2026',
     items: [

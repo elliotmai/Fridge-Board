@@ -41,6 +41,27 @@
 
 .tv-sky { position: relative; }
 .tv-solar { position: absolute; left: 0; top: 0; }
+/* Claude out of usage: a pill across the sky, above the chips. */
+.tv-limit { position: absolute; bottom: 142px; left: 50%; transform: translateX(-50%); z-index: 3; display: flex; gap: 14px; align-items: center;
+  background: rgba(255, 107, 129, 0.16); border: 2px solid rgba(255, 107, 129, 0.6); color: #ffd3da; border-radius: 999px; padding: 10px 26px; font-size: 26px; white-space: nowrap; }
+.tv-limit svg { color: #ff6b81; flex: none; }
+.tv-limit b { color: #fff; font-weight: 700; }
+
+/* Breed crawls, only while one is running: a small card in the sky's corner. */
+.tv-crawl { position: absolute; top: 22px; left: 30px; z-index: 2; width: 360px; background: rgba(12, 12, 40, 0.72); border: 1px solid rgba(160, 160, 255, 0.18);
+  border-radius: 16px; padding: 12px 18px 14px; }
+.tv-crawl h3 { margin: 0 0 8px; font-size: 20px; font-weight: 600; color: #a9a4d6; display: flex; gap: 8px; align-items: center; }
+.tv-crawl .row + .row { margin-top: 10px; }
+.tv-crawl .top { display: flex; justify-content: space-between; gap: 12px; font-size: 21px; }
+.tv-crawl .top b { color: #edeaff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-crawl .top span { color: #a9a4d6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.tv-crawl .bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); margin-top: 6px; overflow: hidden; }
+.tv-crawl .bar i { display: block; height: 100%; background: #5ee0c0; border-radius: 3px; transition: width 1s; }
+.tv-crawl .row.blocked .top span { color: #ff6b81; }
+.tv-crawl .row.blocked .bar i { background: #ff6b81; }
+.tv-crawl .row.stale .top span { color: #c9a7ff; }
+.tv-crawl .row.stale .bar i { background: #c9a7ff; }
+
 .tv-wait { position: absolute; left: 0; right: 0; top: 46%; text-align: center; font-size: 30px; color: #a9a4d6; }
 .tv-chips { position: absolute; left: 40px; bottom: 24px; right: 40px; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
   background: rgba(8, 8, 26, 0.74); border: 1px solid rgba(160, 160, 255, 0.18); border-radius: 18px; backdrop-filter: blur(6px); }
