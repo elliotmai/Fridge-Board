@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.13',
+    date: 'December 2026',
+    items: [
+      'TV: a soft two-note chime plays when something new lands in your Needs you, including work that asks you again. It stays quiet at night (10 PM to 6 AM), never chimes just from a refresh or a Done, and plays at most once every 20 seconds.',
+    ],
+  },
+  {
     version: '2026.12.03.12',
     date: 'December 2026',
     items: [

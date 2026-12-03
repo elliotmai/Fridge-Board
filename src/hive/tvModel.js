@@ -369,6 +369,25 @@ export function ticker({ weather, tickets = null, waiting = [], choresLeft = 0, 
 /** The TV clock: 10:19, no AM/PM (the room knows). */
 export const tvClock = (d) => `${(d.getHours() % 12) || 12}:${String(d.getMinutes()).padStart(2, '0')}`;
 
+/**
+ * One key per ask in Needs you (for `me`): the piece of work and when it
+ * asked, so the same work asking again counts as new.
+ */
+export function askKeys(nodes, events, now = Date.now(), me = null) {
+  return needsYou(nodes, events.filter((e) => !e.private), me, now).map((x) => `${workKey(x.node)}|${x.at}`);
+}
+
+/**
+ * Should the TV chime? Only for an ask that wasn't there before (never on
+ * the first look, a refresh or a Done), not at night, and at most once every
+ * `gap` ms. Returns the time it chimed, or null.
+ */
+export function chimeFor(prev, next, { now = Date.now(), last = 0, gap = 20_000, night = false } = {}) {
+  if (!prev || night || now - last < gap) return null;
+  const had = new Set(prev);
+  return next.some((k) => !had.has(k)) ? now : null;
+}
+
 /** Night: 10 PM to 6 AM, when the screen dims to red so it doesn't light the room. */
 export const isNight = (d) => d.getHours() >= 22 || d.getHours() < 6;
 
