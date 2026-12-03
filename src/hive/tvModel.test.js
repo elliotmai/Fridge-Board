@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as mod from './tvModel.js';
-import { askKeys, chimeFor, claudeLimit, crawls, drift, feed, fireFor, isNight, laneFor, lanes, planetFor, planets, pulse, stats, tally, ticker, tvClock } from './tvModel.js';
+import { askKeys, chimeFor, claudeLimit, crawlLine, crawls, drift, feed, fireFor, isNight, laneFor, lanes, planetFor, planets, pulse, stats, tally, ticker, tvClock } from './tvModel.js';
 
 const NOW = Date.parse('2026-12-03T16:00:00Z');
 const at = (min) => new Date(NOW - min * 60_000).toISOString();
@@ -265,4 +265,12 @@ test('claudeLimit: until it lifts, an hour without a time, gone once Claude repl
   assert.equal(claudeLimit([lim(90)], NOW), null);
   assert.equal(claudeLimit([lim(5, later), { id: 'R', node_id: 's1', at: at(1), type: 'reply' }], NOW), null);
   assert.equal(claudeLimit(events, NOW), null);
+});
+
+test('crawlLine: read / total and rate, or why it is stopped', () => {
+  assert.equal(crawlLine({ state: 'running', done: 1234, total: 56789, perMin: 41.6, pct: 2 }), '1,234 / 56,789 · 42/min');
+  assert.equal(crawlLine({ state: 'running', done: 12, total: null, perMin: null, pct: null }), '12');
+  assert.equal(crawlLine({ state: 'running', done: null, total: null, perMin: null, pct: 5 }), '5%');
+  assert.equal(crawlLine({ state: 'blocked', blocked: 'Login needed' }), 'Blocked: Login needed');
+  assert.equal(crawlLine({ state: 'stale' }), 'Stalled');
 });

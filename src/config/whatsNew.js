@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.19',
+    date: 'December 2026',
+    items: [
+      'TV: the Crawling card shows one breed at a time with how many are read out of the total and how many per minute. When several breeds are crawling, it takes turns showing each one.',
+    ],
+  },
+  {
     version: '2026.12.03.18',
     date: 'December 2026',
     items: [

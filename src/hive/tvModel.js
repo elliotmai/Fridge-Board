@@ -443,6 +443,17 @@ export function crawls(nodes = [], now = Date.now()) {
   return all.filter((c) => c.state in rank).sort((a, b) => rank[a.state] - rank[b.state] || b.beat - a.beat).slice(0, 5);
 }
 
+/** One crawl's summary line for the TV: "1,234 / 56,789 · 42/min", or why it isn't moving. */
+export function crawlLine(c) {
+  if (c.state === 'blocked') return `Blocked${c.blocked ? `: ${c.blocked}` : ''}`;
+  if (c.state === 'stale') return 'Stalled';
+  const n = (v) => Math.round(v).toLocaleString('en-US');
+  return [
+    c.done != null && (c.total != null ? `${n(c.done)} / ${n(c.total)}` : n(c.done)),
+    c.perMin != null && `${n(c.perMin)}/min`,
+  ].filter(Boolean).join(' · ') || (c.pct != null ? `${c.pct}%` : 'Starting');
+}
+
 /* --------------------------------------------------------------- limit --- */
 
 /**
