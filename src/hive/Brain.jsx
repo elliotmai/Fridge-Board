@@ -69,7 +69,7 @@ const STATUS = { working: 'Working', waiting: 'Waiting on you', idle: 'Idle', do
 
 /* ---------- Solar system ---------- */
 
-const EVENT_NAME = { subagent_start: 'Subagent started', subagent_stop: 'Subagent finished', start: 'Started', prompt: 'Asked', reply: 'Replied', note: 'Note', learned: 'Learned', done: 'Finished', decision: 'Decided', update: 'Update', end: 'Ended' };
+const EVENT_NAME = { subagent_start: 'Subagent started', subagent_stop: 'Subagent finished', start: 'Started', prompt: 'Asked', reply: 'Replied', note: 'Note', learned: 'Learned', done: 'Finished', decision: 'Decided', update: 'Update', answered: 'You answered', end: 'Ended' };
 const ZOOM_FOCUS = 3.2;
 const FIRE_MS = 6000; // how long a live firing stays lit
 const DAY_MS = 86_400_000;
