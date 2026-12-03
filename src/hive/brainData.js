@@ -24,13 +24,28 @@ export async function loadBrain() {
   const since = new Date(Date.now() - DAYS * 86_400_000).toISOString();
   const asks = new Date(Date.now() - ASK_DAYS * 86_400_000).toISOString();
   const [nodes, recent, owned, knowledge, edges] = await Promise.all([
-    b.from('nodes').select(NODE_COLS).order('last_seen_at', { ascending: false }).limit(2000).then(must),
-    b.from('events').select(EVENT_COLS).gte('at', since).order('at', { ascending: false }).limit(5000).then(must),
-    b.from('events').select(EVENT_COLS).not('next_owner', 'is', null).lt('at', since).gte('at', asks).order('at', { ascending: false }).limit(3000).then(must),
-    b.from('knowledge').select(KNOW_COLS).order('created_at', { ascending: false }).limit(2000).then(must),
-    b.from('edges').select('src,dst,rel').limit(5000).then(must),
+    pages(() => b.from('nodes').select(NODE_COLS).order('last_seen_at', { ascending: false }), 3),
+    pages(() => b.from('events').select(EVENT_COLS).gte('at', since).order('at', { ascending: false }).order('id', { ascending: false }), 6),
+    // Every What's Next of the last two months, however busy the last two weeks were:
+    // without its YOU line an ask can't be matched to the Done that cleared it.
+    pages(() => b.from('events').select(EVENT_COLS).not('next_owner', 'is', null).gte('at', asks).order('at', { ascending: false }).order('id', { ascending: false }), 3),
+    pages(() => b.from('knowledge').select(KNOW_COLS).order('created_at', { ascending: false }), 2),
+    pages(() => b.from('edges').select('src,dst,rel'), 5),
   ]);
-  return { nodes, events: [...recent, ...owned], knowledge, edges };
+  const seen = new Set(recent.map((e) => e.id));
+  return { nodes, events: [...recent, ...owned.filter((e) => !seen.has(e.id))].sort(newest('at')), knowledge, edges };
+}
+
+/* The server hands back at most PAGE rows a request: read on until a page comes back short. */
+const PAGE = 1000;
+export async function pages(make, max = 5) {
+  const out = [];
+  for (let i = 0; i < max; i++) {
+    const rows = must(await make().range(i * PAGE, i * PAGE + PAGE - 1));
+    out.push(...rows);
+    if (rows.length < PAGE) break;
+  }
+  return out;
 }
 
 /** Search what the brain knows (current facts first). */

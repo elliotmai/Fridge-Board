@@ -26,6 +26,7 @@ export const OWNER_COLOR = { you: '#ff6b81', claude: '#7c8cff', nothing: '#5ee0c
  */
 export const PLANET_STYLES = {
   'fridge-board': { look: 'gas', size: 1.5, rings: true, color: '#c48cff' },
+  hive: { look: 'gas', size: 1.5, rings: true, color: '#c48cff' }, // Fridge-Board is shown as Hive
   galaxyfarm: { look: 'terra', size: 1.2, rings: false, color: '#8fe36b' },
   mykitchenhub: { look: 'desert', size: 1.0, rings: false, color: '#ff9f6b' },
   muster: { look: 'ice', size: 1.1, rings: true, color: '#6bc4ff' },

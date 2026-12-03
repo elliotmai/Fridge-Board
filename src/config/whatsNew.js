@@ -6,6 +6,14 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.7',
+    date: 'December 2026',
+    items: [
+      'Brain: Done works on every Needs you item again, including older chats, and Brain reads the whole brain on busy days instead of stopping at the first thousand rows.',
+      'Brain and TV: the Fridge Board app is now called Hive.',
+    ],
+  },
+  {
     version: '2026.12.03.6',
     date: 'December 2026',
     items: [
