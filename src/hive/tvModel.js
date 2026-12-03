@@ -160,6 +160,7 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
     .filter((n) => {
       if (folded.has(n.id)) return false;
       if (needs.has(n.id)) return true;
+      if (isCrawl(n)) return false; // crawlers have their own panel
       if (moves.get(n.id)?.held) return false; // on hold: parked, counted apart, no lane
       if (moves.get(n.id)?.owner === 'you') return false; // someone else's ask: not counted, not shown
       const age = now - Date.parse(n.last_seen_at || 0);
@@ -412,6 +413,56 @@ export function chimeFor(prev, next, { now = Date.now(), last = 0, gap = 20_000,
   if (!prev || night || now - last < gap) return null;
   const had = new Set(prev);
   return next.some((k) => !had.has(k)) ? now : null;
+}
+
+/* -------------------------------------------------------------- crawls --- */
+
+/** A cattle-graph breed crawl (one node per breed, key 'crawl:<CODE>'). */
+export const isCrawl = (n) => String(n?.key || '').startsWith('crawl:') && n?.attrs?.source === 'cattle-graph';
+
+const CRAWL_STALE_MS = 10 * 60_000;
+
+/**
+ * The breed crawls to show, or [] when none is running (the panel only shows
+ * while one is). Running first, then blocked, then the rest; a running crawl
+ * whose heartbeat is over 10 minutes old reads as stalled.
+ */
+export function crawls(nodes = [], now = Date.now()) {
+  const all = nodes.filter(isCrawl).map((n) => {
+    const a = n.attrs || {};
+    const beat = Date.parse(a.updated_at || n.last_seen_at || 0) || 0;
+    const state = a.state === 'running' && now - beat > CRAWL_STALE_MS ? 'stale' : String(a.state || 'stopped');
+    const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+    const total = num(a.total), done = num(a.done);
+    const pct = num(a.pct) ?? (total && done != null ? Math.round((done / total) * 100) : null);
+    return { id: n.id, breed: String(a.breed || n.title || a.code || '').replace(/^Crawl\s+/, ''), state, pct: pct == null ? null : Math.max(0, Math.min(100, pct)),
+             done, total, perMin: num(a.per_min), blocked: a.blocked_reason ? String(a.blocked_reason).slice(0, 80) : null, beat };
+  });
+  if (!all.some((c) => c.state === 'running')) return [];
+  const rank = { running: 0, blocked: 1, stale: 2 };
+  return all.filter((c) => c.state in rank).sort((a, b) => rank[a.state] - rank[b.state] || b.beat - a.beat).slice(0, 5);
+}
+
+/* --------------------------------------------------------------- limit --- */
+
+/**
+ * Is Claude out of usage? The newest 'limit' event (muster reports Claude
+ * Code's StopFailure on a usage limit) still counts until the time it said
+ * the limit lifts, or for an hour if it didn't say, unless a session has
+ * replied since. Returns { resetsAt } (an ISO time or null), or null.
+ */
+export function claudeLimit(events = [], now = Date.now()) {
+  let limit = null, after = null;
+  for (const e of events) {
+    if (e.private) continue;
+    if (e.type === 'limit' && (!limit || e.at > limit.at)) limit = e;
+  }
+  if (!limit) return null;
+  for (const e of events) if (e.type === 'reply' && e.at > limit.at) { after = e; break; }
+  if (after) return null;
+  const resetsAt = typeof limit.payload?.resets_at === 'string' ? limit.payload.resets_at : null;
+  const until = resetsAt ? Date.parse(resetsAt) : Date.parse(limit.at) + 3_600_000;
+  return until > now ? { resetsAt } : null;
 }
 
 /** Night: 10 PM to 6 AM, when the screen dims to red so it doesn't light the room. */
