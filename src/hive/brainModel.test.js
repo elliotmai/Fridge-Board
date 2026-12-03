@@ -44,7 +44,7 @@ test('firings go to the target, else up to the parent, and only for recent event
 });
 
 test('needs you lists waiting sessions with the YOU: line they ended on', () => {
-  const list = needsYou(nodes, events);
+  const list = needsYou(nodes, events, null, NOW);
   assert.equal(list.length, 1);
   assert.equal(list[0].node.id, 's1');
   assert.equal(list[0].line, 'Approve the plan');
@@ -240,7 +240,7 @@ test('needs you: only my work, everything whose latest What\'s Next is YOU, unti
   assert.deepEqual(list.map((x) => x.node.id), ['m1'], 'only live work; ended, quiet, cleared, a housemate\'s and a superseded ask do not count');
   assert.equal(list[0].line, 'Try the timeline');
   assert.equal(list[0].planet.id, 'r');
-  assert.equal(waitingCount(ns, ev, [{ to_user: 'me', read_at: null }, { to_user: 'me', read_at: 'x' }, { to_user: 'mate' }], 'me'), 2);
+  assert.equal(waitingCount(ns, ev, [{ to_user: 'me', read_at: null }, { to_user: 'me', read_at: 'x' }, { to_user: 'mate' }], 'me', Date.parse('2026-11-29T13:00:00Z')), 2);
 });
 
 test('raw markup titles become readable, and links go to the work', async () => {
@@ -288,4 +288,47 @@ test('constellations join planets that share work, strongest first', async () =>
   const r = replayAt([{ id: 9, node_id: 's1', at: new Date(now + 60_000).toISOString() }], [{ id: 's1', parent_id: 'r1' }, { id: 'r1' }], { from: now, elapsedMs: 1000, speed: 120 });
   assert.equal(r.vnow, now + 120_000);
   assert.equal(r.lit.length, 1); assert.equal(r.lit[0].age, 500, 'age in real milliseconds');
+});
+
+test('needs you empties as the person acts: answers, twins, chats moving on, clearing', async () => {
+  const { needsYou: nv, whoseMove } = await import('./brainModel.js');
+  const url = 'https://claude.ai/code/project/chan_X?thread=cmsg_A';
+  const ns = [
+    { id: 'r', kind: 'repo', key: 'repo:a/b', title: 'a/b' },
+    // A project thread: its session (hooks) and its connector chat share a link.
+    { id: 'ts', kind: 'session', parent_id: 'r', owner_id: 'me', status: 'done', last_seen_at: '2026-12-03T10:10:00Z', attrs: { url } },
+    { id: 'tc', kind: 'chat', parent_id: 'r', owner_id: 'me', status: 'waiting', last_seen_at: '2026-12-03T10:00:00Z', attrs: { url } },
+    // A claude.ai chat that reported again after asking.
+    { id: 'c2', kind: 'chat', parent_id: 'r', owner_id: 'me', status: 'waiting', last_seen_at: '2026-12-03T11:00:00Z' },
+    // A thread whose session ended (container stopped) with the ask still open.
+    { id: 's3', kind: 'session', parent_id: 'r', owner_id: 'me', status: 'done', last_seen_at: '2026-12-03T09:00:00Z', attrs: { url: 'u3' } },
+    { id: 'c3', kind: 'chat', parent_id: 'r', owner_id: 'me', status: 'waiting', last_seen_at: '2026-12-03T09:00:00Z', attrs: { url: 'u3' } },
+    // Asked, then cleared on the twin.
+    { id: 's4', kind: 'session', parent_id: 'r', owner_id: 'me', status: 'waiting', last_seen_at: '2026-12-03T08:00:00Z', attrs: { url: 'u4', cleared_at: '2026-12-03T08:30:00Z' } },
+    { id: 'c4', kind: 'chat', parent_id: 'r', owner_id: 'me', status: 'waiting', last_seen_at: '2026-12-03T08:00:00Z', attrs: { url: 'u4' } },
+  ];
+  const ev = [
+    { id: 1, node_id: 'tc', at: '2026-12-03T10:00:00Z', type: 'reply', next_owner: 'you', next_line: 'Approve the card' },
+    { id: 2, node_id: 'ts', at: '2026-12-03T10:05:00Z', type: 'prompt' }, // a machine wake: changes nothing
+    { id: 3, node_id: 'c2', at: '2026-12-03T10:30:00Z', type: 'reply', next_owner: 'you', next_line: 'Pick one' },
+    { id: 4, node_id: 'c2', at: '2026-12-03T11:00:00Z', type: 'decision', summary: 'Picked B' },
+    { id: 5, node_id: 's3', at: '2026-12-03T09:00:00Z', type: 'reply', next_owner: 'you', next_line: 'Install the app' },
+    { id: 6, node_id: 's3', at: '2026-12-03T09:05:00Z', type: 'end' },
+    { id: 7, node_id: 'c4', at: '2026-12-03T08:00:00Z', type: 'reply', next_owner: 'you', next_line: 'Old' },
+  ];
+  const now = Date.parse('2026-12-03T12:00:00Z');
+  let list = nv(ns, ev, 'me', now);
+  assert.deepEqual(list.map((x) => x.node.id), ['tc', 's3'], 'twins count once; a chat that moved on and a cleared twin drop out');
+  assert.equal(list[0].line, 'Approve the card');
+  assert.equal(whoseMove(ns, ev).get('c2').owner, 'claude');
+  assert.equal(whoseMove(ns, ev).get('c4').owner, 'nothing');
+
+  // The person answers in the thread: the hook reports their prompt as Claude's move.
+  const answered = [...ev, { id: 8, node_id: 'ts', at: '2026-12-03T10:20:00Z', type: 'prompt', next_owner: 'claude' }];
+  list = nv(ns, answered, 'me', now);
+  assert.deepEqual(list.map((x) => x.node.id), ['s3']);
+  assert.equal(whoseMove(ns, answered).get('tc').owner, 'claude', 'the chat twin follows its session');
+
+  // Quiet for more than three days: no longer listed.
+  assert.deepEqual(nv(ns, ev, 'me', Date.parse('2026-12-07T12:00:00Z')), []);
 });

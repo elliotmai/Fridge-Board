@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.1',
+    date: 'December 2026',
+    items: [
+      'Brain: Needs you now clears itself. Answering a thread, or a chat moving on, takes the item off the list and the Brain badge within seconds, and anything quiet for three days drops off.',
+    ],
+  },
+  {
     version: '2026.12.03',
     date: 'December 2026',
     items: [
