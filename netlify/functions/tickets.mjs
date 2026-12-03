@@ -179,6 +179,16 @@ const DEFAULTS = {
   subjects: learnleafApps, board: dashboard, reply: answer, relabel: label,
 };
 
+/** The form's app list: the active subjects of the owner's LearnLeaf "Personal Projects", else Hive's own list. */
+async function appList(d) {
+  try {
+    const [owner] = await d.people();
+    const apps = owner ? await d.subjects(owner) : [];
+    if (apps.length) return apps;
+  } catch (e) { console.warn('[tickets] LearnLeaf apps unread:', e.message); }
+  return (await d.call('tickets_apps', {})).map((n) => ({ id: n, name: n }));
+}
+
 export async function handle(req, deps = {}) {
   const d = { ...DEFAULTS, ...deps };
   const origin = req.headers.get('origin');
@@ -193,15 +203,7 @@ export async function handle(req, deps = {}) {
   const action = body.action;
   try {
     /* Anyone: the form. */
-    if (action === 'apps') {
-      // The active subjects of the owner's LearnLeaf "Personal Projects", else Hive's own list.
-      try {
-        const [owner] = await d.people();
-        const apps = owner ? await d.subjects(owner) : [];
-        if (apps.length) return reply(200, { ok: true, apps });
-      } catch (e) { console.warn('[tickets] LearnLeaf apps unread:', e.message); }
-      return reply(200, { ok: true, apps: (await d.call('tickets_apps', {})).map((n) => ({ id: n, name: n })) });
-    }
+    if (action === 'apps') return reply(200, { ok: true, apps: await appList(d) });
     if (action === 'uploads') {
       const files = cleanUploads(body.files);
       const folder = `incoming/${d.uuid()}`;
@@ -215,7 +217,12 @@ export async function handle(req, deps = {}) {
       const fields = cleanTicket(body.ticket);
       const files = Array.isArray(body.files) ? body.files : [];
       if (files.length > MAX_FILES || !files.every((p) => typeof p === 'string' && UPLOAD.test(p))) throw new BadRequest('Those attachments weren’t uploaded here');
-      const subjectId = /^[A-Za-z0-9_-]{1,100}$/.test(String(body.subjectId || '')) ? body.subjectId : '';
+      // The app must be one on the form's list (it picks the repo the issue goes to).
+      const list = await appList(d);
+      const picked = list.find((a) => a.id === body.subjectId) || list.find((a) => a.name === fields.app);
+      if (!picked) throw new BadRequest('Choose an app from the list');
+      fields.app = picked.name;
+      const subjectId = /^[A-Za-z0-9_-]{1,100}$/.test(String(picked.id)) && picked.id !== picked.name ? picked.id : '';
       let ticket = await d.call('tickets_create', { t: fields });
       if (files.length || subjectId) ticket = (await d.call('tickets_update', { id: ticket.ticketId, t: { attachments: files, subjectId } })) || ticket;
       // The ticket is saved; nothing below may fail the submit.

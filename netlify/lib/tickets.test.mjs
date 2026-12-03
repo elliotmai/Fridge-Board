@@ -12,7 +12,7 @@ function world(answers = {}, extra = {}) {
   const calls = [], mails = [], buzzes = [];
   const deps = {
     app: () => null,
-    call: async (fn, args) => { calls.push({ fn, args }); return fn in answers ? answers[fn] : T; },
+    call: async (fn, args) => { calls.push({ fn, args }); return fn in answers ? answers[fn] : fn === 'tickets_apps' ? ['Our Den', 'A'] : T; },
     owner: async () => null,
     people: async () => [OWNER],
     mail: async (m) => { mails.push(m); return 'id'; },
@@ -47,7 +47,7 @@ test('a submitted ticket is saved, then the owner is emailed and buzzed', async 
     files: ['incoming/00000000-0000-4000-8000-000000000000/1-shot.png'] }), w.deps);
   assert.equal(res.status, 200);
   assert.equal((await res.json()).ticketId, '261203-36');
-  assert.deepEqual(w.calls.map((c) => c.fn), ['tickets_create', 'tickets_update']);
+  assert.deepEqual(w.calls.map((c) => c.fn), ['tickets_apps', 'tickets_create', 'tickets_update']);
   assert.equal(w.mails.length, 1);
   assert.equal(w.mails[0].to, 'owner@example.com');
   assert.equal(w.mails[0].replyTo, 'sub@example.com');
@@ -62,8 +62,14 @@ test('a failed email never loses the ticket', async () => {
   assert.equal(res.status, 200);
 });
 
-test('only files uploaded here can be attached', async () => {
+test('only listed apps, and only files uploaded here', async () => {
   const w = world();
+  assert.equal((await handle(post({ action: 'submit', ticket: { app: 'elliotmai/secret-repo', title: 't', details: 'd', email: 'a@b.co' } }), w.deps)).status, 400, 'an app not on the list');
+  const ll = world({}, { subjects: async () => [{ id: 'abc_1', name: 'Our Den' }] });
+  await handle(post({ action: 'submit', subjectId: 'abc_1', ticket: { app: 'Anything', title: 't', details: 'd', email: 'a@b.co' } }), ll.deps);
+  assert.equal(ll.calls.find((c) => c.fn === 'tickets_create').args.t.app, 'Our Den', 'the name comes from the list');
+  assert.deepEqual(ll.calls.find((c) => c.fn === 'tickets_update').args.t.subjectId, 'abc_1');
+  w.calls.length = 0;
   for (const files of [['https://evil.example/x.png'], ['incoming/../../secrets'], ['other/00000000-0000-4000-8000-000000000000/1-a.png']]) {
     assert.equal((await handle(post({ action: 'submit', ticket: { app: 'A', title: 't', details: 'd', email: 'a@b.co' }, files }), w.deps)).status, 400);
   }
