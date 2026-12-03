@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarBlank, Cloud, CloudRain, CloudSun, Megaphone, Pulse, Sun, Television, Thermometer, Ticket, Tractor } from '@phosphor-icons/react';
+import { Brain, ChatsCircle, Cloud, CloudRain, CloudSun, Lightbulb, Megaphone, Pulse, Robot, Sun, Terminal, Television } from '@phosphor-icons/react';
 import { callApi } from '@/data/api';
 import { demoMode } from '@/data/sources';
 import { useTick } from '@/hooks/useTick';
-import { householdMessage, pairAsScreen, supabase, useHiveUser } from './account';
+import { householdMessage, pairAsScreen, useHiveUser } from './account';
 import { useBrain } from './brainData';
-import { SAMPLE_SENSORS, SAMPLE_TICKETS, useDemoBrain } from './tvDemo';
-import { stars } from './brainModel';
+import { SAMPLE_TICKETS, useDemoBrain } from './tvDemo';
+import { makeSolar } from './tvSolar';
 import { signals, useLiveBoard } from './widgets';
-import { drift, feed, isNight, laneFor, lanes, planetFor, planets, sensorList, tally, ticker, tvClock } from './tvModel';
+import { drift, feed, isNight, laneFor, lanes, planetFor, planets, stats, tally, ticker, tvClock } from './tvModel';
 import '@/styles/tv.css';
 
 /**
@@ -92,9 +92,7 @@ function Dashboard({ scale, demo }) {
   const sample = useDemoBrain(demo);
   const { data: brain, fresh, live } = demo ? sample : real;
   const { data: board } = useLiveBoard();
-  const liveSensors = useSensors(!demo);
   const liveTickets = useTickets(!demo);
-  const sensors = demo ? SAMPLE_SENSORS : liveSensors;
   const tickets = demo ? SAMPLE_TICKETS : liveTickets;
   const [lit, setLit] = useState({}); // lane id → when it lit
   const solar = useRef(null); // the solar view's fire(planetId)
@@ -106,11 +104,12 @@ function Dashboard({ scale, demo }) {
   const T = useMemo(() => tally(nodes, events, now), [nodes, events, now]);
   const F = useMemo(() => feed(nodes, events), [nodes, events]);
   const P = useMemo(() => planets(nodes, events, now), [nodes, events, now]);
+  const S = useMemo(() => stats(nodes, events, brain?.knowledge || [], now), [nodes, events, brain, now]);
   const sig = useMemo(() => signals(board, date), [board, Math.floor(now / 60_000)]); // eslint-disable-line react-hooks/exhaustive-deps
   const notices = useMemo(() => ticker({
-    weather: board?.weather, sensors, tickets, choresLeft: sig.choresLeft, breedDays: sig.breedDays, now: date,
+    weather: board?.weather, tickets, choresLeft: sig.choresLeft, breedDays: sig.breedDays, now: date,
     waiting: L.filter((l) => l.owner === 'you').map((l) => l.step || l.title),
-  }), [board, sensors, tickets, sig, L]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [board, tickets, sig, L]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Something reported: fire its planet, light its lane.
   useEffect(() => {
@@ -140,8 +139,6 @@ function Dashboard({ scale, demo }) {
   const wx = board?.weather;
   const today = wx?.days?.[0];
   const WxIcon = { sun: Sun, partly: CloudSun, cloud: Cloud, rain: CloudRain }[wx?.code] || Cloud;
-  const breeding = sig.breedDays != null && sig.breedDays >= 0 && sig.breedDays <= 60;
-  const shown = sensors.filter((s) => s.temp != null).slice(0, breeding ? 1 : 2); // one row of chips
 
   return (
     <div className={`tv-mix${night ? ' night' : ''}`} style={{ '--dx': `${x}px`, '--dy': `${y}px` }}>
@@ -159,14 +156,15 @@ function Dashboard({ scale, demo }) {
       <div className="tv-sky">
         <Solar planets={P} fireRef={solar} scale={scale} still={night} />
         {!brain && <div className="tv-wait">Connecting to the brain…</div>}
-        <div className="tv-chips">
-          {board && <div className="tv-chip"><Tractor size={30} weight="duotone" /><b>{board.chores.length - sig.choresLeft}/{board.chores.length}</b> chores</div>}
-          {tickets?.open > 0 && <div className="tv-chip"><Ticket size={30} weight="duotone" /><b>{tickets.open}</b> open tickets</div>}
-          {shown.map((s) => <div className="tv-chip" key={s.id}><Thermometer size={30} weight="duotone" /><b>{s.temp}°</b> {s.name}</div>)}
-          {breeding && (
-            <div className="tv-chip"><CalendarBlank size={30} weight="duotone" />Breeding in <b>{sig.breedDays}</b> days</div>
-          )}
-        </div>
+        {brain && (
+          <div className="tv-chips" aria-label="Today">
+            <div className="tv-chip"><Terminal size={30} weight="duotone" /><b>{S.sessions}</b> sessions</div>
+            <div className="tv-chip"><ChatsCircle size={30} weight="duotone" /><b>{S.prompts}</b> prompts</div>
+            <div className="tv-chip"><Brain size={30} weight="duotone" /><b>{S.replies}</b> replies</div>
+            <div className="tv-chip"><Robot size={30} weight="duotone" /><b>{S.subagents}</b> subagents</div>
+            <div className="tv-chip"><Lightbulb size={30} weight="duotone" /><b>{S.facts}</b> learned</div>
+          </div>
+        )}
       </div>
 
       <aside className="tv-side">
@@ -214,30 +212,6 @@ const ago = (at, now) => {
 
 /* --------------------------------------------------------------- data --- */
 
-/** House Sensors' enabled sensors with their latest reading, every 5 minutes. */
-function useSensors(on) {
-  const [list, setList] = useState([]);
-  useEffect(() => {
-    if (!on) return undefined;
-    let alive = true;
-    const load = async () => {
-      try {
-        const sb = await supabase();
-        const p = sb.schema('pool');
-        const [s, r] = await Promise.all([
-          p.from('sensors').select('id,data'),
-          p.from('readings').select('data').eq('tier', 'raw').order('ts', { ascending: false }).limit(1),
-        ]);
-        if (alive && !s.error) setList(sensorList(s.data || [], r.data?.[0] || null));
-      } catch { /* House Sensors not set up for this household: no chips */ }
-    };
-    load();
-    const id = setInterval(load, 5 * 60_000);
-    return () => { alive = false; clearInterval(id); };
-  }, [on]);
-  return list;
-}
-
 /** Open tickets (only the owner's household gets them), every 5 minutes. */
 function useTickets(on) {
   const [t, setT] = useState(null);
@@ -257,10 +231,11 @@ function useTickets(on) {
 const W = 1040, H = 872;
 
 /**
- * The solar system: the busiest planets on slow orbits round the household's
- * sun, their live sessions as moons (colored by whose move it is), and a
- * streak of light from a planet to the sun whenever it reports. Drawn at
- * about 30 frames a second; at night it holds still.
+ * The solar system (tvSolar.js draws it): the busiest planets on slow,
+ * tilted orbits round a living sun, each with a real surface and its live
+ * sessions as moons (haloed by whose move it is), and a comet from a planet
+ * to the sun whenever it reports. About 30 frames a second; at night it
+ * holds still and redraws once a second.
  */
 function Solar({ planets: list, fireRef, scale, still }) {
   const canvas = useRef(null);
@@ -279,63 +254,16 @@ function Solar({ planets: list, fireRef, scale, still }) {
     const c = canvas.current;
     if (!c) return undefined;
     const dpr = Math.min(2, (window.devicePixelRatio || 1) * scale);
-    c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
-    const x = c.getContext('2d');
-    x.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const sky = stars(W, H, 220, 11);
-    const cx = W / 2, cy = H / 2 - 30;
-    let raf = 0, last = 0;
-
+    const solar = makeSolar(c, W, H, dpr);
+    const gap = still ? 1000 : 33;
+    let raf = 0, last = -Infinity;
     const frame = (t) => {
       raf = requestAnimationFrame(frame);
-      if (t - last < 33) return; // about 30 fps: easy on a TV stick
+      if (t - last < gap) return;
       last = t;
-      const time = still ? 0 : t;
-      x.clearRect(0, 0, W, H);
-      for (const s of sky) {
-        x.globalAlpha = s.o * (still ? 0.6 : 0.7 + 0.3 * Math.sin(t / 1200 + s.x));
-        x.fillStyle = s.tint === 'warm' ? '#ffd9b0' : s.tint === 'blue' ? '#c9dcff' : '#ffffff';
-        x.fillRect(s.x, s.y, s.r * 1.6, s.r * 1.6);
-      }
-      x.globalAlpha = 1;
-      const g = x.createRadialGradient(cx, cy, 0, cx, cy, 96);
-      g.addColorStop(0, '#fff6e6'); g.addColorStop(0.35, '#ffb38a'); g.addColorStop(1, 'rgba(255,120,120,0)');
-      x.fillStyle = g; x.beginPath(); x.arc(cx, cy, 96, 0, 7); x.fill();
-
-      const ps = state.current.list;
-      const n = ps.length || 1;
-      const maxR = Math.min(W / 2 - 90, (H / 2 - 140) * 1.35); // clear of the chips below
-      x.font = '600 26px "Atkinson Hyperlegible Next", sans-serif';
-      x.textAlign = 'center';
-      const pos = new Map();
-      ps.forEach((p, i) => {
-        const r = 140 + (maxR - 140) * (n === 1 ? 0.5 : i / (n - 1));
-        const rx = r, ry = r / 1.35;
-        x.strokeStyle = 'rgba(180,180,255,.12)'; x.lineWidth = 2;
-        x.beginPath(); x.ellipse(cx, cy, rx, ry, 0, 0, 7); x.stroke();
-        const speed = 0.00011 / Math.sqrt(r / 140);
-        const a = time * speed + i * 2.4;
-        const px = cx + Math.cos(a) * rx, py = cy + Math.sin(a) * ry;
-        pos.set(p.id, [px, py]);
-        const size = 22 + Math.min(10, p.active * 3);
-        x.fillStyle = p.color; x.beginPath(); x.arc(px, py, size, 0, 7); x.fill();
-        p.moons.forEach((m, j) => {
-          const b = time * 0.0008 * (1 + j * 0.35) + j * 1.9;
-          x.fillStyle = m.color; x.beginPath(); x.arc(px + Math.cos(b) * (size + 22), py + Math.sin(b) * (size + 22), 8, 0, 7); x.fill();
-        });
-        x.lineWidth = 6; x.strokeStyle = '#06060f'; x.strokeText(p.name, px, py + size + 38);
-        x.fillStyle = '#edeaff'; x.fillText(p.name, px, py + size + 38);
-      });
-
       const s = state.current;
-      s.fires = s.fires.filter((f) => t - f.t0 < 1500 && pos.has(f.id));
-      for (const f of s.fires) {
-        const k = (t - f.t0) / 1500, [px, py] = pos.get(f.id);
-        const head = Math.min(1, k * 1.3), tail = Math.max(0, head - 0.3);
-        x.strokeStyle = `rgba(255,255,255,${0.9 * (1 - k)})`; x.lineWidth = 5;
-        x.beginPath(); x.moveTo(px + (cx - px) * tail, py + (cy - py) * tail); x.lineTo(px + (cx - px) * head, py + (cy - py) * head); x.stroke();
-        x.fillStyle = `rgba(255,255,255,${0.5 * (1 - k)})`; x.beginPath(); x.arc(px, py, 34 + 24 * k, 0, 7); x.fill();
-      }
+      s.fires = s.fires.filter((f) => t - f.t0 < 1800);
+      solar.draw(t, s.list, s.fires, still);
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
@@ -343,4 +271,3 @@ function Solar({ planets: list, fireRef, scale, still }) {
 
   return <canvas ref={canvas} className="tv-solar" style={{ width: W, height: H }} aria-label="Hive Brain solar system" role="img" />;
 }
-

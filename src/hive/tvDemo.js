@@ -25,7 +25,8 @@ function seed(now) {
     for (let k = 0; k < 6; k++) events.push({ id: `e${i}-${k}`, node_id: `s${i}`, at: iso(2 + i * 6 + k * 9), type: k % 2 ? 'update' : 'reply', summary: SAID[(i + k) % SAID.length] });
     events.push({ id: `w${i}`, node_id: `s${i}`, at: iso(1 + i * 6), type: 'reply', summary: SAID[i % SAID.length], next_owner: owner, next_line: line });
   });
-  return { nodes, events, knowledge: [], edges: [] };
+  const knowledge = [1, 2, 3, 4].map((k) => ({ id: `k${k}`, created_at: iso(k * 20) }));
+  return { nodes, events, knowledge, edges: [] };
 }
 
 export function useDemoBrain(on) {
@@ -45,8 +46,4 @@ export function useDemoBrain(on) {
   return { data, fresh, live: on };
 }
 
-export const SAMPLE_SENSORS = [
-  { id: 'a', name: 'Pool', temp: 82, offline: false },
-  { id: 'b', name: 'Barn water', temp: 44, offline: false },
-];
 export const SAMPLE_TICKETS = { open: 3, items: [{ id: 't1', title: 'Sticky bars', app: 'LearnLeaf', type: 'bug', agent: true }] };

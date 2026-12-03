@@ -117,14 +117,21 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
   return rows.slice(0, max);
 }
 
-/** How many sessions from the last day wait on you, on Claude, or are done. */
-export function tally(nodes, events, now = Date.now(), dayMs = 24 * HOUR) {
+/**
+ * Whose move it is across the household's sessions: `you` and `claude` count
+ * what is still outstanding for each (sessions seen in the last week, so an
+ * abandoned one drops off), `nothing` counts sessions finished today (since
+ * local midnight).
+ */
+export function tally(nodes, events, now = Date.now(), openMs = 7 * 24 * HOUR) {
   const { owner } = latest(events);
+  const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
   const out = { you: 0, claude: 0, nothing: 0 };
   for (const n of nodes) {
     if (!MOON.has(n.kind)) continue;
-    if (!(now - Date.parse(n.last_seen_at || 0) < dayMs)) continue;
-    out[ownerOf(n, owner.get(n.id))]++;
+    const seen = Date.parse(n.last_seen_at || 0);
+    const who = ownerOf(n, owner.get(n.id));
+    if (who === 'nothing') { if (seen >= midnight.getTime()) out.nothing++; } else if (now - seen < openMs) out[who]++;
   }
   return out;
 }
@@ -174,7 +181,7 @@ export function planets(nodes, events, now = Date.now(), { max = 7, moons = 4 } 
     .filter((p) => p.node.id !== 'other' && p.last && now - Date.parse(p.last) < 7 * 24 * HOUR)
     .slice(0, max)
     .map((p) => ({
-      id: p.node.id, name: label(p.node), color: colorOf(p.node.key), active: p.active,
+      id: p.node.id, key: p.node.key, name: label(p.node), color: colorOf(p.node.key), active: p.active,
       moons: p.moons
         .filter((m) => now - Date.parse(m.node.last_seen_at || 0) < 24 * HOUR)
         .slice(0, moons)
@@ -200,6 +207,28 @@ export function laneFor(event, nodes) {
   return n.kind === 'subagent' ? n.parent_id : n.id;
 }
 
+/* --------------------------------------------------------------- stats --- */
+
+/**
+ * Today's Claude and brain numbers for the sky's corner, counted from local
+ * midnight: sessions that did anything, prompts and replies (counts only,
+ * never words), subagents started, and facts the brain learned.
+ */
+export function stats(nodes = [], events = [], knowledge = [], now = Date.now()) {
+  const d = new Date(now); d.setHours(0, 0, 0, 0);
+  const since = d.getTime();
+  const today = events.filter((e) => Date.parse(e.at) >= since);
+  const kind = new Map(nodes.map((n) => [n.id, n.kind]));
+  const count = (t) => today.filter((e) => e.type === t).length;
+  return {
+    sessions: new Set(today.filter((e) => ['session', 'thread', 'chat'].includes(kind.get(e.node_id))).map((e) => e.node_id)).size,
+    prompts: count('prompt'),
+    replies: count('reply'),
+    subagents: count('subagent_start') || new Set(today.filter((e) => kind.get(e.node_id) === 'subagent').map((e) => e.node_id)).size,
+    facts: knowledge.filter((k) => Date.parse(k.created_at) >= since).length,
+  };
+}
+
 /* -------------------------------------------------------------- ticker --- */
 
 const dayName = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long' });
@@ -208,7 +237,7 @@ const dayName = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US',
  * The notices along the bottom, most pressing first. Each is
  * `{ text, tone }` with tone 'alert' (coral) or 'info'.
  */
-export function ticker({ weather, sensors = [], tickets = null, waiting = [], choresLeft = 0, breedDays = null, now = new Date() } = {}) {
+export function ticker({ weather, tickets = null, waiting = [], choresLeft = 0, breedDays = null, now = new Date() } = {}) {
   const out = [];
   const days = weather?.days || [];
   const freeze = days.slice(0, 3).find((d) => d.lo != null && d.lo <= 32);
@@ -218,7 +247,6 @@ export function ticker({ weather, sensors = [], tickets = null, waiting = [], ch
   }
   const storm = days.slice(0, 2).find((d) => d.rain != null && d.rain >= 70);
   if (storm) out.push({ text: `${storm.rain}% chance of rain ${days[0]?.date === storm.date ? 'today' : dayName(storm.date)}`, tone: 'info' });
-  for (const s of sensors.filter((x) => x.offline).slice(0, 3)) out.push({ text: `${s.name} sensor is offline`, tone: 'alert' });
   for (const w of waiting.slice(0, 3)) out.push({ text: `Waiting on you: ${clip(w, 70)}`, tone: 'alert' });
   if (choresLeft > 0) out.push({ text: `${choresLeft} farm chore${choresLeft === 1 ? '' : 's'} left today`, tone: 'info' });
   if (breedDays != null && breedDays >= 0 && breedDays <= 30) {
@@ -229,20 +257,6 @@ export function ticker({ weather, sensors = [], tickets = null, waiting = [], ch
   }
   if (!out.length) out.push({ text: `All quiet. ${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}`, tone: 'info' });
   return out;
-}
-
-/**
- * House sensors from House Sensors' rows: each enabled sensor with its
- * latest temperature in °F (readings are in °C, keyed by sensor id), plus
- * outside. Offline means its status says so.
- */
-export function sensorList(sensorRows = [], reading = null) {
-  const data = reading?.data || reading || {};
-  const f = (c) => (typeof c === 'number' && c !== 0 ? Math.round(c * 9 / 5 + 32) : null);
-  return sensorRows
-    .filter((r) => r.data?.alive !== false)
-    .map((r) => ({ id: r.id, name: clip(r.data?.displayName || r.id, 24), temp: f(data[r.id]), offline: r.data?.status === 'offline' }))
-    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The TV clock: 10:19, no AM/PM (the room knows). */

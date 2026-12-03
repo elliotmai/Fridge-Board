@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as mod from './tvModel.js';
-import { drift, feed, isNight, laneFor, lanes, ownerOf, planetFor, planets, pulse, sensorList, tally, ticker, tvClock } from './tvModel.js';
+import { drift, feed, isNight, laneFor, lanes, ownerOf, planetFor, planets, pulse, stats, tally, ticker, tvClock } from './tvModel.js';
 
 const NOW = Date.parse('2026-12-03T16:00:00Z');
 const at = (min) => new Date(NOW - min * 60_000).toISOString();
@@ -44,8 +44,10 @@ test('lanes: waiting on you first, recent only, with planet and pulse', () => {
   assert.equal(l[1].pulse.reduce((a, b) => a + b, 0), 3); // events 1, 2 and 6 in the last hour
 });
 
-test('tally counts the last day only', () => {
+test('tally: outstanding for you and Claude, done today', () => {
   assert.deepEqual(tally(nodes, events, NOW), { you: 1, claude: 1, nothing: 1 });
+  const old = [{ id: 'x', kind: 'session', status: 'working', last_seen_at: at(60 * 30) }, { id: 'y', kind: 'session', status: 'done', last_seen_at: at(60 * 30) }];
+  assert.deepEqual(tally(old, [], NOW), { you: 0, claude: 1, nothing: 0 });
 });
 
 test('feed never shows prompts in words or private events', () => {
@@ -62,6 +64,7 @@ test('planets: active in the last week, moons from the last day', () => {
   const p = planets(nodes, events, NOW);
   assert.deepEqual(p.map((x) => x.name), ['ticket-booth', 'GalaxyFarm']);
   assert.equal(p[1].moons.length, 2);
+  assert.equal(p[0].key, 'repo:elliotmai/ticket-booth');
 });
 
 test('planetFor and laneFor follow parents', () => {
@@ -75,26 +78,18 @@ test('pulse buckets the last hour', () => {
   assert.equal(p[11], 1); assert.equal(p[0], 1); assert.equal(p.reduce((a, b) => a + b, 0), 2);
 });
 
-test('ticker: freeze and offline sensors first, then the rest', () => {
+test('ticker: freeze and waits first, then the rest', () => {
   const t = ticker({
     weather: { days: [{ date: '2026-12-03', lo: 30, hi: 50, rain: 10 }, { date: '2026-12-04', lo: 40, rain: 80 }] },
-    sensors: [{ name: 'Barn', offline: true }], waiting: ['Pick a design'], choresLeft: 2, breedDays: 8,
+    waiting: ['Pick a design'], choresLeft: 2, breedDays: 8,
     tickets: { open: 3, items: [{ title: 'Sticky bars' }] },
   });
   assert.deepEqual(t.map((x) => x.text), [
-    'Freeze tonight, low 30°', '80% chance of rain Friday', 'Barn sensor is offline', 'Waiting on you: Pick a design',
+    'Freeze tonight, low 30°', '80% chance of rain Friday', 'Waiting on you: Pick a design',
     '2 farm chores left today', 'Breeding group in 8 days', '3 open tickets, newest: Sticky bars',
   ]);
   assert.equal(t[0].tone, 'alert');
   assert.match(ticker({ now: new Date(NOW) })[0].text, /^All quiet/);
-});
-
-test('sensorList: enabled only, °C to °F, a failed 0 read shows nothing', () => {
-  const s = sensorList(
-    [{ id: 'A', data: { displayName: 'Laundry', status: 'online' } }, { id: 'B', data: { displayName: 'Bronco', alive: false } }, { id: 'C', data: { displayName: 'Attic', status: 'offline' } }],
-    { data: { A: 20, C: 0 } },
-  );
-  assert.deepEqual(s, [{ id: 'C', name: 'Attic', temp: null, offline: true }, { id: 'A', name: 'Laundry', temp: 68, offline: false }]);
 });
 
 test('clock, night and drift', () => {
@@ -112,4 +107,17 @@ test('palette: name order, stable as activity changes', () => {
   assert.equal(p.get('repo:elliotmai/GalaxyFarm'), PLANET_COLORS[0]);
   assert.equal(p.get('repo:elliotmai/old'), PLANET_COLORS[1]);
   assert.equal(p.get('repo:elliotmai/ticket-booth'), PLANET_COLORS[2]);
+});
+
+test('stats count today only', () => {
+  const now = new Date(2026, 11, 3, 15).getTime();
+  const t = (h) => new Date(2026, 11, 3, h).toISOString();
+  const ns = [{ id: 's1', kind: 'session' }, { id: 's2', kind: 'thread' }, { id: 'a1', kind: 'subagent' }];
+  const ev = [
+    { node_id: 's1', at: t(9), type: 'prompt' }, { node_id: 's1', at: t(9), type: 'reply' },
+    { node_id: 's2', at: t(10), type: 'reply' }, { node_id: 'a1', at: t(11), type: 'subagent_stop' },
+    { node_id: 's2', at: new Date(2026, 11, 2, 23).toISOString(), type: 'prompt' },
+  ];
+  const kn = [{ created_at: t(8) }, { created_at: new Date(2026, 11, 1).toISOString() }];
+  assert.deepEqual(stats(ns, ev, kn, now), { sessions: 2, prompts: 1, replies: 2, subagents: 1, facts: 1 });
 });

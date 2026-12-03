@@ -1,0 +1,450 @@
+/**
+ * Hive TV's solar system, drawn to look like the real thing: a deep sky with
+ * the Milky Way, a sun with a granulated, limb-darkened surface and a soft
+ * corona, and planets with their own surfaces (banded giants, blue worlds
+ * with continents and clouds, rusty deserts, cratered rock, ice giants),
+ * spinning, lit from the sun with a soft terminator and a dark night side,
+ * some with rings. Orbits are tilted, so planets pass in front of and behind
+ * the sun and grow a little as they come nearer. Moons are small lit rocks,
+ * with a faint halo in their status color (coral: waiting on you).
+ *
+ * Plain canvas 2D, no libraries. Every texture is drawn once to an offscreen
+ * canvas, so a frame is a handful of image draws and gradients: easy on a TV
+ * stick. makeSolar(canvas, W, H) returns { draw(t, planets, fires, still) }.
+ */
+import { lookOf } from './brainModel.js';
+
+const TAU = Math.PI * 2;
+
+function rng(seed) {
+  let a = 2166136261;
+  for (const c of String(seed)) a = Math.imul(a ^ c.charCodeAt(0), 16777619);
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+const canvasOf = (w, h) => {
+  const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
+  return [c, c.getContext('2d')];
+};
+
+const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+const rgb = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
+/* ----------------------------------------------------------------- sky --- */
+
+function drawSky(W, H) {
+  const [c, x] = canvasOf(W, H);
+  const g = x.createRadialGradient(W * 0.5, H * 0.45, 0, W * 0.5, H * 0.45, Math.max(W, H) * 0.8);
+  g.addColorStop(0, '#0d0f24'); g.addColorStop(0.6, '#07081a'); g.addColorStop(1, '#030309');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  const r = rng('sky');
+  // The Milky Way: a diagonal band of dust and countless faint stars.
+  x.save();
+  x.translate(W / 2, H / 2); x.rotate(-0.42);
+  for (let i = 0; i < 90; i++) {
+    const px = (r() - 0.5) * W * 1.6, py = (r() - 0.5) * 130 * (0.6 + r());
+    const rad = 40 + r() * 120;
+    const tint = r() < 0.5 ? [120, 110, 170] : r() < 0.7 ? [170, 130, 110] : [110, 140, 190];
+    const dg = x.createRadialGradient(px, py, 0, px, py, rad);
+    dg.addColorStop(0, rgb(tint, 0.05 + r() * 0.05)); dg.addColorStop(1, rgb(tint, 0));
+    x.fillStyle = dg; x.fillRect(px - rad, py - rad, rad * 2, rad * 2);
+  }
+  for (let i = 0; i < 2600; i++) {
+    const px = (r() - 0.5) * W * 1.6, py = (r() + r() + r() - 1.5) * 90;
+    x.fillStyle = `rgba(230,230,255,${0.08 + r() * 0.3})`;
+    x.fillRect(px, py, 0.8, 0.8);
+  }
+  // Dark dust lanes across the band.
+  for (let i = 0; i < 26; i++) {
+    const px = (r() - 0.5) * W * 1.5, py = (r() - 0.5) * 50, rad = 30 + r() * 70;
+    const dg = x.createRadialGradient(px, py, 0, px, py, rad);
+    dg.addColorStop(0, 'rgba(3,3,10,0.35)'); dg.addColorStop(1, 'rgba(3,3,10,0)');
+    x.fillStyle = dg; x.fillRect(px - rad, py - rad, rad * 2, rad * 2);
+  }
+  x.restore();
+  // Stars in their true colors: blue-white, white, yellow, orange, red.
+  const COLORS = [[170, 195, 255], [215, 225, 255], [255, 255, 255], [255, 244, 225], [255, 214, 170], [255, 180, 140]];
+  for (let i = 0; i < 520; i++) {
+    const px = r() * W, py = r() * H, m = r();
+    const size = m < 0.9 ? 0.6 + r() * 0.7 : 1.2 + r() * 1.1;
+    const col = COLORS[Math.floor(r() * COLORS.length)];
+    x.fillStyle = rgb(col, 0.35 + r() * 0.6);
+    x.beginPath(); x.arc(px, py, size, 0, TAU); x.fill();
+    if (m > 0.985) { // a few bright ones glow, with faint spikes
+      const sg = x.createRadialGradient(px, py, 0, px, py, 10);
+      sg.addColorStop(0, rgb(col, 0.5)); sg.addColorStop(1, rgb(col, 0));
+      x.fillStyle = sg; x.fillRect(px - 10, py - 10, 20, 20);
+      x.strokeStyle = rgb(col, 0.25); x.lineWidth = 0.6;
+      x.beginPath(); x.moveTo(px - 9, py); x.lineTo(px + 9, py); x.moveTo(px, py - 9); x.lineTo(px, py + 9); x.stroke();
+    }
+  }
+  return c;
+}
+
+/* ----------------------------------------------------------------- sun --- */
+
+function drawSun(R) {
+  const S = R * 2;
+  const [c, x] = canvasOf(S, S);
+  const r = rng('sun');
+  x.save();
+  x.beginPath(); x.arc(R, R, R, 0, TAU); x.clip();
+  const g = x.createRadialGradient(R, R, 0, R, R, R);
+  // Limb darkening: white-hot middle, deep orange edge.
+  g.addColorStop(0, '#fffbea'); g.addColorStop(0.45, '#ffe7a8'); g.addColorStop(0.8, '#ffb35c'); g.addColorStop(1, '#e8662a');
+  x.fillStyle = g; x.fillRect(0, 0, S, S);
+  // Granulation: thousands of tiny convection cells.
+  for (let i = 0; i < 2200; i++) {
+    const a = r() * TAU, d = Math.sqrt(r()) * R;
+    const px = R + Math.cos(a) * d, py = R + Math.sin(a) * d;
+    const light = r() < 0.5;
+    x.fillStyle = light ? `rgba(255,250,220,${0.06 + r() * 0.08})` : `rgba(190,80,20,${0.05 + r() * 0.08})`;
+    x.beginPath(); x.arc(px, py, 0.8 + r() * 1.8, 0, TAU); x.fill();
+  }
+  // A couple of sunspots with their lighter penumbra.
+  for (let i = 0; i < 3; i++) {
+    const a = r() * TAU, d = (0.2 + r() * 0.5) * R;
+    const px = R + Math.cos(a) * d, py = R + Math.sin(a) * d * 0.6, s = 2 + r() * 3.5;
+    x.fillStyle = 'rgba(150,60,20,0.5)'; x.beginPath(); x.arc(px, py, s * 1.9, 0, TAU); x.fill();
+    x.fillStyle = 'rgba(70,25,10,0.85)'; x.beginPath(); x.arc(px, py, s, 0, TAU); x.fill();
+  }
+  x.restore();
+  return c;
+}
+
+/* ------------------------------------------------------------- planets --- */
+
+const SIZE = { gas: 1.45, violet: 1.3, ice: 1.12, ocean: 1.1, terra: 1, desert: 0.86, rock: 0.72 };
+const RINGED = new Set(['gas', 'violet', 'ice']);
+const ATMOS = { terra: [120, 180, 255], ocean: [110, 150, 255], ice: [170, 230, 255], gas: [255, 220, 180], violet: [210, 170, 255], desert: [255, 170, 130], rock: null };
+
+/**
+ * A planet's surface as a strip twice as wide as it is tall, so it can
+ * scroll past (the planet spins) and wrap around.
+ */
+function drawSurface(look, seed, R) {
+  const H = R * 2, W = H * 2;
+  const [c, x] = canvasOf(W, H);
+  const r = rng(seed);
+  const band = (cols, n, wobble) => {
+    for (let y = 0; y < H; y++) {
+      const v = y / H;
+      const k = (Math.sin(v * n * Math.PI + Math.sin(v * 7) * wobble) + 1) / 2;
+      const i = Math.floor(v * (cols.length - 1));
+      const base = mix(cols[i], cols[Math.min(cols.length - 1, i + 1)], v * (cols.length - 1) - i);
+      x.fillStyle = rgb(mix(base, cols[(i + 2) % cols.length], k * 0.35));
+      x.fillRect(0, y, W, 1);
+    }
+    // Turbulent eddies along the band edges.
+    for (let i = 0; i < 260; i++) {
+      const px = r() * W, py = r() * H, w = 6 + r() * 26;
+      x.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(60,30,10,0.07)';
+      x.beginPath(); x.ellipse(px, py, w, 1 + r() * 2.5, 0, 0, TAU); x.fill();
+    }
+  };
+  const craters = (n, dark, light) => {
+    for (let i = 0; i < n; i++) {
+      const px = r() * W, py = r() * H, s = 1 + r() * r() * R * 0.28;
+      x.fillStyle = dark; x.beginPath(); x.arc(px, py, s, 0, TAU); x.fill();
+      x.strokeStyle = light; x.lineWidth = Math.max(0.6, s * 0.18); x.beginPath(); x.arc(px - s * 0.12, py - s * 0.12, s, Math.PI * 0.9, Math.PI * 1.9); x.stroke();
+    }
+  };
+  const blobs = (n, color, size) => {
+    for (let i = 0; i < n; i++) {
+      const cx = r() * W, cy = H * (0.15 + r() * 0.7);
+      for (let k = 0; k < 9; k++) {
+        x.fillStyle = color;
+        x.beginPath(); x.arc(cx + (r() - 0.5) * size * 2.2, cy + (r() - 0.5) * size, size * (0.3 + r() * 0.6), 0, TAU); x.fill();
+      }
+    }
+  };
+  switch (look) {
+    case 'gas': {
+      band([[236, 214, 180], [196, 146, 98], [240, 222, 190], [170, 110, 70], [225, 190, 150], [150, 95, 60]], 11, 1.4);
+      // A great storm.
+      const sx = W * 0.3, sy = H * 0.62;
+      x.fillStyle = 'rgba(190,80,50,0.75)'; x.beginPath(); x.ellipse(sx, sy, R * 0.32, R * 0.15, 0, 0, TAU); x.fill();
+      x.fillStyle = 'rgba(230,140,100,0.6)'; x.beginPath(); x.ellipse(sx, sy, R * 0.18, R * 0.08, 0, 0, TAU); x.fill();
+      break;
+    }
+    case 'violet':
+      band([[205, 180, 240], [140, 100, 200], [220, 200, 250], [110, 80, 170], [180, 150, 225]], 9, 1.1);
+      break;
+    case 'ice':
+      band([[205, 240, 245], [170, 225, 235], [190, 235, 242], [150, 210, 225]], 5, 0.5);
+      break;
+    case 'ocean': {
+      band([[60, 100, 210], [40, 75, 180], [70, 115, 225], [35, 65, 160]], 6, 0.8);
+      x.fillStyle = 'rgba(20,30,90,0.6)'; x.beginPath(); x.ellipse(W * 0.6, H * 0.4, R * 0.25, R * 0.13, 0, 0, TAU); x.fill();
+      for (let i = 0; i < 40; i++) { x.fillStyle = 'rgba(240,245,255,0.35)'; x.beginPath(); x.ellipse(r() * W, r() * H, 6 + r() * 18, 1.2, 0, 0, TAU); x.fill(); }
+      break;
+    }
+    case 'terra': {
+      const g = x.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#2c64b8'); g.addColorStop(0.5, '#1d4f9c'); g.addColorStop(1, '#2a5fb0');
+      x.fillStyle = g; x.fillRect(0, 0, W, H);
+      blobs(7, 'rgb(74,122,64)', R * 0.38);
+      blobs(4, 'rgb(150,130,85)', R * 0.2);
+      // Ice caps.
+      x.fillStyle = 'rgba(245,250,255,0.95)'; x.fillRect(0, 0, W, H * 0.07); x.fillRect(0, H * 0.93, W, H * 0.07);
+      // Clouds.
+      for (let i = 0; i < 120; i++) {
+        x.fillStyle = `rgba(255,255,255,${0.25 + r() * 0.35})`;
+        x.beginPath(); x.ellipse(r() * W, r() * H, 5 + r() * 22, 1.5 + r() * 4, (r() - 0.5) * 0.5, 0, TAU); x.fill();
+      }
+      break;
+    }
+    case 'desert': {
+      // Mars-like: rust and umber, with dark plains and craters.
+      const g = x.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#c9714a'); g.addColorStop(0.5, '#b65a36'); g.addColorStop(1, '#c46a44');
+      x.fillStyle = g; x.fillRect(0, 0, W, H);
+      blobs(6, 'rgba(110,50,35,0.55)', R * 0.3);
+      craters(40, 'rgba(120,55,35,0.5)', 'rgba(230,160,120,0.35)');
+      x.fillStyle = 'rgba(250,240,235,0.85)'; x.fillRect(0, 0, W, H * 0.05);
+      break;
+    }
+    default: { // rock
+      x.fillStyle = '#8f8a86'; x.fillRect(0, 0, W, H);
+      blobs(8, 'rgba(70,66,64,0.45)', R * 0.28);
+      craters(110, 'rgba(60,58,56,0.55)', 'rgba(210,205,200,0.4)');
+    }
+  }
+  // Repeat the left edge on the right so the wrap is seamless.
+  x.drawImage(c, 0, 0, W / 2, H, W / 2, 0, W / 2, H);
+  return c;
+}
+
+function drawMoonTexture(R) {
+  const S = R * 2;
+  const [c, x] = canvasOf(S, S);
+  const r = rng('moon');
+  x.save(); x.beginPath(); x.arc(R, R, R, 0, TAU); x.clip();
+  x.fillStyle = '#a8a4a0'; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 40; i++) {
+    const px = r() * S, py = r() * S, s = 0.6 + r() * r() * R * 0.4;
+    x.fillStyle = 'rgba(70,68,66,0.45)'; x.beginPath(); x.arc(px, py, s, 0, TAU); x.fill();
+  }
+  x.restore();
+  return c;
+}
+
+/** Light from the sun: a lit side, a soft terminator and a dark night side. */
+function shade(x, px, py, rad, toSun, atmos) {
+  const lx = Math.cos(toSun), ly = Math.sin(toSun);
+  const g = x.createLinearGradient(px + lx * rad, py + ly * rad, px - lx * rad, py - ly * rad);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.42, 'rgba(0,0,0,0.05)');
+  g.addColorStop(0.62, 'rgba(2,2,8,0.72)'); g.addColorStop(1, 'rgba(2,2,8,0.94)');
+  x.fillStyle = g; x.beginPath(); x.arc(px, py, rad, 0, TAU); x.fill();
+  // Limb darkening and a soft highlight toward the sun.
+  const lg = x.createRadialGradient(px + lx * rad * 0.35, py + ly * rad * 0.35, rad * 0.1, px, py, rad);
+  lg.addColorStop(0, 'rgba(255,255,255,0.10)'); lg.addColorStop(0.7, 'rgba(255,255,255,0)'); lg.addColorStop(1, 'rgba(0,0,0,0.35)');
+  x.fillStyle = lg; x.beginPath(); x.arc(px, py, rad, 0, TAU); x.fill();
+  if (atmos) { // a thin glowing atmosphere on the day side
+    x.strokeStyle = rgb(atmos, 0.55); x.lineWidth = Math.max(1, rad * 0.08);
+    x.beginPath(); x.arc(px, py, rad * 1.02, toSun - 1.3, toSun + 1.3); x.stroke();
+  }
+}
+
+/** A ring system, back half or front half (the planet sits between them). */
+function ring(x, px, py, rad, tilt, half, look, toSun) {
+  const inner = rad * 1.35, outer = rad * 2.25;
+  const cols = look === 'ice' ? ['rgba(190,225,235,', 'rgba(150,200,215,'] : look === 'violet' ? ['rgba(200,180,235,', 'rgba(150,120,200,'] : ['rgba(225,205,175,', 'rgba(170,140,105,'];
+  x.save();
+  x.translate(px, py); x.rotate(tilt);
+  x.beginPath();
+  if (half === 'back') x.rect(-outer - 2, -outer - 2, outer * 2 + 4, outer + 2);
+  else x.rect(-outer - 2, 0, outer * 2 + 4, outer + 2);
+  x.clip();
+  x.scale(1, 0.26);
+  for (let k = 0; k < 14; k++) {
+    const rr = inner + (outer - inner) * (k / 13);
+    const a = k === 9 ? 0.05 : 0.18 + 0.22 * Math.abs(Math.sin(k * 1.7));
+    x.strokeStyle = `${cols[k % 2]}${a})`; x.lineWidth = (outer - inner) / 14 + 0.6;
+    x.beginPath(); x.arc(0, 0, rr, 0, TAU); x.stroke();
+  }
+  x.restore();
+  // The planet's shadow falls on the ring behind it, away from the sun.
+  if (half === 'front') return;
+  x.save();
+  x.translate(px, py);
+  x.rotate(toSun + Math.PI);
+  x.fillStyle = 'rgba(2,2,8,0.55)';
+  x.fillRect(0, -rad * 0.9, outer, rad * 1.8 * 0.35);
+  x.restore();
+}
+
+/* --------------------------------------------------------------- solar --- */
+
+export function makeSolar(canvas, W, H, dpr = 1) {
+  const x = canvas.getContext('2d');
+  const sky = drawSky(W, H);
+  const SUN_R = 62;
+  const sunTex = drawSun(Math.round(SUN_R * dpr));
+  const moonTex = drawMoonTexture(Math.round(10 * dpr));
+  const surfaces = new Map(); // key → strip
+  const cx = W / 2, cy = H / 2 - 40;
+  const TEX_R = Math.round(48 * dpr);
+
+  const surfaceOf = (p) => {
+    if (!surfaces.has(p.key)) surfaces.set(p.key, drawSurface(p.look, p.key, TEX_R));
+    return surfaces.get(p.key);
+  };
+
+  function drawSunNow(t) {
+    const pulse = 1 + 0.03 * Math.sin(t / 2300);
+    // Corona: a wide soft glow, a tighter bright one, faint streamers.
+    for (const [rad, a, col] of [[SUN_R * 5.2 * pulse, 0.16, '255,170,90'], [SUN_R * 2.6, 0.32, '255,200,120'], [SUN_R * 1.45, 0.55, '255,235,190']]) {
+      const g = x.createRadialGradient(cx, cy, SUN_R * 0.9, cx, cy, rad);
+      g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`);
+      x.fillStyle = g; x.beginPath(); x.arc(cx, cy, rad, 0, TAU); x.fill();
+    }
+    x.save();
+    x.translate(cx, cy); x.rotate(t / 60000);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * TAU, len = SUN_R * (1.9 + 0.5 * Math.sin(i * 2.3 + t / 3000));
+      const g = x.createLinearGradient(Math.cos(a) * SUN_R, Math.sin(a) * SUN_R, Math.cos(a) * len, Math.sin(a) * len);
+      g.addColorStop(0, 'rgba(255,220,170,0.16)'); g.addColorStop(1, 'rgba(255,220,170,0)');
+      x.strokeStyle = g; x.lineWidth = 10;
+      x.beginPath(); x.moveTo(Math.cos(a) * SUN_R, Math.sin(a) * SUN_R); x.lineTo(Math.cos(a) * len, Math.sin(a) * len); x.stroke();
+    }
+    x.rotate(t / 90000); // the surface turns slowly
+    x.drawImage(sunTex, -SUN_R, -SUN_R, SUN_R * 2, SUN_R * 2);
+    x.restore();
+  }
+
+  function drawPlanet(p, t) {
+    const { px, py, rad, toSun } = p;
+    const tilt = 0.18 + (p.seed % 7) * 0.04;
+    if (p.ringed) ring(x, px, py, rad, tilt, 'back', p.look, toSun);
+    const strip = surfaceOf(p);
+    const sh = strip.height, sw = strip.width;
+    const off = ((t * p.spin) % (sw / 2) + sw / 2) % (sw / 2);
+    x.save();
+    x.beginPath(); x.arc(px, py, rad, 0, TAU); x.clip();
+    x.drawImage(strip, off, 0, sh, sh, px - rad, py - rad, rad * 2, rad * 2);
+    x.restore();
+    shade(x, px, py, rad, toSun, ATMOS[p.look]);
+    if (p.ringed) ring(x, px, py, rad, tilt, 'front', p.look, toSun);
+  }
+
+  function drawMoon(m) {
+    const { mx, my, mr, toSun, color } = m;
+    if (color) { // its status, as a faint halo
+      const g = x.createRadialGradient(mx, my, mr, mx, my, mr * 2.6);
+      g.addColorStop(0, color.replace('rgb', 'rgba').replace(')', ',0.55)')); g.addColorStop(1, color.replace('rgb', 'rgba').replace(')', ',0)'));
+      x.fillStyle = g; x.beginPath(); x.arc(mx, my, mr * 2.6, 0, TAU); x.fill();
+    }
+    x.drawImage(moonTex, mx - mr, my - mr, mr * 2, mr * 2);
+    shade(x, mx, my, mr, toSun, null);
+  }
+
+  /**
+   * One frame. `list` is planets() from tvModel ({ id, key, name, active,
+   * moons: [{ id, color }] }); `fires` the planets that just reported
+   * ({ id, t0 }). Returns nothing; draws everything.
+   */
+  function draw(t, list, fires = [], still = false) {
+    const time = still ? 0 : t;
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    x.drawImage(sky, 0, 0, W, H);
+
+    const n = list.length || 1;
+    const maxRx = W / 2 - 80;
+    const TILT = 0.52; // how far we look down on the plane
+    const bodies = [];
+    list.forEach((pl, i) => {
+      const look = lookOf(pl.key || pl.id);
+      const rx = 150 + (maxRx - 150) * (n === 1 ? 0.45 : i / (n - 1));
+      const ry = rx * TILT;
+      const seed = [...String(pl.key || pl.id)].reduce((a, c) => a + c.charCodeAt(0), 0);
+      const period = 0.00016 / Math.pow(rx / 150, 1.5); // Kepler: farther out, slower
+      const a = time * period + seed * 0.37;
+      const depth = Math.sin(a); // -1 far side, +1 near side
+      const px = cx + Math.cos(a) * rx, py = cy + Math.sin(a) * ry;
+      const scale = 0.82 + 0.22 * (depth + 1) / 2;
+      const rad = 15 * (SIZE[look] || 1) * (1 + Math.min(0.45, (pl.active || 0) * 0.12)) * scale;
+      const toSun = Math.atan2(cy - py, cx - px);
+      const body = {
+        kind: 'planet', id: pl.id, key: pl.key || pl.id, name: pl.name, look, seed, px, py, rad, toSun, depth,
+        spin: 0.004 + (seed % 5) * 0.0012, ringed: RINGED.has(look) && (pl.active || 0) >= 1, rx, ry,
+      };
+      bodies.push(body);
+      (pl.moons || []).forEach((m, j) => {
+        const md = rad * (body.ringed ? 2.6 : 1.9) + j * 9;
+        const b = time * (0.0009 / (1 + j * 0.4)) + j * 2.1 + seed;
+        const mx = px + Math.cos(b) * md, my = py + Math.sin(b) * md * 0.45;
+        bodies.push({ kind: 'moon', id: m.id, mx, my, mr: 4.2 * scale, toSun: Math.atan2(cy - my, cx - mx), color: m.color ? hexToRgb(m.color) : null, depth: depth + Math.sin(b) * 0.05 });
+      });
+    });
+
+    // Orbits: faint, brighter on the near side.
+    for (const b of bodies) {
+      if (b.kind !== 'planet') continue;
+      x.lineWidth = 1.2;
+      x.strokeStyle = 'rgba(170,180,255,0.07)';
+      x.beginPath(); x.ellipse(cx, cy, b.rx, b.ry, 0, Math.PI, TAU); x.stroke();
+      x.strokeStyle = 'rgba(170,180,255,0.13)';
+      x.beginPath(); x.ellipse(cx, cy, b.rx, b.ry, 0, 0, Math.PI); x.stroke();
+    }
+
+    // Far side first, then the sun, then the near side.
+    bodies.sort((a, b) => a.depth - b.depth);
+    let sunDrawn = false;
+    for (const b of bodies) {
+      if (!sunDrawn && b.depth >= 0) { drawSunNow(t); sunDrawn = true; }
+      if (b.kind === 'planet') drawPlanet(b, time); else drawMoon(b);
+    }
+    if (!sunDrawn) drawSunNow(t);
+
+    // Labels, always on top.
+    x.font = '600 24px "Atkinson Hyperlegible Next", sans-serif';
+    x.textAlign = 'center';
+    for (const b of bodies) {
+      if (b.kind !== 'planet') continue;
+      const ly = b.py + b.rad * (b.ringed ? 1.1 : 1) + 30;
+      x.lineWidth = 5; x.strokeStyle = 'rgba(3,3,10,0.85)'; x.strokeText(b.name, b.px, ly);
+      x.fillStyle = 'rgba(237,234,255,0.92)'; x.fillText(b.name, b.px, ly);
+    }
+
+    // Reports: a comet of light from the planet into the sun, and a flare on the planet.
+    const at = new Map(bodies.filter((b) => b.kind === 'planet').map((b) => [b.id, b]));
+    for (const f of fires) {
+      const b = at.get(f.id);
+      if (!b) continue;
+      const k = (t - f.t0) / 1500;
+      if (k < 0 || k > 1) continue;
+      const bend = 0.18;
+      const point = (u) => {
+        const mxp = (b.px + cx) / 2 - (cy - b.py) * bend, myp = (b.py + cy) / 2 + (cx - b.px) * bend;
+        const v = 1 - u;
+        return [v * v * b.px + 2 * v * u * mxp + u * u * cx, v * v * b.py + 2 * v * u * myp + u * u * cy];
+      };
+      const head = Math.min(1, k * 1.25);
+      for (let s = 0; s < 14; s++) {
+        const u = head - s * 0.022;
+        if (u <= 0) break;
+        const [qx, qy] = point(u);
+        const a = (1 - s / 14) * (1 - k * 0.6);
+        x.fillStyle = `rgba(255,255,255,${0.75 * a})`;
+        x.beginPath(); x.arc(qx, qy, 4.5 * (1 - s / 16), 0, TAU); x.fill();
+      }
+      const [hx, hy] = point(head);
+      const hg = x.createRadialGradient(hx, hy, 0, hx, hy, 22);
+      hg.addColorStop(0, `rgba(200,220,255,${0.7 * (1 - k)})`); hg.addColorStop(1, 'rgba(200,220,255,0)');
+      x.fillStyle = hg; x.beginPath(); x.arc(hx, hy, 22, 0, TAU); x.fill();
+      const fg = x.createRadialGradient(b.px, b.py, b.rad, b.px, b.py, b.rad * (1.8 + k));
+      fg.addColorStop(0, `rgba(190,210,255,${0.5 * (1 - k)})`); fg.addColorStop(1, 'rgba(190,210,255,0)');
+      x.fillStyle = fg; x.beginPath(); x.arc(b.px, b.py, b.rad * (1.8 + k), 0, TAU); x.fill();
+    }
+  }
+
+  return { draw };
+}
+
+function hexToRgb(h) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(h));
+  if (!m) return null;
+  const v = parseInt(m[1], 16);
+  return `rgb(${(v >> 16) & 255},${(v >> 8) & 255},${v & 255})`;
+}
