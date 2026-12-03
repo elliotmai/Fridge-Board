@@ -325,6 +325,11 @@ export function makeSolar(canvas, W, H, dpr = 1) {
     x.save();
     x.beginPath(); x.arc(px, py, rad, 0, TAU); x.clip();
     x.drawImage(strip, off, 0, sh, sh, px - rad, py - rad, rad * 2, rad * 2);
+    if (p.tint) { // the project's own color, washed over its surface
+      x.globalCompositeOperation = 'soft-light'; x.globalAlpha = 0.55;
+      x.fillStyle = p.tint; x.fillRect(px - rad, py - rad, rad * 2, rad * 2);
+      x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1;
+    }
     x.restore();
     shade(x, px, py, rad, toSun, ATMOS[p.look]);
     if (p.ringed) ring(x, px, py, rad, tilt, 'front', p.look, toSun);
@@ -357,7 +362,9 @@ export function makeSolar(canvas, W, H, dpr = 1) {
     const bodies = [];
     // Orbits in name order, so a planet keeps its orbit as activity reshuffles the list.
     [...list].sort((p, q) => String(p.key || p.id).localeCompare(String(q.key || q.id))).forEach((pl, i) => {
-      const look = lookOf(pl.key || pl.id);
+      const fallback = lookOf(pl.key || pl.id);
+      const style = pl.style || { look: fallback, size: SIZE[fallback] || 1, rings: RINGED.has(fallback), color: null };
+      const look = style.look;
       const rx = 150 + (maxRx - 150) * (n === 1 ? 0.45 : i / (n - 1));
       const ry = rx * TILT;
       const seed = [...String(pl.key || pl.id)].reduce((a, c) => a + c.charCodeAt(0), 0);
@@ -366,11 +373,11 @@ export function makeSolar(canvas, W, H, dpr = 1) {
       const depth = Math.sin(a); // -1 far side, +1 near side
       const px = cx + Math.cos(a) * rx, py = cy + Math.sin(a) * ry;
       const scale = 0.82 + 0.22 * (depth + 1) / 2;
-      const rad = 21 * (SIZE[look] || 1) * (1 + Math.min(0.45, (pl.active || 0) * 0.12)) * scale;
+      const rad = 21 * style.size * scale; // its fixed size: activity shows in moons and firings, not by resizing
       const toSun = Math.atan2(cy - py, cx - px);
       const body = {
         kind: 'planet', id: pl.id, key: pl.key || pl.id, name: pl.name, look, seed, px, py, rad, toSun, depth,
-        spin: 0.004 + (seed % 5) * 0.0012, ringed: RINGED.has(look) && (pl.active || 0) >= 1, rx, ry,
+        spin: 0.004 + (seed % 5) * 0.0012, ringed: style.rings, tint: style.color ? hexToRgb(style.color) : null, rx, ry,
       };
       bodies.push(body);
       (pl.moons || []).forEach((m, j) => {

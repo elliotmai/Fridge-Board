@@ -93,12 +93,15 @@ test('clock, night and drift', () => {
   assert.ok(Math.abs(d.x) <= 6 && Math.abs(d.y) <= 4);
 });
 
-test('palette: name order, stable as activity changes', () => {
-  const { palette, PLANET_COLORS } = mod;
-  const p = palette(nodes);
-  assert.equal(p.get('repo:elliotmai/GalaxyFarm'), PLANET_COLORS[0]);
-  assert.equal(p.get('repo:elliotmai/old'), PLANET_COLORS[1]);
-  assert.equal(p.get('repo:elliotmai/ticket-booth'), PLANET_COLORS[2]);
+test('planetStyle: fixed per project, listed or worked out from the name', () => {
+  const { planetStyle, PLANET_STYLES } = mod;
+  assert.deepEqual(planetStyle('repo:elliotmai/Fridge-Board'), PLANET_STYLES['fridge-board']);
+  assert.deepEqual(planetStyle('repo:elliotmai/GalaxyFarm'), PLANET_STYLES.galaxyfarm);
+  const a = planetStyle('repo:someone/new-thing');
+  assert.deepEqual(planetStyle('repo:someone/new-thing'), a);
+  assert.ok(a.look && a.size >= 0.8 && a.color.startsWith('#'));
+  const p = planets(nodes, events, NOW);
+  assert.equal(p[0].style.look, 'violet'); // ticket-booth
 });
 
 test('stats count today only', () => {
@@ -133,4 +136,14 @@ test('fireFor: moon to planet to sun, subagents pulse, aimed events cross', () =
   assert.deepEqual(fireFor({ node_id: 's1', type: 'reply', to_node_id: 'r2' }, nodes, shown), [{ from: 's1', to: 'r2', kind: 'link' }]);
   assert.deepEqual(fireFor({ node_id: 'r2', type: 'learned' }, nodes, shown), [{ from: 'r2', to: 'sun', kind: 'brain' }]);
   assert.deepEqual(fireFor({ node_id: 'nope' }, nodes, shown), []);
+});
+
+test('lanes show old work that still needs you, like the tally', () => {
+  const ns = [
+    { id: 'r', key: 'repo:elliotmai/a', kind: 'repo', title: 'a', last_seen_at: at(1) },
+    { id: 'o', kind: 'session', title: 'Old ask', parent_id: 'r', status: 'idle', last_seen_at: at(60 * 20) },
+  ];
+  const ev = [{ id: 1, node_id: 'o', at: at(60 * 20), type: 'reply', next_owner: 'you', next_line: 'Pick one' }];
+  assert.deepEqual(lanes(ns, ev, NOW).map((l) => l.id), ['o']);
+  assert.equal(tally(ns, ev, NOW).you, 1);
 });

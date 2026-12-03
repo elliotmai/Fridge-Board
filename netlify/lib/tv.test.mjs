@@ -64,5 +64,20 @@ test('drinks: the pairing owner for a screen, the person otherwise', async () =>
 
 test('drinks count rides along with tickets', async () => {
   const r = await handle(get(), deps('h1', { gate: async () => ({ ok: true, household: 'h1', user: { uid: 'me' } }), whose: async (u) => u.uid, count: async () => 3 }));
-  assert.equal((await r.json()).drinks, 3);
+  const body = await r.json();
+  assert.equal(body.drinks, 3);
+  assert.equal(body.me, 'me');
+});
+
+test('prompts: the household’s people since the TV’s midnight, only the count', async () => {
+  const { promptsSince } = await import('../functions/tv.mjs');
+  const now = Date.parse('2026-12-03T15:00:00Z');
+  const id = '11111111-2222-3333-4444-555555555555';
+  let asked = '';
+  const read = async (path, schema) => { asked = `${schema} ${path}`; return [{ id: 1 }, { id: 2 }, { id: 3 }]; };
+  const members = async () => [{ id }];
+  assert.equal(await promptsSince('h1', '2026-12-03T06:00:00Z', { read, members, now }), 3);
+  assert.match(asked, /^brain events\?select=id&type=eq\.prompt&at=gte\.2026-12-03T06%3A00%3A00\.000Z&owner_id=in\.\(11111111/);
+  assert.equal(await promptsSince('h1', '2026-11-01T00:00:00Z', { read, members, now }), null);
+  assert.equal(await promptsSince(null, '2026-12-03T06:00:00Z', { read, members, now }), null);
 });

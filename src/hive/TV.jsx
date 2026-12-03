@@ -101,8 +101,9 @@ function Dashboard({ scale, demo }) {
 
   const nodes = useMemo(() => brain?.nodes || [], [brain]);
   const events = useMemo(() => brain?.events || [], [brain]);
-  const L = useMemo(() => lanes(nodes, events, now), [nodes, events, now]);
-  const T = useMemo(() => tally(nodes, events, now), [nodes, events, now]);
+  const me = demo ? null : extras.me;
+  const L = useMemo(() => lanes(nodes, events, now, { me }), [nodes, events, now, me]);
+  const T = useMemo(() => tally(nodes, events, now, me), [nodes, events, now, me]);
   const F = useMemo(() => feed(nodes, events), [nodes, events]);
   const P = useMemo(() => planets(nodes, events, now), [nodes, events, now]);
   const S = useMemo(() => stats(nodes, events, brain?.knowledge || [], now), [nodes, events, brain, now]);
@@ -159,7 +160,7 @@ function Dashboard({ scale, demo }) {
         {brain && (
           <div className="tv-chips" aria-label="Today">
             <div className="tv-chip"><Terminal size={34} weight="duotone" /><b>{S.sessions}</b><span>sessions</span></div>
-            <div className="tv-chip"><ChatsCircle size={34} weight="duotone" /><b>{S.prompts}</b><span>prompts</span></div>
+            <div className="tv-chip"><ChatsCircle size={34} weight="duotone" /><b>{demo || extras.prompts == null ? S.prompts : extras.prompts}</b><span>prompts</span></div>
             <div className="tv-chip"><Brain size={34} weight="duotone" /><b>{S.replies}</b><span>replies</span></div>
             <div className="tv-chip"><Robot size={34} weight="duotone" /><b>{S.subagents}</b><span>subagents</span></div>
             <div className="tv-chip"><Lightbulb size={34} weight="duotone" /><b>{S.facts}</b><span>learned</span></div>
@@ -183,6 +184,9 @@ function Dashboard({ scale, demo }) {
               </div>
             </div>
           ))}
+          {T.you > L.filter((l) => l.owner === 'you').length && (
+            <div className="tv-more">+{T.you - L.filter((l) => l.owner === 'you').length} more need you</div>
+          )}
           {brain && !L.length && <div className="tv-empty">No Claude sessions running right now.</div>}
         </div>
         <div className="tv-feed">
@@ -215,17 +219,22 @@ const ago = (at, now) => {
 
 /**
  * What /api/hive/tv adds, every 5 minutes: open tickets (only the owner's
- * household gets them) and how many drinks the screen's owner logged today.
+ * household gets them), how many drinks the screen's owner logged today, and
+ * the household's prompts today (private in the brain, so counted there).
  */
 function useExtras(on) {
-  const [t, setT] = useState({ tickets: null, drinks: null });
+  const [t, setT] = useState({ tickets: null, drinks: null, prompts: null, me: null });
   useEffect(() => {
     if (!on) return undefined;
     let alive = true;
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-    const load = () => callApi(`/api/hive/tv?tz=${encodeURIComponent(tz)}`).then((r) => {
-      if (alive && r.ok) setT({ tickets: r.data?.tickets || null, drinks: typeof r.data?.drinks === 'number' ? r.data.drinks : null });
-    });
+    const num = (v) => (typeof v === 'number' ? v : null);
+    const load = () => {
+      const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+      return callApi(`/api/hive/tv?tz=${encodeURIComponent(tz)}&since=${encodeURIComponent(midnight.toISOString())}`).then((r) => {
+        if (alive && r.ok) setT({ tickets: r.data?.tickets || null, drinks: num(r.data?.drinks), prompts: num(r.data?.prompts), me: r.data?.me || null });
+      });
+    };
     load();
     const id = setInterval(load, 5 * 60_000);
     return () => { alive = false; clearInterval(id); };
