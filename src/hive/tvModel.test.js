@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as mod from './tvModel.js';
-import { drift, feed, isNight, laneFor, lanes, ownerOf, planetFor, planets, pulse, sensorList, tally, ticker, tvClock } from './tvModel.js';
+import { drift, feed, fireFor, isNight, laneFor, lanes, planetFor, planets, pulse, stats, tally, ticker, tvClock } from './tvModel.js';
 
 const NOW = Date.parse('2026-12-03T16:00:00Z');
 const at = (min) => new Date(NOW - min * 60_000).toISOString();
@@ -25,14 +25,6 @@ const events = [
   { id: 6, node_id: 's1', at: at(3), type: 'reply', summary: 'private thing', private: true },
 ];
 
-test('ownerOf: latest What’s Next, cleared waits, else status', () => {
-  assert.equal(ownerOf({ status: 'working' }, { next_owner: 'you', at: at(5) }), 'you');
-  assert.equal(ownerOf({ status: 'working', attrs: { cleared_at: at(1) } }, { next_owner: 'you', at: at(5) }), 'nothing');
-  assert.equal(ownerOf({ status: 'waiting' }, null), 'you');
-  assert.equal(ownerOf({ status: 'done' }, null), 'nothing');
-  assert.equal(ownerOf({ status: 'working' }, null), 'claude');
-});
-
 test('lanes: waiting on you first, recent only, with planet and pulse', () => {
   const l = lanes(nodes, events, NOW);
   assert.deepEqual(l.map((x) => x.id), ['s2', 's1', 's4']);
@@ -44,8 +36,10 @@ test('lanes: waiting on you first, recent only, with planet and pulse', () => {
   assert.equal(l[1].pulse.reduce((a, b) => a + b, 0), 3); // events 1, 2 and 6 in the last hour
 });
 
-test('tally counts the last day only', () => {
+test('tally: outstanding for you and Claude, done today', () => {
   assert.deepEqual(tally(nodes, events, NOW), { you: 1, claude: 1, nothing: 1 });
+  const old = [{ id: 'x', kind: 'session', status: 'working', last_seen_at: at(60 * 30) }, { id: 'y', kind: 'session', status: 'done', last_seen_at: at(60 * 30) }];
+  assert.deepEqual(tally(old, [], NOW), { you: 0, claude: 1, nothing: 0 });
 });
 
 test('feed never shows prompts in words or private events', () => {
@@ -62,6 +56,7 @@ test('planets: active in the last week, moons from the last day', () => {
   const p = planets(nodes, events, NOW);
   assert.deepEqual(p.map((x) => x.name), ['ticket-booth', 'GalaxyFarm']);
   assert.equal(p[1].moons.length, 2);
+  assert.equal(p[0].key, 'repo:elliotmai/ticket-booth');
 });
 
 test('planetFor and laneFor follow parents', () => {
@@ -75,26 +70,18 @@ test('pulse buckets the last hour', () => {
   assert.equal(p[11], 1); assert.equal(p[0], 1); assert.equal(p.reduce((a, b) => a + b, 0), 2);
 });
 
-test('ticker: freeze and offline sensors first, then the rest', () => {
+test('ticker: freeze and waits first, then the rest', () => {
   const t = ticker({
     weather: { days: [{ date: '2026-12-03', lo: 30, hi: 50, rain: 10 }, { date: '2026-12-04', lo: 40, rain: 80 }] },
-    sensors: [{ name: 'Barn', offline: true }], waiting: ['Pick a design'], choresLeft: 2, breedDays: 8,
+    waiting: ['Pick a design'], choresLeft: 2, breedDays: 8,
     tickets: { open: 3, items: [{ title: 'Sticky bars' }] },
   });
   assert.deepEqual(t.map((x) => x.text), [
-    'Freeze tonight, low 30°', '80% chance of rain Friday', 'Barn sensor is offline', 'Waiting on you: Pick a design',
+    'Freeze tonight, low 30°', '80% chance of rain Friday', 'Waiting on you: Pick a design',
     '2 farm chores left today', 'Breeding group in 8 days', '3 open tickets, newest: Sticky bars',
   ]);
   assert.equal(t[0].tone, 'alert');
   assert.match(ticker({ now: new Date(NOW) })[0].text, /^All quiet/);
-});
-
-test('sensorList: enabled only, °C to °F, a failed 0 read shows nothing', () => {
-  const s = sensorList(
-    [{ id: 'A', data: { displayName: 'Laundry', status: 'online' } }, { id: 'B', data: { displayName: 'Bronco', alive: false } }, { id: 'C', data: { displayName: 'Attic', status: 'offline' } }],
-    { data: { A: 20, C: 0 } },
-  );
-  assert.deepEqual(s, [{ id: 'C', name: 'Attic', temp: null, offline: true }, { id: 'A', name: 'Laundry', temp: 68, offline: false }]);
 });
 
 test('clock, night and drift', () => {
@@ -112,4 +99,38 @@ test('palette: name order, stable as activity changes', () => {
   assert.equal(p.get('repo:elliotmai/GalaxyFarm'), PLANET_COLORS[0]);
   assert.equal(p.get('repo:elliotmai/old'), PLANET_COLORS[1]);
   assert.equal(p.get('repo:elliotmai/ticket-booth'), PLANET_COLORS[2]);
+});
+
+test('stats count today only', () => {
+  const now = new Date(2026, 11, 3, 15).getTime();
+  const t = (h) => new Date(2026, 11, 3, h).toISOString();
+  const ns = [{ id: 's1', kind: 'session' }, { id: 's2', kind: 'thread' }, { id: 'a1', kind: 'subagent' }];
+  const ev = [
+    { node_id: 's1', at: t(9), type: 'prompt' }, { node_id: 's1', at: t(9), type: 'reply' },
+    { node_id: 's2', at: t(10), type: 'reply' }, { node_id: 'a1', at: t(11), type: 'subagent_stop' },
+    { node_id: 's2', at: new Date(2026, 11, 2, 23).toISOString(), type: 'prompt' },
+  ];
+  const kn = [{ created_at: t(8) }, { created_at: new Date(2026, 11, 1).toISOString() }];
+  assert.deepEqual(stats(ns, ev, kn, now), { sessions: 2, prompts: 1, replies: 2, subagents: 1, facts: 1 });
+});
+
+test('a thread and its chat count once, in lanes and the tally', () => {
+  const url = 'https://claude.ai/code/project/x?thread=1';
+  const ns = [
+    { id: 'r', key: 'repo:elliotmai/a', kind: 'repo', title: 'a', last_seen_at: at(1) },
+    { id: 't', kind: 'session', title: 'Fix it', parent_id: 'r', status: 'working', last_seen_at: at(1), attrs: { url } },
+    { id: 'c', kind: 'chat', title: 'Fix it', parent_id: 'r', status: 'working', last_seen_at: at(2), attrs: { url } },
+  ];
+  const ev = [{ id: 1, node_id: 'c', at: at(3), type: 'reply', next_owner: 'you', next_line: 'Look' }];
+  assert.equal(lanes(ns, ev, NOW).length, 1);
+  assert.deepEqual(tally(ns, ev, NOW), { you: 1, claude: 0, nothing: 0 });
+});
+
+test('fireFor: moon to planet to sun, subagents pulse, aimed events cross', () => {
+  const shown = planets(nodes, events, NOW);
+  assert.deepEqual(fireFor({ node_id: 's1', type: 'reply' }, nodes, shown), [{ from: 's1', to: 'r1', kind: 'report' }, { from: 'r1', to: 'sun', kind: 'report' }]);
+  assert.deepEqual(fireFor({ node_id: 'a1', type: 'subagent_stop' }, nodes, shown).map((h) => `${h.from}>${h.to}:${h.kind}`), ['s1>s1:agent', 's1>r1:report', 'r1>sun:report']);
+  assert.deepEqual(fireFor({ node_id: 's1', type: 'reply', to_node_id: 'r2' }, nodes, shown), [{ from: 's1', to: 'r2', kind: 'link' }]);
+  assert.deepEqual(fireFor({ node_id: 'r2', type: 'learned' }, nodes, shown), [{ from: 'r2', to: 'sun', kind: 'brain' }]);
+  assert.deepEqual(fireFor({ node_id: 'nope' }, nodes, shown), []);
 });

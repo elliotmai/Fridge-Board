@@ -9,11 +9,10 @@
  *   planets  the solar system: busiest repos and projects, their live moons
  *   ticker   the notices along the bottom
  */
-import { MOON, label, readableTitles, system } from './brainModel.js';
+import { MOON, STALE_MS, label, needsYou, readableTitles, system, whoseMove, workKey } from './brainModel.js';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-const ENDED = new Set(['done', 'failed']);
 
 /** One color per planet, picked by its name so it never changes; its lane and feed lines match. No golds. */
 export const PLANET_COLORS = ['#5ee0c0', '#ff9f6b', '#6bc4ff', '#f78fd8', '#b9b4d8', '#c48cff', '#7c8cff', '#8fe36b', '#ff7a7a'];
@@ -27,30 +26,19 @@ export function palette(nodes) {
   return new Map(keys.map((k, i) => [k, PLANET_COLORS[i % PLANET_COLORS.length]]));
 }
 
-/** The latest event per node that names a What's Next owner, and the latest of any kind. */
-function latest(events) {
-  const owner = new Map(); const any = new Map();
+/** The latest event of any kind per node (private ones left out). */
+function lastEvents(events) {
+  const any = new Map();
   for (const e of events) {
     if (e.private) continue;
     const a = any.get(e.node_id);
     if (!a || e.at > a.at) any.set(e.node_id, e);
-    if (!e.next_owner) continue;
-    const o = owner.get(e.node_id);
-    if (!o || e.at > o.at) owner.set(e.node_id, e);
   }
-  return { owner, any };
+  return any;
 }
 
-/** Whose move it is: the latest What's Next, else what the session's status says. */
-export function ownerOf(node, ownerEvent) {
-  if (ownerEvent && ['you', 'claude', 'nothing'].includes(ownerEvent.next_owner)) {
-    if (ownerEvent.next_owner === 'you' && node.attrs?.cleared_at && Date.parse(node.attrs.cleared_at) >= Date.parse(ownerEvent.at)) return 'nothing';
-    return ownerEvent.next_owner;
-  }
-  if (node.status === 'waiting') return 'you';
-  if (ENDED.has(node.status)) return 'nothing';
-  return 'claude';
-}
+/** Whose move each session is (brainModel's whoseMove, the rule Needs you uses), private events left out. */
+const movesOf = (nodes, events) => whoseMove(nodes, events.filter((e) => !e.private));
 
 const DOING = {
   start: 'Starting', prompt: 'Reading your message', reply: 'Replied', note: 'Working', learned: 'Learned something',
@@ -91,9 +79,8 @@ const clip = (t, n) => {
 export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 * HOUR } = {}) {
   const named = readableTitles(nodes, events);
   const planetOf = new Map(system(named).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
-  const { owner, any } = latest(events);
-  const colors = palette(nodes);
-  const colorOf = (key) => colors.get(key) || OWNER_COLOR.claude;
+  const any = lastEvents(events);
+  const moves = movesOf(named, events);
   const rows = named
     .filter((n) => MOON.has(n.kind))
     .filter((n) => {
@@ -101,32 +88,45 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
       return (n.status === 'working' || n.status === 'waiting') ? age < 2 * 24 * HOUR : age < recentMs;
     })
     .map((n) => {
-      const o = ownerOf(n, owner.get(n.id));
+      const m = moves.get(n.id);
+      const o = m?.owner || 'claude';
       const last = any.get(n.id);
       const planet = planetOf.get(n.id) || null;
-      const step = owner.get(n.id)?.next_line || (last && last.type !== 'prompt' ? last.summary : '') || '';
+      const step = m?.event?.next_line || (last && last.type !== 'prompt' ? last.summary : '') || '';
       return {
         id: n.id, title: clip(n.title, 70), owner: o, status: statusText(o, n, last),
         planet: planet && planet.id !== 'other' ? label(planet) : null,
-        color: o === 'you' ? OWNER_COLOR.you : o === 'nothing' ? OWNER_COLOR.nothing : planet && planet.id !== 'other' ? colorOf(planet.key) : OWNER_COLOR.claude,
-        step: clip(step, 90), at: n.last_seen_at, pulse: pulse(events, n.id, now),
+        color: OWNER_COLOR[o] || OWNER_COLOR.claude, // the same colors as the tally: you, claude, done
+        step: clip(step, 90), at: n.last_seen_at, pulse: pulse(events, n.id, now), work: workKey(n),
       };
     });
+  // A thread's session and its connector chat are one piece of work: one lane, the newest.
+  const one = new Map();
+  for (const r of rows) if (!one.has(r.work) || String(r.at) > String(one.get(r.work).at)) one.set(r.work, r);
   const rank = { you: 0, claude: 1, nothing: 2 };
-  rows.sort((a, b) => rank[a.owner] - rank[b.owner] || String(b.at).localeCompare(String(a.at)));
-  return rows.slice(0, max);
+  const list = [...one.values()];
+  list.sort((a, b) => rank[a.owner] - rank[b.owner] || String(b.at).localeCompare(String(a.at)));
+  return list.slice(0, max);
 }
 
-/** How many sessions from the last day wait on you, on Claude, or are done. */
-export function tally(nodes, events, now = Date.now(), dayMs = 24 * HOUR) {
-  const { owner } = latest(events);
-  const out = { you: 0, claude: 0, nothing: 0 };
+/**
+ * Whose move it is across the household's work, each piece counted once (a
+ * thread's session and its chat are one): `you` is what Needs you lists,
+ * `claude` what is still Claude's to do (heard from in the last 3 days),
+ * `nothing` what finished today (since local midnight).
+ */
+export function tally(nodes, events, now = Date.now()) {
+  const moves = movesOf(nodes, events);
+  const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
+  const claude = new Set(); const done = new Set();
   for (const n of nodes) {
     if (!MOON.has(n.kind)) continue;
-    if (!(now - Date.parse(n.last_seen_at || 0) < dayMs)) continue;
-    out[ownerOf(n, owner.get(n.id))]++;
+    const m = moves.get(n.id);
+    const seen = Math.max(Date.parse(n.last_seen_at || 0) || 0, Date.parse(m?.event?.at || 0) || 0);
+    if (m?.owner === 'claude' && n.status !== 'failed' && now - seen < STALE_MS) claude.add(workKey(n));
+    if (m?.owner === 'nothing' && seen >= midnight.getTime()) done.add(workKey(n));
   }
-  return out;
+  return { you: needsYou(nodes, events.filter((e) => !e.private), null, now).length, claude: claude.size, nothing: done.size };
 }
 
 const WORD = {
@@ -167,18 +167,18 @@ export function feed(nodes, events, { max = 5 } = {}) {
  */
 export function planets(nodes, events, now = Date.now(), { max = 7, moons = 4 } = {}) {
   const named = readableTitles(nodes, events);
-  const { owner } = latest(events);
+  const moves = movesOf(nodes, events);
   const colors = palette(nodes);
   const colorOf = (key) => colors.get(key) || OWNER_COLOR.claude;
   return system(named)
     .filter((p) => p.node.id !== 'other' && p.last && now - Date.parse(p.last) < 7 * 24 * HOUR)
     .slice(0, max)
     .map((p) => ({
-      id: p.node.id, name: label(p.node), color: colorOf(p.node.key), active: p.active,
+      id: p.node.id, key: p.node.key, name: label(p.node), color: colorOf(p.node.key), active: p.active,
       moons: p.moons
         .filter((m) => now - Date.parse(m.node.last_seen_at || 0) < 24 * HOUR)
         .slice(0, moons)
-        .map((m) => ({ id: m.node.id, color: OWNER_COLOR[ownerOf(m.node, owner.get(m.node.id))] })),
+        .map((m) => ({ id: m.node.id, color: OWNER_COLOR[moves.get(m.node.id)?.owner || 'claude'] })),
     }));
 }
 
@@ -192,12 +192,76 @@ export function planetFor(event, nodes) {
   return null;
 }
 
+const TO_BRAIN = new Set(['learned', 'decision', 'done']);
+
+/**
+ * The light an event sends across the solar system, as hops drawn one after
+ * another: `[{ from, to, kind }]`, each end 'sun', a planet id or a moon id
+ * from `shown` (planets()). The brain's rule (brainModel firings): an event
+ * travels from its node to the node it fired at, else up to its parent.
+ *  - a session (moon) reports to its project (planet), and the planet passes
+ *    it on to the sun (the brain);
+ *  - an event aimed at another session or project crosses between them;
+ *  - a subagent's event pulses on its session's moon, then goes on up;
+ *  - something learned or decided goes to the sun as kind 'brain'.
+ */
+export function fireFor(event, nodes, shown = []) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const planetIds = new Set(shown.map((p) => p.id));
+  const moonOf = new Map(shown.flatMap((p) => p.moons.map((m) => [m.id, p.id])));
+  const end = (id) => {
+    let n = byId.get(id);
+    for (let i = 0; n && i < 8; i++, n = byId.get(n.parent_id)) {
+      if (moonOf.has(n.id) || planetIds.has(n.id)) return n.id;
+    }
+    return 'sun';
+  };
+  const src = byId.get(event.node_id);
+  if (!src) return [];
+  const kind = TO_BRAIN.has(event.type) ? 'brain' : 'report';
+  const from = end(src.id);
+  const hops = [];
+  const up = (at) => { // from a moon to its planet, from a planet to the sun
+    if (moonOf.has(at)) { hops.push({ from: at, to: moonOf.get(at), kind }); at = moonOf.get(at); }
+    if (at !== 'sun') hops.push({ from: at, to: 'sun', kind });
+  };
+  if (src.kind === 'subagent' && from !== 'sun') hops.push({ from, to: from, kind: 'agent' });
+  const aimed = event.to_node_id && byId.has(event.to_node_id) ? end(event.to_node_id) : null;
+  if (aimed && aimed !== from && aimed !== 'sun' && moonOf.get(from) !== aimed) {
+    hops.push({ from, to: aimed, kind: 'link' });
+    if (kind === 'brain') up(aimed);
+  } else if (from !== 'sun') up(from);
+  return hops;
+}
+
 /** The session an event belongs to (a subagent's event counts for its session). */
 export function laneFor(event, nodes) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const n = byId.get(event.node_id);
   if (!n) return null;
   return n.kind === 'subagent' ? n.parent_id : n.id;
+}
+
+/* --------------------------------------------------------------- stats --- */
+
+/**
+ * Today's Claude and brain numbers for the sky's corner, counted from local
+ * midnight: sessions that did anything, prompts and replies (counts only,
+ * never words), subagents started, and facts the brain learned.
+ */
+export function stats(nodes = [], events = [], knowledge = [], now = Date.now()) {
+  const d = new Date(now); d.setHours(0, 0, 0, 0);
+  const since = d.getTime();
+  const today = events.filter((e) => Date.parse(e.at) >= since);
+  const kind = new Map(nodes.map((n) => [n.id, n.kind]));
+  const count = (t) => today.filter((e) => e.type === t).length;
+  return {
+    sessions: new Set(today.filter((e) => ['session', 'thread', 'chat'].includes(kind.get(e.node_id))).map((e) => e.node_id)).size,
+    prompts: count('prompt'),
+    replies: count('reply'),
+    subagents: count('subagent_start') || new Set(today.filter((e) => kind.get(e.node_id) === 'subagent').map((e) => e.node_id)).size,
+    facts: knowledge.filter((k) => Date.parse(k.created_at) >= since).length,
+  };
 }
 
 /* -------------------------------------------------------------- ticker --- */
@@ -208,7 +272,7 @@ const dayName = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US',
  * The notices along the bottom, most pressing first. Each is
  * `{ text, tone }` with tone 'alert' (coral) or 'info'.
  */
-export function ticker({ weather, sensors = [], tickets = null, waiting = [], choresLeft = 0, breedDays = null, now = new Date() } = {}) {
+export function ticker({ weather, tickets = null, waiting = [], choresLeft = 0, breedDays = null, now = new Date() } = {}) {
   const out = [];
   const days = weather?.days || [];
   const freeze = days.slice(0, 3).find((d) => d.lo != null && d.lo <= 32);
@@ -218,7 +282,6 @@ export function ticker({ weather, sensors = [], tickets = null, waiting = [], ch
   }
   const storm = days.slice(0, 2).find((d) => d.rain != null && d.rain >= 70);
   if (storm) out.push({ text: `${storm.rain}% chance of rain ${days[0]?.date === storm.date ? 'today' : dayName(storm.date)}`, tone: 'info' });
-  for (const s of sensors.filter((x) => x.offline).slice(0, 3)) out.push({ text: `${s.name} sensor is offline`, tone: 'alert' });
   for (const w of waiting.slice(0, 3)) out.push({ text: `Waiting on you: ${clip(w, 70)}`, tone: 'alert' });
   if (choresLeft > 0) out.push({ text: `${choresLeft} farm chore${choresLeft === 1 ? '' : 's'} left today`, tone: 'info' });
   if (breedDays != null && breedDays >= 0 && breedDays <= 30) {
@@ -229,20 +292,6 @@ export function ticker({ weather, sensors = [], tickets = null, waiting = [], ch
   }
   if (!out.length) out.push({ text: `All quiet. ${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}`, tone: 'info' });
   return out;
-}
-
-/**
- * House sensors from House Sensors' rows: each enabled sensor with its
- * latest temperature in °F (readings are in °C, keyed by sensor id), plus
- * outside. Offline means its status says so.
- */
-export function sensorList(sensorRows = [], reading = null) {
-  const data = reading?.data || reading || {};
-  const f = (c) => (typeof c === 'number' && c !== 0 ? Math.round(c * 9 / 5 + 32) : null);
-  return sensorRows
-    .filter((r) => r.data?.alive !== false)
-    .map((r) => ({ id: r.id, name: clip(r.data?.displayName || r.id, 24), temp: f(data[r.id]), offline: r.data?.status === 'offline' }))
-    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The TV clock: 10:19, no AM/PM (the room knows). */

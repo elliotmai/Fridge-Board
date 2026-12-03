@@ -5,15 +5,23 @@
  * there (usually a household screen). Tickets are kept for the site's owner
  * and only the service role reads them, so this hands the TV a short summary:
  *
- *   { tickets: { open, items: [{ id, title, app, type, agent }] } | null }
+ *   { tickets: { open, items: [{ id, title, app, type, agent }] } | null,
+ *     drinks: <number> | null }
  *
  * Only for a screen or person in the owner's household (boardGate, then the
  * household check): anyone can start a household, and ticket titles are the
  * owner's business. Anyone else gets `tickets: null`.
  *
+ * `drinks` is how many drinks one person logged in Drink Tracker today (in
+ * the TV's time zone, ?tz=): the person who paired the screen, or the person
+ * signed in. Only the count, never what or when. Eli asked for it on the TV
+ * (2026-12-03); it is their own number on screens they paired.
+ *
  * Environment: SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY.
  */
-import { boardGate, householdOf } from '../lib/household.mjs';
+import { localDateTime, safeZone } from '../lib/drinks.mjs';
+import { adminRead, boardGate, householdOf } from '../lib/household.mjs';
+import { isScreen } from '../lib/screens.mjs';
 import { rpc } from '../lib/notifyCenter.mjs';
 import { json } from '../lib/shared.mjs';
 import { owners } from './tickets.mjs';
@@ -33,7 +41,22 @@ export function ticketSummary(rows, max = 5) {
   };
 }
 
-const DEFAULTS = { gate: boardGate, people: owners, homeOf: householdOf, call: rpc };
+/** Whose drinks a TV shows: whoever paired the screen, or the person signed in. */
+export async function drinker(user, read = adminRead) {
+  if (!user?.uid) return null;
+  if (!isScreen(user)) return user.uid;
+  const rows = await read(`screens?select=created_by&user_id=eq.${encodeURIComponent(user.uid)}&limit=1`, 'core');
+  return rows[0]?.created_by || null;
+}
+
+/** How many drinks `uid` logged on `day` ('YYYY-MM-DD'). */
+export async function drinksOn(uid, day, read = adminRead) {
+  if (!/^[0-9a-f-]{36}$/i.test(String(uid)) || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const rows = await read(`tree?select=key&path=cs.%7Busers,${uid},drinks%7D&value->>date=eq.${day}&limit=200`, 'drinks');
+  return rows.filter(Boolean).length;
+}
+
+const DEFAULTS = { gate: boardGate, people: owners, homeOf: householdOf, call: rpc, whose: drinker, count: drinksOn };
 
 export async function handle(req, deps = {}) {
   const d = { ...DEFAULTS, ...deps };
@@ -46,7 +69,13 @@ export async function handle(req, deps = {}) {
     const ownersHome = owner ? await d.homeOf(owner.id) : null;
     if (ownersHome && gate.household === ownersHome) tickets = ticketSummary(await d.call('tickets_list', { f: { status: 'Open' } }));
   } catch (e) { console.warn('[tv] tickets:', e.message); }
-  return json(200, { tickets }, { 'cache-control': 'no-store' });
+  let drinks = null;
+  try {
+    const uid = gate.viaKey ? null : await d.whose(gate.user);
+    const tz = safeZone(new URL(req.url).searchParams.get('tz'));
+    if (uid) drinks = await d.count(uid, localDateTime(new Date(), tz).date);
+  } catch (e) { console.warn('[tv] drinks:', e.message); }
+  return json(200, { tickets, drinks }, { 'cache-control': 'no-store' });
 }
 
 export default (req) => handle(req);
