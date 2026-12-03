@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: 'TBD',
+    date: 'December 2026',
+    items: [
+      'Phone notifications: the cattle crawl board can now alert you when a breed finishes crawling or gets blocked. Its key is under App keys, and you can switch it off like any other app.',
+    ],
+  },
+  {
     version: '2026.12.03.16',
     date: 'December 2026',
     items: [
