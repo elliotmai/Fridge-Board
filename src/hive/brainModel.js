@@ -129,6 +129,48 @@ export const heldSince = (members) => Math.max(0, ...members.map((m) => Date.par
 /** One piece of work can report as two nodes (a thread's session and its connector chat): they share a link. */
 export const workKey = (n) => n?.attrs?.url || n?.id;
 
+/* A YOU line that asks nothing ("Nothing right now.", "None"): a reporter's way of saying no one owes anything. */
+const NOTHING_LINE = /^\s*(nothing|none|n\/a|no action|no next step|nothing (right now|for you|to do|needed|yet|from you))\b[\s.!]*$/i;
+export const asksNothing = (e) => e?.next_owner === 'you' && NOTHING_LINE.test(String(e.next_line ?? ''));
+const ownerOf = (e) => (asksNothing(e) ? 'nothing' : e.next_owner);
+
+/* How close in time a linkless chat's ask and a linkless session's ask must be to be the same Claude asking twice. */
+const TWIN_MS = 2 * 60 * 1000;
+
+/**
+ * workKey, plus the twins that have no link to share: a Claude Code session
+ * run on a computer (no claude.ai address) that also reports through the
+ * connector as a chat. When the chat's latest ask came within two minutes
+ * of an ask from such a session of the same person, they are one piece of
+ * work, so the person answering in the session answers the chat too.
+ */
+export function keyer(nodes, events) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const asks = new Map();
+  for (const e of events) {
+    if (e.next_owner !== 'you') continue;
+    const n = byId.get(e.node_id);
+    if (!n || n.attrs?.url || (n.kind !== 'chat' && n.kind !== 'session')) continue;
+    if (!asks.has(n.id)) asks.set(n.id, []);
+    asks.get(n.id).push(Date.parse(e.at));
+  }
+  const alias = new Map();
+  for (const [id, times] of asks) {
+    const chat = byId.get(id);
+    if (chat.kind !== 'chat') continue;
+    const last = Math.max(...times);
+    let best = null;
+    for (const [sid, st] of asks) {
+      const s = byId.get(sid);
+      if (s.kind !== 'session' || s.owner_id !== chat.owner_id) continue;
+      const gap = Math.min(...st.map((t) => Math.abs(t - last)));
+      if (gap <= TWIN_MS && (!best || gap < best.gap)) best = { sid, gap };
+    }
+    if (best) alias.set(id, best.sid);
+  }
+  return (n) => alias.get(n?.id) || workKey(n);
+}
+
 /**
  * Whose move it is on each piece of work: 'you', 'claude' or 'nothing',
  * by node id, with the event that decided it. The rules, so Needs you
@@ -142,16 +184,20 @@ export const workKey = (n) => n?.attrs?.url || n?.id;
  *  - clearing an item (attrs.cleared_at on any of the work's nodes) after
  *    its YOU line makes it nothing;
  *  - with no owner at all, the node's own status says (waiting is YOU);
+ *  - a YOU line that asks nothing ("Nothing right now.") is owner 'nothing';
+ *  - a computer's Claude Code session and the connector chat it reports as
+ *    (no link to share) count as one when they asked within two minutes (keyer);
  *  - an ask the person put on hold (attrs.held_at, newer than any Done) is
  *    nobody's move for now: owner 'nothing' with `held: true`, so it leaves
  *    Needs you and every count but never disappears (heldAsks lists it).
  */
 export function whoseMove(nodes, events) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
+  const keyOf = keyer(nodes, events);
   const groups = new Map();
   for (const n of nodes) {
     if (!MOON.has(n.kind)) continue;
-    const k = workKey(n);
+    const k = keyOf(n);
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(n);
   }
@@ -160,7 +206,7 @@ export function whoseMove(nodes, events) {
   for (const e of events) {
     const n = byId.get(e.node_id);
     if (!n || !MOON.has(n.kind)) continue;
-    const k = workKey(n);
+    const k = keyOf(n);
     if (e.next_owner) {
       const had = owned.get(k);
       if (!had || e.at > had.at) owned.set(k, e);
@@ -174,7 +220,7 @@ export function whoseMove(nodes, events) {
     let e = owned.get(k) ?? null;
     let owner;
     if (e) {
-      owner = e.next_owner;
+      owner = ownerOf(e);
       const later = after.get(k);
       if (owner === 'you' && later && later.at > e.at) { owner = 'claude'; e = later; }
       if (owner === 'you') {
@@ -218,6 +264,7 @@ export function heldAsks(nodes, events, me = null, now = Date.now()) {
 
 function asks(nodes, events, me, now, held) {
   const moves = whoseMove(nodes, events);
+  const keyOf = keyer(nodes, events);
   const planets = new Map(system(nodes).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
   const best = new Map();
   for (const n of nodes) {
@@ -227,7 +274,7 @@ function asks(nodes, events, me, now, held) {
     // An ask is as old as its own YOU line, not the session's later chatter.
     const at = m.event?.at ?? n.last_seen_at;
     const stale = Boolean(at && now - Date.parse(at) > STALE_MS);
-    const k = workKey(n);
+    const k = keyOf(n);
     const item = { node: n, line: m.event?.next_line ?? null, at, stale, planet: planets.get(n.id) ?? null, ...(held ? { heldAt: m.heldAt } : {}) };
     const had = best.get(k);
     // Show the node that asked (it holds the YOU line), else the most recent.

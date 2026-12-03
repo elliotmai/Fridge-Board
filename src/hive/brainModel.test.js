@@ -415,3 +415,32 @@ test('on hold: out of Needs you and its count, listed apart, back on resume, gon
   assert.deepEqual(nv(ns, later, 'me', now).map((x) => x.node.id), ['x']);
   assert.equal(heldAsks(ns, later, 'me', now).length, 0);
 });
+
+test('a YOU line that asks nothing is not an ask; a computer session and its linkless chat answer as one', async () => {
+  const { needsYou: nv } = await import('./brainModel.js');
+  const now = Date.parse('2026-12-03T21:30:00Z');
+  const ns = [
+    { id: 'r', kind: 'repo', key: 'repo:a/b', title: 'a/b' },
+    { id: 'desk', kind: 'session', parent_id: 'r', owner_id: 'me', title: 'Desktop session', status: 'working', last_seen_at: '2026-12-03T21:21:00Z', attrs: { source: 'claude-code' } },
+    { id: 'chat', kind: 'chat', parent_id: 'r', owner_id: 'me', title: 'Crawl investigation', status: 'waiting', last_seen_at: '2026-12-03T21:10:15Z', attrs: { source: 'claude.ai' } },
+    { id: 'other', kind: 'chat', parent_id: 'r', owner_id: 'me', title: 'Garden', status: 'waiting', last_seen_at: '2026-12-03T18:00:00Z' },
+  ];
+  const ev = [
+    { id: 1, node_id: 'chat', at: '2026-12-03T21:10:15Z', type: 'reply', next_owner: 'you', next_line: 'Should the refresh leave blocked crawlers stopped?' },
+    { id: 2, node_id: 'desk', at: '2026-12-03T21:10:25Z', type: 'reply', next_owner: 'you', next_line: 'Answer the question.' },
+    { id: 3, node_id: 'other', at: '2026-12-03T18:00:00Z', type: 'reply', next_owner: 'you', next_line: 'Pick the beds' },
+  ];
+  const open = nv(ns, ev, 'me', now).map((x) => x.node.id);
+  assert.equal(open.length, 2, 'one ask for the desk and its chat');
+  assert.ok(open.includes('other'));
+  // The person answers in the session: the chat's ask goes too, the unrelated one stays.
+  const answered = [...ev, { id: 4, node_id: 'desk', at: '2026-12-03T21:14:37Z', type: 'prompt', next_owner: 'claude' }];
+  assert.deepEqual(nv(ns, answered, 'me', now).map((x) => x.node.id), ['other']);
+  // Then the session says there is nothing for the person: still nothing.
+  const nothing = [...answered, { id: 5, node_id: 'desk', at: '2026-12-03T21:17:07Z', type: 'reply', next_owner: 'you', next_line: 'Nothing right now.' }];
+  assert.deepEqual(nv(ns, nothing, 'me', now).map((x) => x.node.id), ['other']);
+  for (const l of ['None', 'nothing', 'Nothing for you.', 'N/A']) {
+    assert.deepEqual(nv(ns, [...answered, { id: 6, node_id: 'desk', at: '2026-12-03T21:20:00Z', type: 'reply', next_owner: 'you', next_line: l }], 'me', now).map((x) => x.node.id), ['other'], l);
+  }
+  assert.equal(nv(ns, [...answered, { id: 7, node_id: 'desk', at: '2026-12-03T21:20:00Z', type: 'reply', next_owner: 'you', next_line: 'Nothing works until you restart the Pi' }], 'me', now).length, 2, 'a real ask that starts with "Nothing" still counts');
+});

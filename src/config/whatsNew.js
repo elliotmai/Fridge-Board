@@ -6,6 +6,14 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.21',
+    date: 'December 2026',
+    items: [
+      'Brain and TV: a Claude that says there is nothing for you right now no longer puts that on Needs you.',
+      'Brain and TV: answering a Claude Code session on your computer also clears the question its chat asked.',
+    ],
+  },
+  {
     version: '2026.12.03.20',
     date: 'December 2026',
     items: [
