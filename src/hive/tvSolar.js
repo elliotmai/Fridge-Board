@@ -327,11 +327,12 @@ export function makeSolar(canvas, W, H, dpr = 1) {
    * planet is composed again only every REDRAW_MS (it spins and the light
    * moves slowly), and never all at once, so no single frame does them all.
    */
-  const REDRAW_MS = 500;
+  const REDRAW_MS = 500, IDLE_MS = 2000;
   function spriteOf(p, t) {
     let s = sprites.get(p.key);
     const half = Math.ceil(p.full * (p.ringed ? 2.3 : 1.15) * dpr) + 3; // room for it at its nearest
-    if (s && s.half === half && t - s.t < REDRAW_MS + (p.seed % 9) * 40 && Math.abs(s.toSun - p.toSun) < 0.06) return s;
+    const every = (p.dim ? IDLE_MS : REDRAW_MS) + (p.seed % 9) * 40; // a dimmed, idle planet is recomposed less often
+    if (s && s.half === half && t - s.t < every && Math.abs(s.toSun - p.toSun) < (p.dim ? 0.15 : 0.06)) return s;
     if (!s || s.half !== half) {
       const [c, k] = canvasOf(half * 2, half * 2);
       s = { c, x: k, half };
