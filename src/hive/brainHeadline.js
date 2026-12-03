@@ -13,18 +13,23 @@
  * A person's prompt is never put into words.
  */
 
-const WORDS = 7;
+const WORDS = 4;
 
-const clip = (t, n) => {
-  const s = String(t ?? '').replace(/\s+/g, ' ').trim();
-  return s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S*$/, '')}…` : s;
+/* Words a short line shouldn't end on. */
+const DANGLING = /^(?:and|or|to|the|a|an|of|for|with|in|on|at|so|but|from|by|into|is|was|are)$/i;
+
+/** At most `n` words, never ending on "and" or "the". */
+const words = (t, n) => {
+  let w = String(t ?? '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean).slice(0, n);
+  while (w.length > 1 && DANGLING.test(w[w.length - 1])) w = w.slice(0, -1);
+  return w.join(' ').replace(/[.,;:!]+$/, '');
 };
 
 /* Openers that say nothing about what happened. */
 const FILLER = /^(?:(?:ok(?:ay)?|done|great|good news|all set|got it|got your picks?|update|status|quick update|heads up)[,.:!—-]+\s*|(?:i(?:'ve| have)?|we(?:'ve| have)?)\s+(?:just\s+)?(?=\w))/i;
 
 /** The summary's first clause, at most a few words: "PR #80 is merged". */
-export function shortSummary(text, words = WORDS) {
+export function shortSummary(text, n = WORDS) {
   let s = String(text ?? '').replace(/\s+/g, ' ').trim();
   if (!s) return '';
   s = s.replace(/^[#>*\-\s]+/, '');
@@ -36,8 +41,7 @@ export function shortSummary(text, words = WORDS) {
   if (stripped.split(' ').length >= 2) s = stripped;
   s = s.replace(/[.!:,;]+$/, '');
   s = s.charAt(0).toUpperCase() + s.slice(1);
-  const parts = s.split(' ');
-  return parts.length > words ? `${parts.slice(0, words).join(' ').replace(/[,;:]$/, '')}…` : s;
+  return words(s, n);
 }
 
 /** The ask this answer answered: the last YOU line on the same work before it. */
@@ -55,21 +59,22 @@ function askBefore(e, earlier) {
 export function headline(e, { node = null, events = [] } = {}) {
   if (!e) return '';
   if (e.type === 'prompt') return 'New message';
-  const own = clip(e.headline ?? e.payload?.headline, 60);
+  // Stored headlines from before the four-word rule get the same cut.
+  const own = shortSummary(String(e.headline ?? e.payload?.headline ?? '').split(/\s*[,;]\s+/)[0]);
   if (own) return own;
   const said = shortSummary(e.summary);
-  const title = clip(node?.title, 48);
+  const title = words(node?.title, 3);
   switch (e.type) {
     case 'start':
       return said || (title ? `Started ${title}` : 'Started');
     case 'answered': {
       const ask = askBefore(e, events);
-      return ask ? `Answered: ${clip(ask, 48)}` : 'You answered';
+      return ask ? `Answered: ${words(ask, 3)}` : 'You answered';
     }
     case 'subagent_start':
-      return said || (title ? `Subagent: ${title}` : 'Subagent started');
+      return said || (title ? `Subagent: ${words(title, 2)}` : 'Subagent started');
     case 'subagent_stop':
-      return said || (title ? `Subagent done: ${title}` : 'Subagent done');
+      return said || (title ? `Subagent done: ${words(title, 2)}` : 'Subagent done');
     case 'done':
       return said || (title ? `Finished ${title}` : 'Finished');
     case 'learned':
@@ -79,6 +84,6 @@ export function headline(e, { node = null, events = [] } = {}) {
     default:
       // A reply, update, decision or note: only worth a line with words.
       if (said) return said;
-      return e.next_line ? clip(e.next_line, 48) : '';
+      return e.next_line ? words(e.next_line, 4) : '';
   }
 }

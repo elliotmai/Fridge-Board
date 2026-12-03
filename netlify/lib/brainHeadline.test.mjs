@@ -7,7 +7,9 @@ const fake = (text, seen = []) => ({ messages: { create: async (req) => { seen.p
 test('tidyHeadline: one line, no quotes or end period, short', () => {
   assert.equal(tidyHeadline('"Merged orbit spacing fix."\nmore'), 'Merged orbit spacing fix');
   assert.equal(tidyHeadline('Headline: Linked bulls'), 'Linked bulls');
-  assert.ok(tidyHeadline('word '.repeat(40)).length <= 60);
+  assert.equal(tidyHeadline('Shipped feed summaries with Needs me work'), 'Shipped feed summaries');
+  assert.equal(tidyHeadline('Shipped Hive #81, cleared 4 open items'), 'Shipped Hive #81');
+  assert.ok(tidyHeadline('word '.repeat(40)).split(' ').length <= 4);
   assert.equal(tidyHeadline(null), '');
 });
 

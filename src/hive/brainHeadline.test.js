@@ -4,9 +4,9 @@ import { headline, shortSummary } from './brainHeadline.js';
 
 test('shortSummary keeps the first clause, a few words', () => {
   assert.equal(shortSummary('PR #80 is merged, so the orbits have more room on both the TV and the Brain page.'), 'PR #80 is merged');
-  assert.equal(shortSummary("I found I80 in the catalog. It's GOET I-80."), 'Found I80 in the catalog');
+  assert.equal(shortSummary("I found I80 in the catalog. It's GOET I-80."), 'Found I80');
   assert.equal(shortSummary('Got your picks. Bloodline is linked.'), 'Got your picks');
-  assert.equal(shortSummary('The request to Rooster closed before anything ran, so the name index still is not there'), 'The request to Rooster closed before anything…');
+  assert.equal(shortSummary('The request to Rooster closed before anything ran, so the name index still is not there'), 'The request to Rooster');
   assert.equal(shortSummary(''), '');
 });
 
@@ -18,6 +18,8 @@ test('headline: the event’s own words first', () => {
 test('headline: derived from the session when the event has no words', () => {
   const node = { title: 'Plan cattle breedings' };
   assert.equal(headline({ type: 'start' }, { node }), 'Started Plan cattle breedings');
+  assert.equal(headline({ type: 'reply', headline: 'Shipped Hive #81, cleared 4 open items' }), 'Shipped Hive #81');
+  assert.equal(headline({ type: 'reply', headline: 'Shipped feed summaries with Needs me work' }), 'Shipped feed summaries');
   assert.equal(headline({ type: 'subagent_stop' }, { node: { title: 'Explore' } }), 'Subagent done: Explore');
   assert.equal(headline({ type: 'end' }, { node }), '');
   assert.equal(headline({ type: 'reply' }, { node }), '');

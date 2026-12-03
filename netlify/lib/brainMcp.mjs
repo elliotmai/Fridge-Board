@@ -309,7 +309,7 @@ export const TOOLS = [
       type: 'object',
       properties: {
         summary: { type: 'string', maxLength: 500, description: 'One or two plain sentences: what this conversation is doing, or just did.' },
-        headline: { type: 'string', maxLength: 80, description: 'Two to six words on what just happened, for the Brain feed (like "Merged orbit spacing fix" or "Asked Eli to pick a design"). Left out, Hive writes one from the summary.' },
+        headline: { type: 'string', maxLength: 80, description: 'Two to four words on what just happened, for the Brain feed (like "Merged orbit fix" or "Shipped Hive #81"). Left out, Hive writes one from the summary.' },
         event: { type: 'string', enum: Object.keys(EVENT), default: 'update', description: 'start (first report), update, decision, or done (the conversation finished).' },
         next_owner: { type: 'string', enum: ['you', 'claude', 'nothing'], description: "The What's Next owner: you (the person), claude, or nothing." },
         next_line: { type: 'string', maxLength: 300, description: "The What's Next line, under about 15 words." },
