@@ -54,7 +54,7 @@ const digest = (s) => createHash('sha256').update(String(s)).digest();
  * Netlify by hand: a household owner copies it from Hive Settings straight
  * into the app (Ticket Booth: its Apps Script properties).
  */
-export const MADE_KEYS = ['ticketbooth'];
+export const MADE_KEYS = ['ticketbooth', 'cattlegraph'];
 
 /** The key Hive made for `app` from its topic secret, or null without one. */
 export function madeKey(app, secret = topicSecret()) {
