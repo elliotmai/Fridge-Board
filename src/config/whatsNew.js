@@ -10,6 +10,7 @@ export const WHATS_NEW = [
     date: 'December 2026',
     items: [
       'TV: a session that has stopped shows gray as done, instead of blue as if Claude were still working on it.',
+      'TV: today’s drink count updates within seconds of a drink being logged.',
     ],
   },
   {
