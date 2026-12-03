@@ -1,62 +1,153 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanFields, cleanFilter, cleanTicket, handle } from '../functions/tickets.mjs';
+import { cleanFields, cleanFilter, cleanTicket, cleanUploads, handle, newTicketEmail, ownerFromPass } from '../functions/tickets.mjs';
+import { resolvedEmail } from './ticketsRun.mjs';
 
-const post = (body) => new Request('https://hive.example/api/tickets', { method: 'POST', body: JSON.stringify(body) });
-const asTb = () => 'ticketbooth';
+const post = (body, headers = {}) => new Request('https://hive.example/api/tickets', { method: 'POST', body: JSON.stringify(body), headers: { origin: 'https://tickets.flyingdoublemranch.com', ...headers } });
+const OWNER = { id: 'o1', email: 'owner@example.com', name: 'Owner' };
+const T = { ticketId: '261203-36', app: 'Our Den', type: 'bug', title: 'Zoom', details: 'Slides', email: 'sub@example.com', name: 'Sam', attachments: [] };
 
-function fakeDb(answers = {}) {
-  const calls = [];
-  const call = async (fn, args) => { calls.push({ fn, args }); return fn in answers ? answers[fn] : { ticketId: '261203-36' }; };
-  return { call, calls };
+/** Fakes for everything outside: database, owner check, email, phone, storage. */
+function world(answers = {}, extra = {}) {
+  const calls = [], mails = [], buzzes = [];
+  const deps = {
+    app: () => null,
+    call: async (fn, args) => { calls.push({ fn, args }); return fn in answers ? answers[fn] : fn === 'tickets_apps' ? ['Our Den', 'A'] : T; },
+    owner: async () => null,
+    people: async () => [OWNER],
+    mail: async (m) => { mails.push(m); return 'id'; },
+    send: async (to, note) => { buzzes.push({ to, note }); },
+    who: async () => ({ user: 's1' }),
+    upload: async (p) => `https://storage.example/upload/${p}?token=t`,
+    read: async (p) => `https://storage.example/read/${p}?token=t`,
+    uuid: () => '00000000-0000-4000-8000-000000000000',
+    subjects: async () => [],
+    ...extra,
+  };
+  return { deps, calls, mails, buzzes };
 }
 
-test('only Ticket Booth’s key gets in', async () => {
-  const db = fakeDb();
-  assert.equal((await handle(post({ action: 'apps' }), { app: () => null, call: db.call })).status, 401);
-  assert.equal((await handle(post({ action: 'apps' }), { app: () => 'kitchenhub', call: db.call })).status, 401);
-  assert.equal((await handle(new Request('https://hive.example/api/tickets'), { app: asTb, call: db.call })).status, 405);
-  assert.equal(db.calls.length, 0);
-});
-
-test('a new ticket needs app, title, details and email', async () => {
-  assert.throws(() => cleanTicket({ app: 'x', title: 't', details: '' , email: 'a@b.c' }), /needed/);
-  assert.deepEqual(cleanTicket({ app: ' Our Den ', title: 'Zoom', details: 'Slides', email: 'a@b.c' }),
-    { app: 'Our Den', type: 'bug', title: 'Zoom', details: 'Slides', email: 'a@b.c', name: '' });
-  const db = fakeDb();
-  const res = await handle(post({ action: 'create', ticket: { app: 'Our Den', title: 'Zoom', details: 'Slides', email: 'a@b.c' } }), { app: asTb, call: db.call });
+test('the form can list apps, from Ticket Booth’s own address (CORS)', async () => {
+  const w = world({ tickets_apps: ['Our Den'] });
+  const res = await handle(post({ action: 'apps' }), w.deps);
   assert.equal(res.status, 200);
-  assert.equal((await res.json()).ticket.ticketId, '261203-36');
-  assert.equal(db.calls[0].fn, 'tickets_create');
-  assert.equal((await handle(post({ action: 'create', ticket: { app: 'x' } }), { app: asTb, call: db.call })).status, 400);
+  assert.deepEqual((await res.json()).apps, [{ id: 'Our Den', name: 'Our Den' }]);
+  const ll = world({}, { subjects: async () => [{ id: 'abc_1', name: 'Our Den' }] });
+  assert.deepEqual((await (await handle(post({ action: 'apps' }), ll.deps)).json()).apps, [{ id: 'abc_1', name: 'Our Den' }]);
+  assert.equal(res.headers.get('access-control-allow-origin'), 'https://tickets.flyingdoublemranch.com');
+  const other = await handle(new Request('https://hive.example/api/tickets', { method: 'POST', body: '{"action":"apps"}', headers: { origin: 'https://evil.example' } }), w.deps);
+  assert.equal(other.headers.get('access-control-allow-origin'), null);
+  const pre = await handle(new Request('https://hive.example/api/tickets', { method: 'OPTIONS', headers: { origin: 'https://tickets.flyingdoublemranch.com' } }), w.deps);
+  assert.equal(pre.status, 204);
 });
 
-test('updates keep to the fields Ticket Booth fills in, and links must be https', () => {
-  assert.deepEqual(cleanFields({ taskId: 'TB-1', status: 'Complete', email: 'x' }), { taskId: 'TB-1' });
+test('a submitted ticket is saved, then the owner is emailed and buzzed', async () => {
+  const w = world();
+  const res = await handle(post({ action: 'submit', ticket: { app: 'Our Den', title: 'Zoom', details: 'Slides', email: 'sub@example.com', name: 'Sam' },
+    files: ['incoming/00000000-0000-4000-8000-000000000000/1-shot.png'] }), w.deps);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).ticketId, '261203-36');
+  assert.deepEqual(w.calls.map((c) => c.fn), ['tickets_apps', 'tickets_create', 'tickets_update']);
+  assert.equal(w.mails.length, 1);
+  assert.equal(w.mails[0].to, 'owner@example.com');
+  assert.equal(w.mails[0].replyTo, 'sub@example.com');
+  assert.match(w.mails[0].subject, /\[Our Den\] New bug: Zoom/);
+  assert.match(w.mails[0].text, /storage\.example\/read/);
+  assert.deepEqual(w.buzzes[0].to, { user: 'o1' });
+});
+
+test('a failed email never loses the ticket', async () => {
+  const w = world({}, { mail: async () => { throw new Error('Resend answered 500'); } });
+  const res = await handle(post({ action: 'submit', ticket: { app: 'A', title: 't', details: 'd', email: 'a@b.co' } }), w.deps);
+  assert.equal(res.status, 200);
+});
+
+test('only listed apps, and only files uploaded here', async () => {
+  const w = world();
+  assert.equal((await handle(post({ action: 'submit', ticket: { app: 'elliotmai/secret-repo', title: 't', details: 'd', email: 'a@b.co' } }), w.deps)).status, 400, 'an app not on the list');
+  const ll = world({}, { subjects: async () => [{ id: 'abc_1', name: 'Our Den' }] });
+  await handle(post({ action: 'submit', subjectId: 'abc_1', ticket: { app: 'Anything', title: 't', details: 'd', email: 'a@b.co' } }), ll.deps);
+  assert.equal(ll.calls.find((c) => c.fn === 'tickets_create').args.t.app, 'Our Den', 'the name comes from the list');
+  assert.deepEqual(ll.calls.find((c) => c.fn === 'tickets_update').args.t.subjectId, 'abc_1');
+  w.calls.length = 0;
+  for (const files of [['https://evil.example/x.png'], ['incoming/../../secrets'], ['other/00000000-0000-4000-8000-000000000000/1-a.png']]) {
+    assert.equal((await handle(post({ action: 'submit', ticket: { app: 'A', title: 't', details: 'd', email: 'a@b.co' }, files }), w.deps)).status, 400);
+  }
+  assert.equal(w.calls.length, 0);
+});
+
+test('upload links: photos and video only, 20 MB each, names made safe', async () => {
+  assert.throws(() => cleanUploads([{ name: 'a.exe', type: 'application/x-msdownload', size: 10 }]), /photos and videos/);
+  assert.throws(() => cleanUploads([{ name: 'a.mp4', type: 'video/mp4', size: 21 * 1048576 }]), /20 MB/);
+  assert.equal(cleanUploads([{ name: '../../my shot.PNG', type: 'image/png', size: 5 }])[0].safe, 'my_shot.PNG');
+  const w = world();
+  const out = await (await handle(post({ action: 'uploads', files: [{ name: 'a.png', type: 'image/png', size: 5 }] }), w.deps)).json();
+  assert.equal(out.uploads[0].path, 'incoming/00000000-0000-4000-8000-000000000000/1-a.png');
+});
+
+test('admin actions need the owner’s Hive pass', async () => {
+  const w = world();
+  assert.equal((await handle(post({ action: 'admin' }), w.deps)).status, 401);
+  assert.equal((await handle(post({ action: 'resolve', ticketId: '261203-36' }), w.deps)).status, 401);
+  assert.equal(w.calls.length, 0);
+  const none = await ownerFromPass(post({}), { verify: () => ({ sub: 'o1' }), list: async () => [OWNER] });
+  assert.equal(none, null, 'no pass header');
+  const bad = await ownerFromPass(post({}, { 'x-hive-pass': 'x' }), { verify: () => { throw new Error('bad signature'); }, list: async () => [OWNER] });
+  assert.equal(bad, null);
+  const member = await ownerFromPass(post({}, { 'x-hive-pass': 'x' }), { verify: () => ({ sub: 'm1' }), list: async () => [OWNER] });
+  assert.equal(member, null, 'a member who is not an owner');
+  const owner = await ownerFromPass(post({}, { 'x-hive-pass': 'x' }), { verify: (p, app) => { assert.equal(app, 'feedback'); return { sub: 'o1' }; }, list: async () => [OWNER] });
+  assert.equal(owner.id, 'o1');
+});
+
+test('resolving emails the submitter once; quiet sends nothing', async () => {
+  const first = world({ tickets_complete: { changed: true, ticket: T } }, { owner: async () => OWNER });
+  await handle(post({ action: 'resolve', ticketId: '261203-36' }), first.deps);
+  assert.equal(first.mails.length, 1);
+  assert.equal(first.mails[0].to, 'sub@example.com');
+  assert.deepEqual(first.buzzes[0].to, { user: 's1' });
+  const again = world({ tickets_complete: { changed: false, ticket: T } }, { owner: async () => OWNER });
+  await handle(post({ action: 'resolve', ticketId: '261203-36' }), again.deps);
+  assert.equal(again.mails.length, 0);
+  const quiet = world({ tickets_complete: { changed: true, ticket: T } }, { owner: async () => OWNER });
+  await handle(post({ action: 'resolve', ticketId: '261203-36', quiet: true }), quiet.deps);
+  assert.equal(quiet.mails.length, 0);
+});
+
+test('the admin list signs attachment links and keeps old Drive links', async () => {
+  const w = world({ tickets_list: [{ ...T, attachments: ['https://drive.google.com/x', 'incoming/00000000-0000-4000-8000-000000000000/1-a.png'] }] }, {
+    owner: async () => OWNER,
+    read: async (p) => (p.startsWith('https://') ? p : `https://signed/${p}`),
+  });
+  const out = await (await handle(post({ action: 'admin' }), w.deps)).json();
+  assert.deepEqual(out.tickets[0].attachments, ['https://drive.google.com/x', 'https://signed/incoming/00000000-0000-4000-8000-000000000000/1-a.png']);
+});
+
+test('automation actions still need Ticket Booth’s app key', async () => {
+  const w = world();
+  assert.equal((await handle(post({ action: 'list' }), w.deps)).status, 401);
+  assert.equal((await handle(post({ action: 'list' }), { ...w.deps, app: () => 'kitchenhub' })).status, 401);
+  assert.equal((await handle(post({ action: 'list' }), { ...w.deps, app: () => 'ticketbooth' })).status, 200);
+  assert.equal((await handle(post({ action: 'complete', ticketId: "1' or 1=1" }), { ...w.deps, app: () => 'ticketbooth' })).status, 400);
+});
+
+test('field checks', () => {
+  assert.throws(() => cleanTicket({ app: 'x', title: 't', details: '', email: 'a@b.co' }), /needed/);
+  assert.throws(() => cleanTicket({ app: 'x', title: 't', details: 'd', email: 'nope' }), /email/);
+  assert.deepEqual(cleanFields({ taskId: 'TB-1', status: 'Complete' }), { taskId: 'TB-1' });
   assert.throws(() => cleanFields({ attachments: ['javascript:alert(1)'] }), /https/);
-  assert.deepEqual(cleanFields({ attachments: ['https://drive.google.com/a'], pipeline: ' Building ' }), { attachments: ['https://drive.google.com/a'], pipeline: 'Building' });
+  assert.deepEqual(cleanFilter({ status: 'Open', unpicked: true, since: 'nope', limit: 5 }), { status: 'Open', unpicked: true, limit: 5 });
 });
 
-test('ticket ids are checked; a missing ticket is a 404', async () => {
-  const db = fakeDb({ tickets_complete: null });
-  assert.equal((await handle(post({ action: 'complete', ticketId: "1' or 1=1" }), { app: asTb, call: db.call })).status, 400);
-  assert.equal((await handle(post({ action: 'complete', ticketId: '261203-99' }), { app: asTb, call: db.call })).status, 404);
-});
-
-test('complete says whether it changed, so the email goes once', async () => {
-  const db = fakeDb({ tickets_complete: { changed: true, ticket: { ticketId: '261203-36', status: 'Complete' } } });
-  const out = await (await handle(post({ action: 'complete', ticketId: '261203-36' }), { app: asTb, call: db.call })).json();
-  assert.equal(out.changed, true);
-  assert.equal(out.ticket.status, 'Complete');
-});
-
-test('list filters are checked', () => {
-  assert.deepEqual(cleanFilter({ status: 'Open', unpicked: true, since: 'nope', limit: 5, extra: 1 }), { status: 'Open', unpicked: true, limit: 5 });
-  assert.deepEqual(cleanFilter({ status: 'Deleted', since: '2026-12-01T00:00:00Z' }), { since: '2026-12-01T00:00:00.000Z' });
+test('email wording', () => {
+  assert.match(newTicketEmail(T, []).text, /Ticket 261203-36\nApp: Our Den/);
+  assert.equal(resolvedEmail(T).subject, 'Your bug is done: Zoom');
+  assert.match(resolvedEmail(T).text, /^Hey Sam,/);
 });
 
 test('a database failure is a 502 without details', async () => {
-  const res = await handle(post({ action: 'list' }), { app: asTb, call: async () => { throw new Error('tickets_list answered 500'); } });
+  const w = world({}, { call: async () => { throw new Error('tickets_apps answered 500'); } });
+  const res = await handle(post({ action: 'apps' }), w.deps);
   assert.equal(res.status, 502);
   assert.doesNotMatch((await res.json()).error, /500/);
 });

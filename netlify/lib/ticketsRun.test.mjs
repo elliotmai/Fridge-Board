@@ -1,0 +1,80 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { central, closeFinished, digests, fileNew, mailQuestions } from './ticketsRun.mjs';
+
+const OWNER = { id: 'o1', email: 'owner@example.com', name: 'Owner' };
+const T = { ticketId: '261203-36', app: 'Our Den', type: 'bug', title: 'Zoom', details: 'd', email: 'sub@example.com', name: 'Sam', status: 'Open', attachments: ['incoming/u/1-shot.png'] };
+
+function db(answers) {
+  const calls = [];
+  const call = async (fn, args) => { calls.push({ fn, args }); const a = answers[fn]; return typeof a === 'function' ? a(args) : a; };
+  return { calls, call };
+}
+const fakeWork = (over = {}) => ({
+  githubReady: () => true,
+  learnleafTask: async () => 'TB-261203-36',
+  fileIssue: async (t, images) => { fakeWork.images = images; return 'https://github.com/elliotmai/ourden/issues/9'; },
+  closedTicketIds: async () => [],
+  learnleafStatus: async () => 'In Progress',
+  learnleafDone: async () => {},
+  openQuestions: async () => [],
+  dashboard: async () => ({ failing: [], needsInfo: [], inReview: [], backlog: [], later: [] }),
+  ...over,
+});
+
+test('central time: day, hour and weekday in Chicago', () => {
+  assert.deepEqual(central(new Date('2026-12-07T14:30:00Z')), { day: '2026-12-07', hour: 8, weekday: 'Mon' });
+  assert.equal(central(new Date('2026-12-08T03:00:00Z')).day, '2026-12-07');
+});
+
+test('a new ticket gets its task and issue, then is marked filed', async () => {
+  const d = db({ tickets_unfiled: [T], tickets_update: T, tickets_filed: true });
+  const n = await fileNew({ call: d.call, owner: OWNER, image: async () => 'QUJD', w: fakeWork() });
+  assert.equal(n, 1);
+  assert.deepEqual(d.calls.map((c) => c.fn), ['tickets_unfiled', 'tickets_update', 'tickets_filed']);
+  assert.deepEqual(d.calls[1].args.t, { taskId: 'TB-261203-36', issueUrl: 'https://github.com/elliotmai/ourden/issues/9' });
+  assert.deepEqual(fakeWork.images, [{ name: '1-shot.png', base64: 'QUJD' }]);
+});
+
+test('a failing step does not stop the ticket being filed (tried once)', async () => {
+  const d = db({ tickets_unfiled: [T], tickets_filed: true });
+  const w = fakeWork({ learnleafTask: async () => { throw new Error('down'); }, fileIssue: async () => { throw new Error('down'); } });
+  assert.equal(await fileNew({ call: d.call, owner: OWNER, image: async () => null, w }), 1);
+  assert.deepEqual(d.calls.map((c) => c.fn), ['tickets_unfiled', 'tickets_filed']);
+});
+
+test('a closed issue or a Completed task closes its ticket, emailing once', async () => {
+  const a = { ...T, ticketId: 'A', taskId: 'TB-A' }, b = { ...T, ticketId: 'B', taskId: 'TB-B' }, c = { ...T, ticketId: 'C', taskId: 'TB-C' };
+  const done = [];
+  const d = db({ tickets_list: [a, b, c], tickets_complete: ({ id }) => ({ changed: id !== 'C', ticket: { ...T, ticketId: id } }) });
+  const mails = [];
+  const w = fakeWork({ closedTicketIds: async () => ['A'], learnleafDone: async (o, id) => done.push(id), learnleafStatus: async (o, id) => (id === 'TB-A' ? 'In Progress' : 'Completed') });
+  const n = await closeFinished({ call: d.call, owner: OWNER, w, mail: async (m) => mails.push(m) });
+  assert.equal(n, 2, 'C was already closed');
+  assert.deepEqual(done, ['TB-A']);
+  assert.deepEqual(d.calls.filter((x) => x.fn === 'tickets_complete').map((x) => x.args.id), ['A', 'B', 'C']);
+  assert.deepEqual(mails.map((m) => m.subject), ['Your bug is done: Zoom', 'Your bug is done: Zoom']);
+});
+
+test('a build question is emailed to the owner only the first time', async () => {
+  const q = { key: 'q:elliotmai/ourden#9', app: 'Our Den', title: 'Zoom', question: 'Which page?', url: 'https://github.com/x' };
+  const d = db({ tickets_first_seen: ({ keys }) => keys.filter((k) => k !== 'q:old') });
+  const mails = [];
+  const n = await mailQuestions({ call: d.call, owner: OWNER, mail: async (m) => mails.push(m), w: fakeWork({ openQuestions: async () => [q, { ...q, key: 'q:old' }] }) });
+  assert.equal(n, 1);
+  assert.match(mails[0].subject, /Question on Our Den: Zoom/);
+  assert.match(mails[0].text, /Which page\?/);
+});
+
+test('digests: nothing before 8 AM Central; daily only with something to do; weekly on Mondays', async () => {
+  const mails = [];
+  const d = db({ notify_once: true, tickets_list: [T] });
+  const mail = async (m) => mails.push(m);
+  assert.deepEqual(await digests({ call: d.call, owner: OWNER, mail, now: new Date('2026-12-07T13:00:00Z'), w: fakeWork() }), []);
+  assert.deepEqual(await digests({ call: d.call, owner: OWNER, mail, now: new Date('2026-12-08T15:00:00Z'), w: fakeWork() }), [], 'Tuesday, nothing waiting');
+  const busy = fakeWork({ dashboard: async () => ({ failing: [], needsInfo: [{ app: 'A', title: 'q', url: 'u' }], inReview: [], backlog: [], later: [] }) });
+  assert.deepEqual(await digests({ call: d.call, owner: OWNER, mail, now: new Date('2026-12-07T15:00:00Z'), w: busy }), ['daily', 'weekly']);
+  assert.match(mails[1].text, /New tickets this week: 1/);
+  const ran = db({ notify_once: false });
+  assert.deepEqual(await digests({ call: ran.call, owner: OWNER, mail, now: new Date('2026-12-07T15:00:00Z'), w: busy }), [], 'already sent today');
+});
