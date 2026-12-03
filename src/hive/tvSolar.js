@@ -458,8 +458,8 @@ export function makeSolar(canvas, W, H, dpr = 1) {
     x.setTransform(1, 0, 0, 1, 0, 0);
 
     const n = list.length || 1;
-    const maxRx = W / 2 - 80;
-    const TILT = 0.58; // how far we look down on the plane
+    const maxRx = W / 2 - 70;
+    const TILT = 0.64; // how far we look down on the plane
     const bodies = [];
     // A few shared orbits rather than one per planet, so planets never pile up:
     // planets on one orbit are spaced evenly round it, and
@@ -467,7 +467,7 @@ export function makeSolar(canvas, W, H, dpr = 1) {
     // planet keeps its place as activity reshuffles the list.
     const sorted = [...list].sort((p, q) => String(p.key || p.id).localeCompare(String(q.key || q.id)));
     const K = Math.min(4, Math.max(1, Math.ceil(n / 8)));
-    const radii = K === 1 ? [150 + (maxRx - 150) * 0.55] : Array.from({ length: K }, (_, k) => 185 + (maxRx - 185) * k / (K - 1));
+    const radii = K === 1 ? [150 + (maxRx - 150) * 0.55] : Array.from({ length: K }, (_, k) => 165 + (maxRx - 165) * k / (K - 1));
     const total = radii.reduce((a, r) => a + r, 0);
     const counts = radii.map((r) => Math.floor(n * r / total));
     for (let k = K - 1, left = n - counts.reduce((a, c) => a + c, 0); left > 0; k = (k - 1 + K) % K, left--) counts[k]++; // spares go outermost first
@@ -527,7 +527,8 @@ export function makeSolar(canvas, W, H, dpr = 1) {
       if (b.kind !== 'planet' || !b.name) continue;
       const l = labelOf(b.name, b.dim);
       const ly = b.py + b.rad * (b.ringed ? 1.1 : 1) + (b.dim ? 20 : 30);
-      x.drawImage(l.c, b.px - l.w / 2, ly - l.base, l.w, l.h);
+      const lx = Math.min(W - l.w / 2, Math.max(l.w / 2, b.px)); // kept on screen at the edges
+      x.drawImage(l.c, lx - l.w / 2, ly - l.base, l.w, l.h);
     }
     last = bodies;
 
