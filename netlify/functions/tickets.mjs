@@ -39,7 +39,7 @@ import { rpc } from '../lib/notifyCenter.mjs';
 import { admin, adminRead } from '../lib/household.mjs';
 import { sendEmail } from '../lib/email.mjs';
 import { notify } from '../lib/notify.mjs';
-import { ADMIN_URL, buzz, closeElsewhere, fileNew, resolveNotice } from '../lib/ticketsRun.mjs';
+import { ADMIN_URL, alertOwner, closeElsewhere, fileNew, resolveNotice } from '../lib/ticketsRun.mjs';
 import { answer, dashboard, label, learnleafApps, startBuild } from '../lib/ticketsWork.mjs';
 import { verifyPass } from '../lib/hiveAssertion.mjs';
 import { HIVE_PUBLIC_KEY } from '../../src/config/hive.js';
@@ -234,9 +234,10 @@ export async function handle(req, deps = {}, context = null) {
       try {
         const links = (await Promise.all(files.map((p) => d.read(p).catch(() => null)))).filter(Boolean);
         const people = await d.people();
+        // One alert each: a phone push, or the email when no push went.
         const mail = newTicketEmail(ticket, links);
-        await Promise.all(people.map((p) => d.mail({ to: p.email, ...mail }).catch((e) => console.error('[tickets] new-ticket email failed:', e.message))));
-        await Promise.all(people.map((p) => buzz({ user: p.id }, { title: `New ${ticket.type} for ${ticket.app}`, message: ticket.title, click: ADMIN_URL, tags: ['ticket'] }, d.send)));
+        const note = { title: `New ${ticket.type} for ${ticket.app}`, message: ticket.title, click: ADMIN_URL, tags: ['ticket'] };
+        await Promise.all(people.map((p) => alertOwner(p, note, mail, d)));
       } catch (e) { console.error('[tickets] telling the owner failed:', e.message); }
       // File it now: LearnLeaf task, GitHub issue, and an agent (the build
       // routine) whose session link shows on the board. After the answer
@@ -284,7 +285,7 @@ export async function handle(req, deps = {}, context = null) {
       }
       const out = await d.call('tickets_complete', { id: ticketId(body) });
       if (!out) return reply(404, { ok: false, error: 'No such ticket' });
-      if (out.changed && body.quiet !== true) await resolveNotice(out.ticket, d);
+      if (out.changed && body.quiet !== true) await resolveNotice(out.ticket, { ...d, owners: await d.people().catch(() => []) });
       // Hive is the source of truth: closing here closes the issue and task too.
       await d.elsewhere(out.ticket, { owner: me });
       return reply(200, { ok: true, changed: out.changed });
@@ -302,7 +303,7 @@ export async function handle(req, deps = {}, context = null) {
       case 'complete': {
         const out = await d.call('tickets_complete', { id: ticketId(body) });
         if (!out) return reply(404, { ok: false, error: 'No such ticket' });
-        if (out.changed && body.notify === true) await resolveNotice(out.ticket, d);
+        if (out.changed && body.notify === true) await resolveNotice(out.ticket, { ...d, owners: await d.people().catch(() => []) });
         const [owner] = await d.people().catch(() => []);
         await d.elsewhere(out.ticket, { owner: owner || null });
         return reply(200, { ok: true, ...out });

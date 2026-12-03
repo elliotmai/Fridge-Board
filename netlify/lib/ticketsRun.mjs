@@ -7,8 +7,11 @@
  *              build routine is started at once
  *   close      a closed GitHub issue or a Completed LearnLeaf task closes its
  *              ticket and emails the submitter (once; Hive says if it changed)
- *   questions  a build question on an issue is emailed to the owner once
- *   digests    8 AM Central: what needs the owner today; Mondays: the week
+ *   questions  a build question on an issue reaches the owner once
+ *
+ * Alerts are kept to the fewest (Eli, 2026-12-03): one per event, a phone
+ * push when the person uses Hive and an email only when no push went, and
+ * nothing to an owner about a ticket they submitted themselves. No digests.
  *
  * Hive's ticket row is the one source of truth for whether a ticket is open.
  * The GitHub issue and the LearnLeaf task are copies of it: closing a ticket
@@ -31,16 +34,38 @@ export function resolvedEmail(t) {
   };
 }
 
-/** Best effort: a phone notification never stops anything. */
+/**
+ * One alert per event, and as few as possible: a phone notification when the
+ * person uses Hive, an email only when no phone took it. True if one of them
+ * was sent, held for later, or turned off by the person (all count as handled).
+ */
 export async function buzz(to, note, send = notify) {
-  try { await send(to, { app: 'ticketbooth', ...note }); } catch (e) { if (e.status !== 404) console.warn('[tickets] notify failed:', e.message); }
+  try {
+    const r = await send(to, { app: 'ticketbooth', ...note });
+    return Boolean(r && (r.sent + r.queued + r.skipped) > 0);
+  } catch (e) { if (e.status !== 404) console.warn('[tickets] notify failed:', e.message); return false; }
 }
 
-/** The submitter hears it's done: an email, and a phone notification if they use Hive. Never throws. */
-export async function resolveNotice(t, { mail = sendEmail, who, send = notify } = {}) {
+/** A push to the owner, else the email. Never throws. */
+export async function alertOwner(owner, note, email, { send = notify, mail = sendEmail } = {}) {
+  if (!owner) return false;
+  if (await buzz({ user: owner.id }, note, send)) return true;
+  try { await mail({ to: owner.email, ...email }); return true; } catch (e) { console.error('[tickets] owner email failed:', e.message); return false; }
+}
+
+/**
+ * The submitter hears it's done, once: a push if they use Hive, else an email.
+ * Nothing for an owner, who closed it or merged the fix themselves. Never throws.
+ */
+export async function resolveNotice(t, { mail = sendEmail, who, send = notify, owners = [] } = {}) {
+  const email = String(t.email || '').toLowerCase();
+  if (owners.some((o) => String(o.email || '').toLowerCase() === email)) return;
+  let pushed = false;
+  if (who) {
+    try { pushed = await buzz(await who(t.email), { title: `Fixed in ${t.app}`, message: `Your ${t.type || 'ticket'} is done: ${t.title}`, tags: ['white_check_mark'] }, send); } catch { /* not a Hive person */ }
+  }
+  if (pushed) return;
   try { await mail({ to: t.email, ...resolvedEmail(t) }); } catch (e) { console.error('[tickets] resolved email failed:', e.message); }
-  if (!who) return;
-  try { await buzz(await who(t.email), { title: `Fixed in ${t.app}`, message: `Your ${t.type || 'ticket'} is done: ${t.title}`, tags: ['white_check_mark'] }, send); } catch { /* not a Hive person */ }
 }
 
 /** Close a ticket; the notice goes only the first time. True if it was open. */
@@ -139,50 +164,20 @@ export async function closeFinished(deps) {
   return closed;
 }
 
-/** A new build question on an issue is emailed to the owner once. */
-export async function mailQuestions({ call = rpc, owner, mail = sendEmail, w = work } = {}) {
+/** A new build question on an issue reaches the owner once (a push, else an email). */
+export async function mailQuestions({ call = rpc, owner, mail = sendEmail, send = notify, w = work } = {}) {
   if (!owner || !w.githubReady()) return 0;
   const qs = await w.openQuestions();
   if (!qs.length) return 0;
   const fresh = new Set(await call('tickets_first_seen', { keys: qs.map((q) => q.key) }));
   let sent = 0;
   for (const q of qs.filter((x) => fresh.has(x.key))) {
-    await mail({
-      to: owner.email,
+    const note = { title: `Question on ${q.app}: ${q.title}`, message: String(q.question || 'The build agent needs your answer.').slice(0, 400), click: ADMIN_URL, tags: ['question'] };
+    const email = {
       subject: `[Ticket Booth] Question on ${q.app}: ${q.title}`,
-      text: `The build agent needs your input on "${q.title}" (${q.app}):\n\n${q.question}\n\nAnswer in the admin page, or reply on the issue and remove the 'needs-info' label:\n${q.url}\n\nAdmin page: ${ADMIN_URL}`,
-    }).then(() => sent++, (e) => console.error('[tickets] question email failed:', e.message));
-  }
-  return sent;
-}
-
-const lines = (list, link = (x) => x.prUrl || x.url) => list.map((x) => `- ${x.app}: ${x.title}  ${link(x) || ''}`).join('\n');
-
-/** The daily (if anything needs the owner) and Monday digests, each once. */
-export async function digests({ call = rpc, owner, mail = sendEmail, now = new Date(), w = work } = {}) {
-  if (!owner || !w.githubReady()) return [];
-  const { day, hour, weekday } = central(now);
-  if (hour < 8) return [];
-  const sent = [];
-  const once = (job) => call('notify_once', { job_: job, day_: day });
-  if (await once('tickets-daily')) {
-    const d = await w.dashboard();
-    if (d.failing.length || d.needsInfo.length || d.inReview.length) {
-      let text = 'Ticket Booth — daily action digest\n\n';
-      if (d.failing.length) text += `!! AUTO-FIX GAVE UP (${d.failing.length}) — need a human:\n${lines(d.failing)}\n\n`;
-      text += `QUESTIONS AWAITING YOU (${d.needsInfo.length}):\n${lines(d.needsInfo, (x) => x.url)}\n\nDRAFT PRs TO REVIEW (${d.inReview.length}):\n${lines(d.inReview)}\n\nAdmin page: ${ADMIN_URL}`;
-      await mail({ to: owner.email, subject: `[Ticket Booth] Daily: ${d.failing.length} failing, ${d.needsInfo.length} questions, ${d.inReview.length} PRs`, text });
-      sent.push('daily');
-    }
-  }
-  if (weekday === 'Mon' && (await once('tickets-weekly'))) {
-    const d = await w.dashboard();
-    const week = await call('tickets_list', { f: { since: new Date(now.getTime() - 7 * 86400000).toISOString() } });
-    let text = `Ticket Booth — weekly rollup\n\nNew tickets this week: ${week.length}\nQuestions awaiting you: ${d.needsInfo.length}\nDraft PRs open for review: ${d.inReview.length}\nBacklog (filed, not yet worked): ${d.backlog.length}\n\n`;
-    if (d.needsInfo.length) text += `QUESTIONS:\n${lines(d.needsInfo, (x) => x.url)}\n\n`;
-    if (d.inReview.length) text += `PRs TO REVIEW:\n${lines(d.inReview)}\n\n`;
-    await mail({ to: owner.email, subject: '[Ticket Booth] Weekly rollup', text: `${text}Admin page: ${ADMIN_URL}` });
-    sent.push('weekly');
+      text: `The build agent needs your input on "${q.title}" (${q.app}):\n\n${q.question}\n\nAnswer in the admin page:\n${ADMIN_URL}\n\nIssue: ${q.url}`,
+    };
+    if (await alertOwner(owner, note, email, { send, mail })) sent++;
   }
   return sent;
 }

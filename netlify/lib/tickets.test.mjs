@@ -44,7 +44,7 @@ test('the form can list apps, from Ticket Booth’s own address (CORS)', async (
   assert.equal(pre.status, 204);
 });
 
-test('a submitted ticket is saved, then the owner is emailed and buzzed', async () => {
+test('a submitted ticket is saved; the owner gets one alert: a push, or the email when no push went', async () => {
   const w = world();
   const res = await handle(post({ action: 'submit', ticket: { app: 'Our Den', title: 'Zoom', details: 'Slides', email: 'sub@example.com', name: 'Sam' },
     files: ['incoming/00000000-0000-4000-8000-000000000000/1-shot.png'] }), w.deps);
@@ -56,7 +56,10 @@ test('a submitted ticket is saved, then the owner is emailed and buzzed', async 
   assert.equal(w.mails[0].replyTo, 'sub@example.com');
   assert.match(w.mails[0].subject, /\[Our Den\] New bug: Zoom/);
   assert.match(w.mails[0].text, /storage\.example\/read/);
-  assert.deepEqual(w.buzzes[0].to, { user: 'o1' });
+  assert.deepEqual(w.buzzes[0].to, { user: 'o1' }, 'the push was tried first');
+  const pushed = world({}, { send: async () => ({ sent: 1, failed: 0, queued: 0, skipped: 0 }) });
+  await handle(post({ action: 'submit', ticket: { app: 'Our Den', title: 'Zoom', details: 'Slides', email: 'sub@example.com', name: 'Sam' } }), pushed.deps);
+  assert.equal(pushed.mails.length, 0, 'a push that went means no email');
 });
 
 test('a failed email never loses the ticket', async () => {
@@ -116,6 +119,12 @@ test('resolving emails the submitter once; quiet sends nothing', async () => {
   await handle(post({ action: 'resolve', ticketId: '261203-36', quiet: true }), quiet.deps);
   assert.equal(quiet.mails.length, 0);
   for (const w of [first, again, quiet]) assert.deepEqual(w.files, [{ closed: T.ticketId, owner: OWNER }], 'the issue and task close too');
+  const hive = world({ tickets_complete: { changed: true, ticket: T } }, { owner: async () => OWNER, send: async () => ({ sent: 1, failed: 0, queued: 0, skipped: 0 }) });
+  await handle(post({ action: 'resolve', ticketId: '261203-36' }), hive.deps);
+  assert.equal(hive.mails.length, 0, 'a submitter on Hive gets the push only');
+  const mine = world({ tickets_complete: { changed: true, ticket: { ...T, email: 'Owner@example.com' } } }, { owner: async () => OWNER });
+  await handle(post({ action: 'resolve', ticketId: '261203-36' }), mine.deps);
+  assert.equal(mine.mails.length + mine.buzzes.length, 0, 'nothing to an owner about their own ticket');
 });
 
 test('the admin list signs attachment links and keeps old Drive links', async () => {
