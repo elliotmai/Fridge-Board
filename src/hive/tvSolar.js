@@ -9,7 +9,8 @@
  * with a faint halo in their status color (coral: waiting on you).
  *
  * Plain canvas 2D, no libraries. Every texture is drawn once to an offscreen
- * canvas, so a frame is a handful of image draws and gradients: easy on a TV
+ * canvas, and each planet, moon, label and the sun's corona is composed into
+ * its own small image, so a frame is almost all image draws: easy on a TV
  * stick. makeSolar(canvas, W, H) returns { draw(t, planets, fires, still), hit(x, y) }.
  */
 import { lookOf } from './brainModel.js';
@@ -276,17 +277,43 @@ function ring(x, px, py, rad, tilt, half, look, toSun) {
   x.restore();
 }
 
+/** The sun's corona and faint streamers, drawn once; the frame only turns it. */
+function drawCorona(SUN_R, dpr) {
+  const r = SUN_R * 4.6 * 1.03;
+  const half = Math.ceil(r * dpr);
+  const [c, x] = canvasOf(half * 2, half * 2);
+  x.setTransform(dpr, 0, 0, dpr, half, half);
+  for (const [rad, a, col] of [[SUN_R * 4.6, 0.1, '255,170,90'], [SUN_R * 2.4, 0.22, '255,200,120'], [SUN_R * 1.4, 0.42, '255,235,190']]) {
+    const g = x.createRadialGradient(0, 0, SUN_R * 0.9, 0, 0, rad);
+    g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`);
+    x.fillStyle = g; x.beginPath(); x.arc(0, 0, rad, 0, TAU); x.fill();
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU, len = SUN_R * (1.9 + 0.5 * Math.sin(i * 2.3));
+    const g = x.createLinearGradient(Math.cos(a) * SUN_R, Math.sin(a) * SUN_R, Math.cos(a) * len, Math.sin(a) * len);
+    g.addColorStop(0, 'rgba(255,220,170,0.1)'); g.addColorStop(1, 'rgba(255,220,170,0)');
+    x.strokeStyle = g; x.lineWidth = 10;
+    x.beginPath(); x.moveTo(Math.cos(a) * SUN_R, Math.sin(a) * SUN_R); x.lineTo(Math.cos(a) * len, Math.sin(a) * len); x.stroke();
+  }
+  return { c, r: half / dpr };
+}
+
 /* --------------------------------------------------------------- solar --- */
 
 export function makeSolar(canvas, W, H, dpr = 1) {
   const x = canvas.getContext('2d');
-  const sky = drawSky(W, H);
   const SUN_R = 62;
-  const sunTex = drawSun(Math.round(SUN_R * dpr));
-  const moonTex = drawMoonTexture(Math.round(10 * dpr));
-  const surfaces = new Map(); // key → strip
   const cx = W / 2, cy = H / 2 - 40;
   const TEX_R = Math.round(48 * dpr);
+  const sky = drawSky(W, H);
+  const sunTex = drawSun(Math.round(SUN_R * dpr));
+  const corona = drawCorona(SUN_R, dpr);
+  const moonTex = drawMoonTexture(Math.round(10 * dpr));
+  const surfaces = new Map(); // key → strip
+  const sprites = new Map(); // key → the planet as last composed (surface, tint, light, rings)
+  const moons = new Map(); // color + light angle → a lit moon with its halo
+  const labels = new Map(); // name + dim → the label, drawn once
+  let back = null, backKey = ''; // the sky with the orbits on it
   let last = []; // the bodies as last drawn, for hit()
 
   const surfaceOf = (p) => {
@@ -294,57 +321,127 @@ export function makeSolar(canvas, W, H, dpr = 1) {
     return surfaces.get(p.key);
   };
 
+  /*
+   * Every gradient, clip and ring is costly on a TV stick, so each body is
+   * composed into its own small image and a frame is mostly drawImage. A
+   * planet is composed again only every REDRAW_MS (it spins and the light
+   * moves slowly), and never all at once, so no single frame does them all.
+   */
+  const REDRAW_MS = 500;
+  function spriteOf(p, t) {
+    let s = sprites.get(p.key);
+    const half = Math.ceil(p.full * (p.ringed ? 2.3 : 1.15) * dpr) + 3; // room for it at its nearest
+    if (s && s.half === half && t - s.t < REDRAW_MS + (p.seed % 9) * 40 && Math.abs(s.toSun - p.toSun) < 0.06) return s;
+    if (!s || s.half !== half) {
+      const [c, k] = canvasOf(half * 2, half * 2);
+      s = { c, x: k, half };
+      sprites.set(p.key, s);
+    }
+    s.t = t; s.toSun = p.toSun; s.rad = p.rad;
+    const k = s.x, h = s.half;
+    k.setTransform(1, 0, 0, 1, 0, 0);
+    k.clearRect(0, 0, h * 2, h * 2);
+    k.setTransform(dpr, 0, 0, dpr, h, h);
+    const { rad, toSun } = p;
+    const tilt = 0.18 + (p.seed % 7) * 0.04;
+    if (p.ringed) ring(k, 0, 0, rad, tilt, 'back', p.look, toSun);
+    const strip = surfaceOf(p);
+    const sh = strip.height, sw = strip.width;
+    const off = ((t * p.spin) % (sw / 2) + sw / 2) % (sw / 2);
+    k.save();
+    k.beginPath(); k.arc(0, 0, rad, 0, TAU); k.clip();
+    k.drawImage(strip, off, 0, sh, sh, -rad, -rad, rad * 2, rad * 2);
+    if (p.tint) { // the project's own color, washed over its surface
+      k.globalCompositeOperation = 'soft-light'; k.globalAlpha = 0.55;
+      k.fillStyle = p.tint; k.fillRect(-rad, -rad, rad * 2, rad * 2);
+      k.globalCompositeOperation = 'source-over'; k.globalAlpha = 1;
+    }
+    k.restore();
+    shade(k, 0, 0, rad, toSun, ATMOS[p.look]);
+    if (p.ringed) ring(k, 0, 0, rad, tilt, 'front', p.look, toSun);
+    return s;
+  }
+
   function drawSunNow(t) {
     const pulse = 1 + 0.03 * Math.sin(t / 2300);
-    // Corona: a wide soft glow, a tighter bright one, faint streamers.
-    for (const [rad, a, col] of [[SUN_R * 4.6 * pulse, 0.1, '255,170,90'], [SUN_R * 2.4, 0.22, '255,200,120'], [SUN_R * 1.4, 0.42, '255,235,190']]) {
-      const g = x.createRadialGradient(cx, cy, SUN_R * 0.9, cx, cy, rad);
-      g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`);
-      x.fillStyle = g; x.beginPath(); x.arc(cx, cy, rad, 0, TAU); x.fill();
-    }
+    // Corona and streamers, drawn once (drawCorona); it breathes. It does not
+    // turn: a rotated image this big costs a TV stick a third of its frame.
+    const cr = corona.r * pulse;
+    x.drawImage(corona.c, cx - cr, cy - cr, cr * 2, cr * 2);
     x.save();
-    x.translate(cx, cy); x.rotate(t / 60000);
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * TAU, len = SUN_R * (1.9 + 0.5 * Math.sin(i * 2.3 + t / 3000));
-      const g = x.createLinearGradient(Math.cos(a) * SUN_R, Math.sin(a) * SUN_R, Math.cos(a) * len, Math.sin(a) * len);
-      g.addColorStop(0, 'rgba(255,220,170,0.1)'); g.addColorStop(1, 'rgba(255,220,170,0)');
-      x.strokeStyle = g; x.lineWidth = 10;
-      x.beginPath(); x.moveTo(Math.cos(a) * SUN_R, Math.sin(a) * SUN_R); x.lineTo(Math.cos(a) * len, Math.sin(a) * len); x.stroke();
-    }
+    x.translate(cx, cy);
     x.rotate(t / 90000); // the surface turns slowly
     x.drawImage(sunTex, -SUN_R, -SUN_R, SUN_R * 2, SUN_R * 2);
     x.restore();
   }
 
   function drawPlanet(p, t) {
-    const { px, py, rad, toSun } = p;
-    const tilt = 0.18 + (p.seed % 7) * 0.04;
-    if (p.ringed) ring(x, px, py, rad, tilt, 'back', p.look, toSun);
-    const strip = surfaceOf(p);
-    const sh = strip.height, sw = strip.width;
-    const off = ((t * p.spin) % (sw / 2) + sw / 2) % (sw / 2);
-    x.save();
-    x.beginPath(); x.arc(px, py, rad, 0, TAU); x.clip();
-    x.drawImage(strip, off, 0, sh, sh, px - rad, py - rad, rad * 2, rad * 2);
-    if (p.tint) { // the project's own color, washed over its surface
-      x.globalCompositeOperation = 'soft-light'; x.globalAlpha = 0.55;
-      x.fillStyle = p.tint; x.fillRect(px - rad, py - rad, rad * 2, rad * 2);
-      x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1;
-    }
-    x.restore();
-    shade(x, px, py, rad, toSun, ATMOS[p.look]);
-    if (p.ringed) ring(x, px, py, rad, tilt, 'front', p.look, toSun);
+    const s = spriteOf(p, t);
+    const k = p.rad / s.rad; // it grows a little as it comes nearer, between redraws
+    const h = (s.half / dpr) * k;
+    x.drawImage(s.c, p.px - h, p.py - h, h * 2, h * 2);
   }
 
   function drawMoon(m) {
     const { mx, my, mr, toSun, color } = m;
-    if (color) { // its status, as a faint halo
-      const g = x.createRadialGradient(mx, my, mr, mx, my, mr * 2.6);
-      g.addColorStop(0, color.replace('rgb', 'rgba').replace(')', ',0.55)')); g.addColorStop(1, color.replace('rgb', 'rgba').replace(')', ',0)'));
-      x.fillStyle = g; x.beginPath(); x.arc(mx, my, mr * 2.6, 0, TAU); x.fill();
+    const q = Math.round(((toSun % TAU) + TAU) % TAU / TAU * 32) % 32; // the light, in 32 steps
+    const id = `${color || ''}|${q}`;
+    let spr = moons.get(id);
+    if (!spr) {
+      const R0 = 4.4, half = Math.ceil(R0 * 2.7 * dpr) + 2;
+      const [c, k] = canvasOf(half * 2, half * 2);
+      k.setTransform(dpr, 0, 0, dpr, half, half);
+      if (color) { // its status, as a faint halo
+        const g = k.createRadialGradient(0, 0, R0, 0, 0, R0 * 2.6);
+        g.addColorStop(0, color.replace('rgb', 'rgba').replace(')', ',0.55)')); g.addColorStop(1, color.replace('rgb', 'rgba').replace(')', ',0)'));
+        k.fillStyle = g; k.beginPath(); k.arc(0, 0, R0 * 2.6, 0, TAU); k.fill();
+      }
+      k.drawImage(moonTex, -R0, -R0, R0 * 2, R0 * 2);
+      shade(k, 0, 0, R0, (q / 32) * TAU, null);
+      spr = { c, half, R0 };
+      moons.set(id, spr);
     }
-    x.drawImage(moonTex, mx - mr, my - mr, mr * 2, mr * 2);
-    shade(x, mx, my, mr, toSun, null);
+    const h = (spr.half / dpr) * (mr / spr.R0);
+    x.drawImage(spr.c, mx - h, my - h, h * 2, h * 2);
+  }
+
+  function labelOf(name, dim) {
+    const id = `${dim ? 1 : 0}|${name}`;
+    let l = labels.get(id);
+    if (!l) {
+      const font = dim ? '500 17px "Atkinson Hyperlegible Next", sans-serif' : '600 24px "Atkinson Hyperlegible Next", sans-serif';
+      x.font = font;
+      const w = Math.ceil(x.measureText(name).width) + 12, hgt = dim ? 30 : 40;
+      const [c, k] = canvasOf(Math.ceil(w * dpr), Math.ceil(hgt * dpr));
+      k.setTransform(dpr, 0, 0, dpr, 0, 0);
+      k.font = font; k.textAlign = 'center'; k.textBaseline = 'alphabetic';
+      const base = dim ? 21 : 28;
+      k.lineWidth = 5; k.strokeStyle = `rgba(3,3,10,${dim ? 0.5 : 0.85})`; k.strokeText(name, w / 2, base);
+      k.fillStyle = `rgba(237,234,255,${dim ? 0.38 : 0.92})`; k.fillText(name, w / 2, base);
+      l = { c, w, h: hgt, base };
+      if (labels.size > 200) labels.clear();
+      labels.set(id, l);
+    }
+    return l;
+  }
+
+  /** The sky with every orbit drawn on it, composed again only when the planets change. */
+  function backdrop(orbits) {
+    const id = orbits.map((o) => `${o.rx.toFixed(1)}${o.dim ? 'd' : ''}`).join(',');
+    if (back && id === backKey) return back;
+    if (!back) back = canvasOf(Math.round(W * dpr), Math.round(H * dpr));
+    const [c, k] = back;
+    k.setTransform(dpr, 0, 0, dpr, 0, 0);
+    k.drawImage(sky, 0, 0, W, H);
+    for (const o of orbits) { // faint, brighter on the near side
+      k.lineWidth = 1.2;
+      k.strokeStyle = `rgba(170,180,255,${o.dim ? 0.035 : 0.07})`;
+      k.beginPath(); k.ellipse(cx, cy, o.rx, o.ry, 0, Math.PI, TAU); k.stroke();
+      k.strokeStyle = `rgba(170,180,255,${o.dim ? 0.06 : 0.13})`;
+      k.beginPath(); k.ellipse(cx, cy, o.rx, o.ry, 0, 0, Math.PI); k.stroke();
+    }
+    backKey = id;
+    return [c, k];
   }
 
   /**
@@ -354,8 +451,7 @@ export function makeSolar(canvas, W, H, dpr = 1) {
    */
   function draw(t, list, fires = [], still = false) {
     const time = still ? 0 : t;
-    x.setTransform(dpr, 0, 0, dpr, 0, 0);
-    x.drawImage(sky, 0, 0, W, H);
+    x.setTransform(1, 0, 0, 1, 0, 0);
 
     const n = list.length || 1;
     const maxRx = W / 2 - 80;
@@ -378,7 +474,7 @@ export function makeSolar(canvas, W, H, dpr = 1) {
       const rad = 21 * style.size * scale * crowd; // its fixed size: activity shows in moons and firings, not by resizing
       const toSun = Math.atan2(cy - py, cx - px);
       const body = {
-        kind: 'planet', id: pl.id, key: pl.key || pl.id, name: pl.name, look, seed, px, py, rad, toSun, depth,
+        kind: 'planet', id: pl.id, key: pl.key || pl.id, name: pl.name, look, seed, px, py, rad, full: 21 * style.size * 1.04 * crowd, toSun, depth,
         spin: 0.004 + (seed % 5) * 0.0012, ringed: style.rings, tint: style.color ? hexToRgb(style.color) : null, rx, ry,
         dim: Boolean(pl.dim),
       };
@@ -391,15 +487,8 @@ export function makeSolar(canvas, W, H, dpr = 1) {
       });
     });
 
-    // Orbits: faint, brighter on the near side.
-    for (const b of bodies) {
-      if (b.kind !== 'planet') continue;
-      x.lineWidth = 1.2;
-      x.strokeStyle = `rgba(170,180,255,${b.dim ? 0.035 : 0.07})`;
-      x.beginPath(); x.ellipse(cx, cy, b.rx, b.ry, 0, Math.PI, TAU); x.stroke();
-      x.strokeStyle = `rgba(170,180,255,${b.dim ? 0.06 : 0.13})`;
-      x.beginPath(); x.ellipse(cx, cy, b.rx, b.ry, 0, 0, Math.PI); x.stroke();
-    }
+    x.drawImage(backdrop(bodies.filter((b) => b.kind === 'planet'))[0], 0, 0);
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     // Far side first, then the sun, then the near side.
     bodies.sort((a, b) => a.depth - b.depth);
@@ -416,14 +505,11 @@ export function makeSolar(canvas, W, H, dpr = 1) {
     if (!sunDrawn) drawSunNow(t);
 
     // Labels, always on top.
-    x.font = '600 24px "Atkinson Hyperlegible Next", sans-serif';
-    x.textAlign = 'center';
     for (const b of bodies) {
-      if (b.kind !== 'planet') continue;
-      x.font = b.dim ? '500 17px "Atkinson Hyperlegible Next", sans-serif' : '600 24px "Atkinson Hyperlegible Next", sans-serif';
+      if (b.kind !== 'planet' || !b.name) continue;
+      const l = labelOf(b.name, b.dim);
       const ly = b.py + b.rad * (b.ringed ? 1.1 : 1) + (b.dim ? 20 : 30);
-      x.lineWidth = 5; x.strokeStyle = `rgba(3,3,10,${b.dim ? 0.5 : 0.85})`; x.strokeText(b.name, b.px, ly);
-      x.fillStyle = `rgba(237,234,255,${b.dim ? 0.38 : 0.92})`; x.fillText(b.name, b.px, ly);
+      x.drawImage(l.c, b.px - l.w / 2, ly - l.base, l.w, l.h);
     }
     last = bodies;
 

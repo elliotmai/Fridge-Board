@@ -84,13 +84,32 @@ function Pair() {
 /* ----------------------------------------------------------- dashboard --- */
 
 const LIT_MS = 1600;
+const MODEL_MS = 5000; // the lists, counts and planets refresh at most this often; firings stay instant
+
+/**
+ * `value`, passed on at most once every `ms`: a busy brain sends several
+ * events a second, and redoing every list for each one made the TV stutter.
+ * The first value goes through straight away; later ones wait their turn.
+ */
+function useSettled(value, ms) {
+  const [held, setHeld] = useState(value);
+  const last = useRef(0);
+  useEffect(() => {
+    if (value === held) return undefined;
+    const wait = Math.max(0, last.current + ms - Date.now());
+    const id = setTimeout(() => { last.current = Date.now(); setHeld(value); }, held ? wait : 0);
+    return () => clearTimeout(id);
+  }, [value, held, ms]);
+  return held;
+}
 
 function Dashboard({ scale, demo }) {
   const now = useTick(15_000);
   const date = new Date(now);
   const real = useBrain(!demo);
   const sample = useDemoBrain(demo);
-  const { data: brain, fresh, live } = demo ? sample : real;
+  const { data: liveBrain, fresh, live } = demo ? sample : real;
+  const brain = useSettled(liveBrain, MODEL_MS);
   const { data: board } = useLiveBoard();
   const extras = useExtras(!demo);
   const tickets = demo ? SAMPLE_TICKETS : extras.tickets;
@@ -248,5 +267,5 @@ const W = 1040, H = 872;
 
 /* The solar system is SolarCanvas (shared with the Brain app). */
 function Solar({ planets, fireRef, scale, still }) {
-  return <SolarCanvas planets={planets} fireRef={fireRef} width={W} height={H} scale={scale} still={still} />;
+  return <SolarCanvas planets={planets} fireRef={fireRef} width={W} height={H} scale={scale} maxDpr={1} still={still} />;
 }

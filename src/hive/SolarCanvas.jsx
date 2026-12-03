@@ -9,9 +9,10 @@ const HOP_MS = 700, FIRE_MS = 1500;
  * quiet ones dimmed, live sessions as moons haloed by whose move it is, and a
  * comet whenever something reports. `fireRef.current(hops)` fires one event's
  * light (tvModel fireFor). `onPick({ kind, id })` gets a tapped planet or moon.
- * About 30 frames a second; `still` holds it and redraws once a second.
+ * `maxDpr` caps the pixel density (the TV keeps it low: a 4K TV stick has
+ * four times the pixels to fill and no more power). About 30 frames a second; `still` holds it and redraws once a second.
  */
-export function SolarCanvas({ planets: list, fireRef, width, height, scale = 1, still = false, onPick, className = 'tv-solar', label = 'Hive Brain solar system' }) {
+export function SolarCanvas({ planets: list, fireRef, width, height, scale = 1, maxDpr = 2, still = false, onPick, className = 'tv-solar', label = 'Hive Brain solar system' }) {
   const canvas = useRef(null);
   const solar = useRef(null);
   const state = useRef({ list, fires: [] });
@@ -22,7 +23,7 @@ export function SolarCanvas({ planets: list, fireRef, width, height, scale = 1, 
     fireRef.current = (hops) => {
       const s = state.current;
       const t0 = performance.now();
-      if (s.fires.length < 24) hops.forEach((h, i) => s.fires.push({ ...h, t0: t0 + i * HOP_MS }));
+      if (s.fires.length < 12) hops.forEach((h, i) => s.fires.push({ ...h, t0: t0 + i * HOP_MS }));
     };
     return () => { fireRef.current = null; };
   }, [fireRef]);
@@ -30,7 +31,7 @@ export function SolarCanvas({ planets: list, fireRef, width, height, scale = 1, 
   useEffect(() => {
     const c = canvas.current;
     if (!c || !width || !height) return undefined;
-    const dpr = Math.min(2, (window.devicePixelRatio || 1) * scale);
+    const dpr = Math.min(maxDpr, (window.devicePixelRatio || 1) * scale);
     c.width = Math.round(width * dpr); c.height = Math.round(height * dpr);
     solar.current = makeSolar(c, width, height, dpr);
     const gap = still ? 1000 : 33;
@@ -45,7 +46,7 @@ export function SolarCanvas({ planets: list, fireRef, width, height, scale = 1, 
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [width, height, scale, still]);
+  }, [width, height, scale, maxDpr, still]);
 
   const tap = onPick ? (e) => {
     const r = canvas.current.getBoundingClientRect();
