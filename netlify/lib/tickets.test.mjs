@@ -48,7 +48,7 @@ test('a submitted ticket is saved, then the owner is emailed and buzzed', async 
     files: ['incoming/00000000-0000-4000-8000-000000000000/1-shot.png'] }), w.deps);
   assert.equal(res.status, 200);
   assert.equal((await res.json()).ticketId, '261203-36');
-  assert.deepEqual(w.calls.map((c) => c.fn), ['tickets_apps', 'tickets_create', 'tickets_update']);
+  assert.deepEqual(w.calls.map((c) => c.fn), ['tickets_apps', 'tickets_list', 'tickets_create', 'tickets_update']);
   assert.equal(w.mails.length, 1);
   assert.equal(w.mails[0].to, 'owner@example.com');
   assert.equal(w.mails[0].replyTo, 'sub@example.com');
@@ -151,4 +151,18 @@ test('a database failure is a 502 without details', async () => {
   const res = await handle(post({ action: 'apps' }), w.deps);
   assert.equal(res.status, 502);
   assert.doesNotMatch((await res.json()).error, /500/);
+});
+
+test('a retried submit finds the ticket the first try made and files nothing new', async () => {
+  const w = world({ tickets_list: [T] });
+  const res = await handle(post({ action: 'submit', ticket: { app: 'Our Den', title: 'Zoom', details: 'Slides', email: 'sub@example.com', name: 'Sam' } }), w.deps);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).ticketId, '261203-36');
+  assert.ok(!w.calls.some((c) => c.fn === 'tickets_create'), 'no second ticket');
+  assert.equal(w.mails.length, 0, 'no second email');
+  const since = Date.parse(w.calls.find((c) => c.fn === 'tickets_list').args.f.since);
+  assert.ok(Date.now() - since <= 15 * 60000 + 1000);
+  const other = world({ tickets_list: [{ ...T, details: 'Something else' }] });
+  await handle(post({ action: 'submit', ticket: { app: 'Our Den', title: 'Zoom', details: 'Slides', email: 'sub@example.com' } }), other.deps);
+  assert.ok(other.calls.some((c) => c.fn === 'tickets_create'), 'a different ticket is still filed');
 });

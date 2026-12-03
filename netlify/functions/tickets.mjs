@@ -223,6 +223,11 @@ export async function handle(req, deps = {}) {
       if (!picked) throw new BadRequest('Choose an app from the list');
       fields.app = picked.name;
       const subjectId = /^[A-Za-z0-9_-]{1,100}$/.test(String(picked.id)) && picked.id !== picked.name ? picked.id : '';
+      // A retry of a submit whose answer got lost (the form tries twice) finds
+      // the ticket the first try made instead of filing it again.
+      const recent = await d.call('tickets_list', { f: { since: new Date(Date.now() - 15 * 60000).toISOString() } });
+      const same = (Array.isArray(recent) ? recent : []).find((t) => t.email === fields.email && t.title === fields.title && t.details === fields.details && t.app === fields.app);
+      if (same) return reply(200, { ok: true, ticketId: same.ticketId, again: true });
       let ticket = await d.call('tickets_create', { t: fields });
       if (files.length || subjectId) ticket = (await d.call('tickets_update', { id: ticket.ticketId, t: { attachments: files, subjectId } })) || ticket;
       // The ticket is saved; nothing below may fail the submit.
