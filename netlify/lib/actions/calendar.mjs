@@ -80,7 +80,7 @@ export function freeSlots(busy, { from, days, tz, dayStart = '08:00', dayEnd = '
   return out.slice(0, max);
 }
 
-async function eventsFor(ctx, who) {
+export async function eventsFor(ctx, who) {
   const r = await ctx.fetchApp('ourden', `/api/board/google?tz=${encodeURIComponent(ctx.tz)}`, { as: who });
   if (r.status === 409) return { error: 'has not linked Google in Our Den yet' };
   if (r.status === 401) return { error: "couldn't be reached as them (Hive sign-in)" };

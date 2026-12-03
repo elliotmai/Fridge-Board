@@ -188,7 +188,9 @@
     if (/^(INPUT|TEXTAREA|SELECT|VIDEO|IMG|CANVAS)$/.test(t.tagName) || t.isContentEditable) return;
     changed = false;
     var where = cur && cur.name;
-    setTimeout(function () { if (!changed && cur && cur.name === where) push('dead_tap', { x: x, y: y }); }, 700);
+    // Name what was tapped (never in personal apps), so the daily review can say which control people expect to do something.
+    var what = personal() || t.closest('[data-private]') ? null : (short(firstText(t, 0)) || t.tagName.toLowerCase());
+    setTimeout(function () { if (!changed && cur && cur.name === where) push('dead_tap', { target: what, x: x, y: y }); }, 700);
   }
 
   var touch = null;

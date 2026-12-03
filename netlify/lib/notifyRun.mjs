@@ -15,7 +15,8 @@
  *      one per person.
  *   3. Once a morning, just before the batch: LearnLeaf work due tomorrow,
  *      today or overdue, a freeze warning for the house, and "still on
- *      hold?" for Brain asks parked a week or more. All join the batch.
+ *      hold?" for Brain asks parked a week or more, and the morning briefing
+ *      (today's calendar, dinner and farm chores). All join the batch.
  *
  * Notification text says what happened and who did it, never what someone
  * wrote: a Den answer's text never leaves Our Den.
@@ -25,6 +26,7 @@ import { combine, dayIn, nextDigest, rpc, wall } from './notifyCenter.mjs';
 import { admin, adminRead, householdMembers } from './household.mjs';
 import { asUser, passHeader } from './hiveUser.mjs';
 import { env, getJson, urls } from './shared.mjs';
+import { runBriefing } from './briefing.mjs';
 
 export const SITES = {
   hive: () => env('URL', 'https://hive.flyingdoublemranch.com').replace(/\/$/, ''),
@@ -336,6 +338,7 @@ export async function runAll(now = new Date(), deps = {}) {
   await morning('learnleaf', 'learnleaf', () => (deps.runLearnleaf || runLearnleaf)());
   await morning('pool-freeze', 'freeze', () => (deps.runFreeze || runFreeze)());
   await morning('brain-holds', 'holds', () => (deps.runHolds || runHolds)({ now }));
+  await morning('briefing', 'briefing', () => (deps.runBriefing || runBriefing)({ now }));
   await step('due', () => (deps.runDue || runDue)());
   return out;
 }

@@ -116,7 +116,7 @@ test('a morning check that fails gives its day back so the next run retries', as
   const forgot = [];
   const out = await runAll(new Date('2026-12-02T14:50:00Z'), {
     once: async () => true, forget: async (job, day) => forgot.push([job, day]),
-    runEvents: async () => ({}), runDue: async () => ({}), runLearnleaf: async () => ({ ok: 1 }), runFreeze: async () => { throw new Error('open-meteo timeout'); }, runHolds: async () => 0,
+    runEvents: async () => ({}), runDue: async () => ({}), runLearnleaf: async () => ({ ok: 1 }), runFreeze: async () => { throw new Error('open-meteo timeout'); }, runHolds: async () => 0, runBriefing: async () => ({}),
   });
   assert.deepEqual(out.freeze, { error: 'open-meteo timeout' });
   assert.deepEqual(forgot, [['pool-freeze', '2026-12-02']]);
