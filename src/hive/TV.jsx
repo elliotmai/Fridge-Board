@@ -124,7 +124,8 @@ function Dashboard({ scale, demo }) {
   const L = useMemo(() => lanes(nodes, events, now, { me }), [nodes, events, now, me]);
   const T = useMemo(() => tally(nodes, events, now, me), [nodes, events, now, me]);
   const F = useMemo(() => feed(nodes, events), [nodes, events]);
-  const P = useMemo(() => planets(nodes, events, now, { edges: brain?.edges || [] }), [nodes, events, now, brain]);
+  // The TV shows only projects with something working: fewer planets, a smoother frame on a TV stick.
+  const P = useMemo(() => planets(nodes, events, now, { edges: brain?.edges || [] }).filter((p) => !p.dim), [nodes, events, now, brain]);
   const S = useMemo(() => stats(nodes, events, brain?.knowledge || [], now), [nodes, events, brain, now]);
   const sig = useMemo(() => signals(board, date), [board, Math.floor(now / 60_000)]); // eslint-disable-line react-hooks/exhaustive-deps
   const notices = useMemo(() => ticker({
@@ -267,5 +268,5 @@ const W = 1040, H = 872;
 
 /* The solar system is SolarCanvas (shared with the Brain app). */
 function Solar({ planets, fireRef, scale, still }) {
-  return <SolarCanvas planets={planets} fireRef={fireRef} width={W} height={H} scale={scale} maxDpr={1} still={still} />;
+  return <SolarCanvas planets={planets} fireRef={fireRef} width={W} height={H} scale={scale} maxDpr={1} fps={20} still={still} />;
 }

@@ -116,10 +116,13 @@ export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 *
   // the rest only while working or lately heard from.
   const needList = needsYou(named, events.filter((e) => !e.private), me, now);
   const needs = new Set(needList.map((x) => x.node.id));
+  // The same ask reported from several places is one item: one lane, its own.
+  const folded = new Set(needList.flatMap((x) => (x.nodes ?? []).slice(1).map((n) => n.id)));
   const oldAsk = new Map(needList.filter((x) => x.stale).map((x) => [x.node.id, Math.floor((now - Date.parse(x.at)) / (24 * HOUR))]));
   const rows = named
     .filter((n) => MOON.has(n.kind))
     .filter((n) => {
+      if (folded.has(n.id)) return false;
       if (needs.has(n.id)) return true;
       if (moves.get(n.id)?.owner === 'you') return false; // someone else's ask: not counted, not shown
       const age = now - Date.parse(n.last_seen_at || 0);
@@ -206,6 +209,8 @@ export function feed(nodes, events, { max = 5 } = {}) {
  */
 const ACTIVE_MS = 3 * HOUR;
 
+const CHATS = /^project:claude chats$/i;
+
 export function planets(nodes, events, now = Date.now(), { max = 40, moons = 4, edges = [] } = {}) {
   const named = readableTitles(nodes, events);
   const moves = movesOf(nodes, events);
@@ -214,6 +219,8 @@ export function planets(nodes, events, now = Date.now(), { max = 40, moons = 4, 
   const busy = (p) => p.moons.filter((m) => (m.node.status === 'working' || m.node.status === 'waiting') && now - Date.parse(m.node.last_seen_at || 0) < ACTIVE_MS).length;
   return system(named, edges) // an app with no sessions of its own rides on the repo that ships it
     .filter((p) => p.node.id !== 'other')
+    // Standalone claude.ai chats aren't a project: their planet shows only while one is busy.
+    .filter((p) => !(CHATS.test(p.node.key ?? '') && busy(p) === 0))
     .slice(0, max)
     .map((p) => ({
       id: p.node.id, key: p.node.key, name: label(p.node), color: colorOf(p.node.key), style: planetStyle(p.node.key), active: busy(p), dim: busy(p) === 0,

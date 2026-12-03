@@ -205,7 +205,54 @@ export function needsYou(nodes, events, me = null, now = Date.now()) {
       (!(m.event && had.node.id === m.event.node_id) && String(n.last_seen_at) > String(had.node.last_seen_at));
     if (better) best.set(k, item);
   }
-  return [...best.values()].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  return combineAsks([...best.values()].sort((a, b) => String(b.at).localeCompare(String(a.at))));
+}
+
+/* Words that carry meaning, for telling whether two asks are the same ask. */
+const STOP = new Set(['the', 'and', 'then', 'once', 'after', 'tell', 'what', 'with', 'your', 'you', 'this', 'that', 'from', 'for', 'into', 'open', 'check', 'when', 'its', 'are', 'how', 'say', 'says', 'show', 'shows', 'deploy', 'deployed', 'finishes', 'live']);
+const words = (t) => new Set(String(t ?? '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2));
+const meaning = (t) => new Set([...words(t)].filter((w) => !STOP.has(w)));
+const overlap = (a, b) => {
+  if (!a.size || !b.size) return 0;
+  let n = 0;
+  for (const w of a) if (b.has(w)) n++;
+  return n / (a.size + b.size - n);
+};
+const contained = (a, b) => {
+  if (!a.size) return 0;
+  let n = 0;
+  for (const w of a) if (b.has(w)) n++;
+  return n / a.size;
+};
+const sameAsk = (a, b) => {
+  const la = String(a.line ?? '').trim().toLowerCase();
+  const lb = String(b.line ?? '').trim().toLowerCase();
+  if (la && la === lb) return true;
+  // One ask quoting the other (a newer thread repeating an old item's line).
+  const [short, long] = la.length <= lb.length ? [la, lb] : [lb, la];
+  const ms = meaning(short);
+  if (ms.size >= 2 && contained(words(short), words(long)) >= 0.75 && contained(ms, meaning(long)) === 1) return true;
+  // Close wording, and the same app or a title in common: one ask reported twice
+  // (a thread and the chat about it, or old work picked up by a newer thread).
+  if (overlap(words(la), words(lb)) < 0.5) return false;
+  const samePlanet = a.planet && b.planet && a.planet.id === b.planet.id && a.planet.id !== 'other';
+  return samePlanet || overlap(meaning(a.node.title), meaning(b.node.title)) > 0 ||
+    overlap(meaning(la), meaning(lb)) >= 0.6;
+};
+
+/**
+ * Asks that are the same ask reported from more than one place, as one item:
+ * the newest stands, and `nodes` holds every node it covers, so Done clears
+ * them all. Each item's `nodes` starts with its own node.
+ */
+export function combineAsks(items) {
+  const out = [];
+  for (const it of items) {
+    const into = out.find((o) => sameAsk(o, it));
+    if (into) into.nodes.push(it.node);
+    else out.push({ ...it, nodes: [it.node] });
+  }
+  return out;
 }
 
 /**

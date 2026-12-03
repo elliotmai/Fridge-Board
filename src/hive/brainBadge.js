@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from './account';
+import { BRAIN_CLEARED } from './brainData';
 import { waitingCount, MOON } from './brainModel';
 
 /**
@@ -57,7 +58,9 @@ export function useBrainBadge(me) {
     const poll = setInterval(onShow, 60_000);
     document.addEventListener('visibilitychange', onShow);
     window.addEventListener('online', onShow);
+    window.addEventListener(BRAIN_CLEARED, again); // Done on Brain: count again now, not in 10 seconds
     return () => {
+      window.removeEventListener(BRAIN_CLEARED, again);
       alive = false; clearTimeout(soon); clearInterval(poll);
       document.removeEventListener('visibilitychange', onShow);
       window.removeEventListener('online', onShow);

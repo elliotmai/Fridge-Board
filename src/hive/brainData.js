@@ -13,6 +13,8 @@ const NODE_COLS = 'id,key,kind,title,parent_id,owner_id,status,visibility,attrs,
 const EVENT_COLS = 'id,node_id,to_node_id,at,type,summary,next_owner,next_line,tokens,cost_usd,private';
 const KNOW_COLS = 'id,node_id,subject,title,body,source_url,status,superseded_by,verified_at,created_at,visibility';
 const DAYS = 14;
+/* Sent on window when an item is marked Done, so the home screen's badge counts again at once. */
+export const BRAIN_CLEARED = 'hive-brain-cleared';
 /* What's Next lines are read further back than other events: an ask stays until it's answered or done. */
 const ASK_DAYS = 60;
 
@@ -64,7 +66,10 @@ async function changesSince(since) {
     b.from('knowledge').select(KNOW_COLS).gte('created_at', since).limit(500).then(must),
     b.from('edges').select('src,dst,rel').gte('last_fired_at', since).limit(1000).then(must),
   ]);
-  return { nodes, events, knowledge, edges };
+  // Marking an item Done changes only attrs, not last_seen_at: fetch those too, so a
+  // screen whose live feed missed the change (the TV, another phone) still drops it.
+  const done = await b.from('nodes').select(NODE_COLS).gte('attrs->>cleared_at', since).limit(500).then(must).catch(() => []);
+  return { nodes: [...nodes, ...done.filter((n) => !nodes.some((x) => x.id === n.id))], events, knowledge, edges };
 }
 
 /** Fold a batch of rows into the brain. */
@@ -100,6 +105,16 @@ export function useBrain(enabled = true) {
   const [live, setLive] = useState(false);
   const [tick, setTick] = useState(0);
   const known = useRef(new Set());
+  // Items marked Done here, by node id: kept over any older copy of the row that
+  // arrives later (a catch-up that left before the tap, a late echo).
+  const clears = useRef(new Map());
+  const hold = (d) => {
+    if (!d || !clears.current.size) return d;
+    return { ...d, nodes: d.nodes.map((n) => {
+      const c = clears.current.get(n.id);
+      return c && !(String(n.attrs?.cleared_at ?? '') >= c) ? { ...n, attrs: { ...(n.attrs ?? {}), cleared_at: c } } : n;
+    }) };
+  };
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -124,7 +139,7 @@ export function useBrain(enabled = true) {
         if (!alive) return;
         lastLook = started;
         arrived(add.events);
-        setData((d) => foldIn(d, add));
+        setData((d) => hold(foldIn(d, add)));
       }).catch(() => {}).finally(() => { catching = null; });
       return catching;
     };
@@ -142,7 +157,7 @@ export function useBrain(enabled = true) {
           setData((d) => {
             if (!d) return d;
             if (!n?.id) return { ...d, nodes: d.nodes.filter((x) => x.id !== old?.id) };
-            return { ...d, nodes: mergeRows(d.nodes, [n], newest('last_seen_at')) };
+            return hold({ ...d, nodes: mergeRows(d.nodes, [n], newest('last_seen_at')) });
           });
         })
         .subscribe((status) => {
@@ -164,7 +179,7 @@ export function useBrain(enabled = true) {
       if (!alive) return;
       known.current = new Set(d.events.map((e) => e.id));
       lastLook = Date.now();
-      setData(d); setError(null);
+      setData(hold(d)); setError(null);
     }).catch((e) => alive && setError(e));
     supabase().then((sb) => { sbRef = sb; subscribe(sb); }).catch(() => {});
 
@@ -186,13 +201,28 @@ export function useBrain(enabled = true) {
 
   // A change made here (clearing an item) shows at once, before the feed echoes it.
   const patchNode = (id, patch) => setData((d) => (d ? { ...d, nodes: d.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) } : d));
-  return { data, error, loading: enabled && !data && !error, reload: () => setTick((t) => t + 1), fresh, live, patchNode };
+  /**
+   * Mark a Needs you item Done (every node it covers): gone from every count
+   * here at once, saved, and the home badge told. Throws if it couldn't save.
+   */
+  const markDone = async (nodes) => {
+    const list = Array.isArray(nodes) ? nodes : [nodes];
+    const at = new Date().toISOString();
+    for (const n of list) clears.current.set(n.id, at);
+    setData(hold);
+    const saved = await Promise.allSettled(list.map((n) => clearWaiting(n, at)));
+    const failed = saved.map((r, i) => (r.status === 'rejected' ? list[i] : null)).filter(Boolean);
+    for (const n of failed) { clears.current.delete(n.id); patchNode(n.id, { attrs: n.attrs ?? {} }); }
+    try { window.dispatchEvent(new Event(BRAIN_CLEARED)); } catch { /* no window */ }
+    if (failed.length) throw saved.find((r) => r.status === 'rejected').reason;
+  };
+  return { data, error, loading: enabled && !data && !error, reload: () => setTick((t) => t + 1), fresh, live, patchNode, markDone };
 }
 
 /** Mark a piece of work handled: it leaves Needs you until it asks again. */
-export async function clearWaiting(node) {
+export async function clearWaiting(node, at = new Date().toISOString()) {
   const sb = await supabase();
-  const attrs = { ...(node.attrs ?? {}), cleared_at: new Date().toISOString() };
+  const attrs = { ...(node.attrs ?? {}), cleared_at: at };
   const rows = must(await sb.schema('brain').from('nodes').update({ attrs }).eq('id', node.id).select('id'));
   if (!rows?.length) throw new Error('Only the person whose work it is can clear it.');
   return attrs;

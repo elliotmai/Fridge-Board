@@ -149,3 +149,13 @@ test('lanes show old work that still needs you, like the tally', () => {
   assert.deepEqual(lanes(ns, ev, NOW).map((l) => l.id), ['o']);
   assert.equal(tally(ns, ev, NOW).you, 1);
 });
+
+test('the Claude chats planet shows only while a chat is busy', () => {
+  const ns = [
+    { id: 'p', key: 'project:claude chats', kind: 'project', title: 'Claude chats', last_seen_at: at(60) },
+    { id: 'c', kind: 'chat', title: 'Old chat', parent_id: 'p', status: 'idle', last_seen_at: at(60) },
+  ];
+  assert.equal(planets(ns, [], NOW).length, 0);
+  ns[1] = { ...ns[1], status: 'working', last_seen_at: at(1) };
+  assert.equal(planets(ns, [], NOW).length, 1);
+});

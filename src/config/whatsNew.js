@@ -6,6 +6,15 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.6',
+    date: 'December 2026',
+    items: [
+      'Brain: Done on a Needs you item now updates the tab, the list and the home screen badge together, and a late update can no longer bring it back. The TV and your other devices pick it up within 30 seconds even if they missed the live update.',
+      'Brain and TV: the same ask reported from more than one place (a thread and its chat, or an old item a newer thread repeated) shows once, and Done clears all of them.',
+      'Brain and TV: the Claude chats planet only appears while one of those chats is busy.',
+    ],
+  },
+  {
     version: '2026.12.03.5',
     date: 'December 2026',
     items: [
