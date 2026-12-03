@@ -392,3 +392,104 @@ test('farm_tank, farm_tank_matches and farm_tank_link: the tank, who a bull coul
   assert.deepEqual(calls.at(-1).opts.body, { sire: 'Montego Bay', association: 'Maine-Anjou', regNumber: 'MA400001', key: 'draft-key-1', at: 1000 });
   assert.equal(done, 'Linked 2 straw lines of Montego Bay to ZNT Montego Bay, and brought 2 records across from the catalog.');
 });
+
+import { choreListText, dayNumbers } from './actions/farm.mjs';
+
+const CHORE_LIST = {
+  date: '2026-12-03',
+  repeating: [
+    { id: '01ARZ3NDEKTSV4RRFFQ69G5FT1', title: 'Clean troughs', detail: null, repeat: 'weekly', days: [1, 4], when: 'Every Monday, Thursday', timeOfDay: 'evening', weather: null, zone: 'Show Barn', active: true },
+    { id: '01ARZ3NDEKTSV4RRFFQ69G5FT2', title: 'Covers on tanks', detail: null, repeat: 'daily', days: [], when: 'Every day', timeOfDay: null, weather: 'freeze_tonight', zone: null, active: false },
+  ],
+  oneOff: [{ id: '01ARZ3NDEKTSV4RRFFQ69G5FT3', title: 'Fix the gate latch', detail: 'North gate', dueOn: '2026-12-04', timeOfDay: 'morning', zone: null, assignedTo: { id: 'S', name: 'Sam' }, done: false }],
+  people: [{ id: 'E', name: 'Eli', role: 'owner' }, { id: 'S', name: 'Sam', role: 'member' }],
+  zones: [{ id: 'Z', name: 'Show Barn' }],
+};
+
+function choreCtx(answer) {
+  const calls = [];
+  return {
+    calls,
+    ctx: {
+      tz: 'America/Chicago',
+      now: () => Date.parse('2026-12-03T17:00:00Z'),
+      async fetchApp(app, path, { method = 'GET', body } = {}) {
+        calls.push({ app, path, method, body });
+        if (method === 'GET') return { status: 200, body: CHORE_LIST };
+        return answer(path, body);
+      },
+    },
+  };
+}
+
+test('farm_chore_list reads repeating and one-off chores with ids, people and places', async () => {
+  const out = choreListText(CHORE_LIST);
+  assert.match(out, /- Clean troughs: Every Monday, Thursday, evening, Show Barn · id 01ARZ3NDEKTSV4RRFFQ69G5FT1/);
+  assert.match(out, /- Covers on tanks: Every day, only freeze tonight, PAUSED · id/);
+  assert.match(out, /- Fix the gate latch \(North gate\): due 2026-12-04 morning, for Sam · id 01ARZ3NDEKTSV4RRFFQ69G5FT3/);
+  assert.match(out, /People a one-off chore can be given to: Eli \(owner\), Sam \(member\)/);
+  assert.match(out, /Feed page/);
+  const action = farmActions.find((a) => a.name === 'farm_chore_list');
+  const { ctx, calls } = choreCtx(() => ({ status: 500 }));
+  assert.match(await action.run(ctx), /Repeating chores \(2\)/);
+  assert.equal(calls[0].path, '/api/board/v1/chore-list');
+});
+
+test('adding a chore drafts from the dry run and saves the same write with the key', async () => {
+  const action = farmActions.find((a) => a.name === 'farm_add_chore');
+  const one = { kind: 'oneOff', chore: { id: 'X', title: 'Haul hay', detail: null, dueOn: '2026-12-05', timeOfDay: 'midday', zone: 'Show Barn', assignedTo: { name: 'Sam' }, done: false } };
+  const { ctx, calls } = choreCtx((path, body) => ({ status: 200, body: { ok: true, saved: !body.dryRun, ...one } }));
+  const out = await action.prepare(ctx, { title: 'Haul hay', due_on: '2026-12-05', time_of_day: 'midday', place: 'show barn', assign_to: 'Sam' });
+  assert.deepEqual(calls[0].body, { title: 'Haul hay', dueOn: '2026-12-05', timeOfDay: 'midday', zone: 'show barn', assignee: 'Sam', dryRun: true });
+  assert.match(out.summary, /Add a one-off chore to GalaxyFarm:\n- Haul hay: due 2026-12-05 midday, Show Barn, for Sam/);
+  const saved = await commitFarmWrite(ctx, out.plan, 'k'.repeat(20));
+  assert.deepEqual(calls[1].body, { title: 'Haul hay', dueOn: '2026-12-05', timeOfDay: 'midday', zone: 'show barn', assignee: 'Sam', key: 'k'.repeat(20), at: Date.parse('2026-12-03T17:00:00Z') });
+  assert.match(saved, /^Added to GalaxyFarm: Haul hay/);
+
+  // Weekday names become numbers; GalaxyFarm's refusal comes back as the reason.
+  assert.deepEqual(dayNumbers(['Mon', 'thursday', '6', 0]), [1, 4, 6, 0]);
+  const refused = choreCtx(() => ({ status: 409, body: { error: 'refused', detail: 'Say which weekdays (0 is Sunday).' } }));
+  assert.equal((await action.prepare(refused.ctx, { title: 'Trim', repeat: 'weekly' })).error, 'Say which weekdays (0 is Sunday).');
+  assert.match((await action.prepare(ctx, { title: '' })).error, /title/);
+  assert.match((await action.prepare(ctx, { title: 'x', due_on: 'friday' })).error, /YYYY-MM-DD/);
+  const forbidden = choreCtx(() => ({ status: 403, body: { error: 'forbidden' } }));
+  assert.match((await action.prepare(forbidden.ctx, { title: 'x' })).error, /owner or member/);
+});
+
+test('changing a chore sends only what changes, "" clears, and a resend says it is already so', async () => {
+  const action = farmActions.find((a) => a.name === 'farm_change_chore');
+  const id = '01ARZ3NDEKTSV4RRFFQ69G5FT3';
+  const answer = (saved) => ({ ok: true, saved, removed: false, changed: ['day', 'assignee'], kind: 'oneOff', chore: { ...CHORE_LIST.oneOff[0], dueOn: '2026-12-06', assignedTo: null } });
+  const { ctx, calls } = choreCtx((path, body) => ({ status: 200, body: answer(!body.dryRun) }));
+  const out = await action.prepare(ctx, { id: id.toLowerCase(), due_on: '2026-12-06', assign_to: '' });
+  assert.equal(calls[0].path, `/api/board/v1/chore-list/${id}`);
+  assert.deepEqual(calls[0].body, { dueOn: '2026-12-06', assignee: null, dryRun: true });
+  assert.match(out.summary, /\(day, assignee\)\. It will read:\n- Fix the gate latch \(North gate\): due 2026-12-06 morning/);
+  assert.match(await commitFarmWrite(ctx, out.plan, 'k'.repeat(20)), /^Changed in GalaxyFarm/);
+  assert.deepEqual(calls[1].body, { dueOn: '2026-12-06', assignee: null });
+
+  const again = choreCtx(() => ({ status: 200, body: answer(false) }));
+  assert.match(await commitFarmWrite(again.ctx, out.plan, 'k'.repeat(20)), /^Already that way/);
+  assert.match((await action.prepare(ctx, { id })).error, /what to change/);
+  assert.match((await action.prepare(ctx, { id: '../../x', title: 'y' })).error, /chore id/);
+  const gone = choreCtx(() => ({ status: 404, body: { error: 'not_found' } }));
+  assert.match((await action.prepare(gone.ctx, { id, title: 'y' })).error, /isn't on the farm's list/);
+});
+
+test('deleting chores drafts each one by title, and an already-deleted one is fine on confirm', async () => {
+  const action = farmActions.find((a) => a.name === 'farm_delete_chores');
+  const ids = ['01ARZ3NDEKTSV4RRFFQ69G5FT1', '01ARZ3NDEKTSV4RRFFQ69G5FT3'];
+  const titles = { [ids[0]]: ['Clean troughs', 'repeating'], [ids[1]]: ['Fix the gate latch', 'oneOff'] };
+  let n = 0;
+  const { ctx, calls } = choreCtx((path, body) => {
+    const id = path.split('/').pop();
+    if (!body.dryRun && n++ === 0) return { status: 404, body: { error: 'not_found' } };
+    return { status: 200, body: { ok: true, saved: !body.dryRun, removed: true, changed: [], kind: titles[id][1], chore: { title: titles[id][0] } } };
+  });
+  const out = await action.prepare(ctx, { ids });
+  assert.deepEqual(calls.map((c) => c.body), [{ remove: true, dryRun: true }, { remove: true, dryRun: true }]);
+  assert.match(out.summary, /- Clean troughs \(repeating\)\n- Fix the gate latch$/);
+  assert.match(out.warnings[0], /stops coming round/);
+  assert.equal(await commitFarmWrite(ctx, out.plan, 'k'.repeat(20)), 'Deleted from GalaxyFarm: Clean troughs, Fix the gate latch.');
+  assert.match((await action.prepare(ctx, { ids: ['nope'] })).error, /chore ids/);
+});
