@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.26',
+    date: 'December 2026',
+    items: [
+      'Workshop: the Pause wake-ups button now fits on one line on phones.',
+    ],
+  },
+  {
     version: '2026.12.03.25',
     date: 'December 2026',
     items: [
