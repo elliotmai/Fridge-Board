@@ -46,19 +46,19 @@ function drawSky(W, H) {
     const rad = 40 + r() * 120;
     const tint = r() < 0.5 ? [120, 110, 170] : r() < 0.7 ? [170, 130, 110] : [110, 140, 190];
     const dg = x.createRadialGradient(px, py, 0, px, py, rad);
-    dg.addColorStop(0, rgb(tint, 0.05 + r() * 0.05)); dg.addColorStop(1, rgb(tint, 0));
+    dg.addColorStop(0, rgb(tint, 0.015 + r() * 0.015)); dg.addColorStop(1, rgb(tint, 0));
     x.fillStyle = dg; x.fillRect(px - rad, py - rad, rad * 2, rad * 2);
   }
   for (let i = 0; i < 2600; i++) {
     const px = (r() - 0.5) * W * 1.6, py = (r() + r() + r() - 1.5) * 90;
-    x.fillStyle = `rgba(230,230,255,${0.08 + r() * 0.3})`;
+    x.fillStyle = `rgba(230,230,255,${0.03 + r() * 0.1})`; // faint: the band stays behind the planets
     x.fillRect(px, py, 0.8, 0.8);
   }
   // Dark dust lanes across the band.
   for (let i = 0; i < 26; i++) {
     const px = (r() - 0.5) * W * 1.5, py = (r() - 0.5) * 50, rad = 30 + r() * 70;
     const dg = x.createRadialGradient(px, py, 0, px, py, rad);
-    dg.addColorStop(0, 'rgba(3,3,10,0.35)'); dg.addColorStop(1, 'rgba(3,3,10,0)');
+    dg.addColorStop(0, 'rgba(3,3,10,0.2)'); dg.addColorStop(1, 'rgba(3,3,10,0)');
     x.fillStyle = dg; x.fillRect(px - rad, py - rad, rad * 2, rad * 2);
   }
   x.restore();
@@ -296,7 +296,7 @@ export function makeSolar(canvas, W, H, dpr = 1) {
   function drawSunNow(t) {
     const pulse = 1 + 0.03 * Math.sin(t / 2300);
     // Corona: a wide soft glow, a tighter bright one, faint streamers.
-    for (const [rad, a, col] of [[SUN_R * 5.2 * pulse, 0.16, '255,170,90'], [SUN_R * 2.6, 0.32, '255,200,120'], [SUN_R * 1.45, 0.55, '255,235,190']]) {
+    for (const [rad, a, col] of [[SUN_R * 4.6 * pulse, 0.1, '255,170,90'], [SUN_R * 2.4, 0.22, '255,200,120'], [SUN_R * 1.4, 0.42, '255,235,190']]) {
       const g = x.createRadialGradient(cx, cy, SUN_R * 0.9, cx, cy, rad);
       g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`);
       x.fillStyle = g; x.beginPath(); x.arc(cx, cy, rad, 0, TAU); x.fill();
@@ -306,7 +306,7 @@ export function makeSolar(canvas, W, H, dpr = 1) {
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * TAU, len = SUN_R * (1.9 + 0.5 * Math.sin(i * 2.3 + t / 3000));
       const g = x.createLinearGradient(Math.cos(a) * SUN_R, Math.sin(a) * SUN_R, Math.cos(a) * len, Math.sin(a) * len);
-      g.addColorStop(0, 'rgba(255,220,170,0.16)'); g.addColorStop(1, 'rgba(255,220,170,0)');
+      g.addColorStop(0, 'rgba(255,220,170,0.1)'); g.addColorStop(1, 'rgba(255,220,170,0)');
       x.strokeStyle = g; x.lineWidth = 10;
       x.beginPath(); x.moveTo(Math.cos(a) * SUN_R, Math.sin(a) * SUN_R); x.lineTo(Math.cos(a) * len, Math.sin(a) * len); x.stroke();
     }
