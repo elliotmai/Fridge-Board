@@ -8,7 +8,7 @@ import { BRAIN_PING, useBrain } from './brainData';
 import { SAMPLE_TICKETS, useDemoBrain } from './tvDemo';
 import { SolarCanvas } from './SolarCanvas';
 import { signals, useLiveBoard } from './widgets';
-import { askKeys, chimeFor, claudeLimit, crawls, drift, feed, fireFor, isNight, laneFor, lanes, planets, stats, tally, ticker, tvClock } from './tvModel';
+import { askKeys, chimeFor, claudeLimit, crawlLine, crawls, drift, feed, fireFor, isNight, laneFor, lanes, planets, stats, tally, ticker, tvClock } from './tvModel';
 import { chime } from './tvChime';
 import '@/styles/tv.css';
 
@@ -196,20 +196,7 @@ function Dashboard({ scale, demo }) {
             <span><b>Claude is out of usage</b>{out.resetsAt ? ` · back ${backAt(out.resetsAt, now)}` : ' · back soon'}</span>
           </div>
         )}
-        {C.length > 0 && (
-          <div className="tv-crawl" aria-label="Breed crawls">
-            <h3><Cow size={26} weight="duotone" /> Crawling</h3>
-            {C.map((c) => (
-              <div key={c.id} className={`row ${c.state}`}>
-                <div className="top">
-                  <b>{c.breed}</b>
-                  <span>{c.state === 'blocked' ? `Blocked${c.blocked ? `: ${c.blocked}` : ''}` : c.state === 'stale' ? 'Stalled' : [c.pct != null && `${c.pct}%`, c.perMin != null && `${Math.round(c.perMin)}/min`].filter(Boolean).join(' · ')}</span>
-                </div>
-                <div className="bar"><i style={{ width: `${c.pct ?? 0}%` }} /></div>
-              </div>
-            ))}
-          </div>
-        )}
+        {C.length > 0 && <CrawlCard crawls={C} />}
         {brain && (
           <div className="tv-chips" aria-label="Today">
             <div className="tv-chip"><Terminal size={34} weight="duotone" /><b>{S.sessions}</b><span>sessions</span></div>
@@ -290,6 +277,33 @@ const ago = (at, now) => {
  * database pings the private topic 'tv-drinks:<owner>' (no drink in it) on
  * any drink write (supabase/migrations/20261203060000_tv_drink_pings.sql).
  */
+/* One breed at a time; when several are crawling, show each for a few seconds in turn. */
+const CRAWL_TURN_MS = 8000;
+function CrawlCard({ crawls: list }) {
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    if (list.length < 2) return undefined;
+    const id = setInterval(() => setTurn((t) => t + 1), CRAWL_TURN_MS);
+    return () => clearInterval(id);
+  }, [list.length]);
+  const c = list[turn % list.length];
+  return (
+    <div className="tv-crawl" aria-label="Breed crawls">
+      <h3>
+        <Cow size={26} weight="duotone" /> Crawling
+        {list.length > 1 && (
+          <span className="dots" aria-hidden="true">{list.map((x) => <i key={x.id} className={x.id === c.id ? 'on' : ''} />)}</span>
+        )}
+      </h3>
+      <div key={c.id} className={`row ${c.state}`}>
+        <div className="top"><b>{c.breed}</b>{c.pct != null && c.state === 'running' && <em>{c.pct}%</em>}</div>
+        <div className="line">{crawlLine(c)}</div>
+        <div className="bar"><i style={{ width: `${c.pct ?? 0}%` }} /></div>
+      </div>
+    </div>
+  );
+}
+
 function useExtras(on) {
   const [t, setT] = useState({ tickets: null, drinks: null, prompts: null, me: null });
   const [me, setMe] = useState(null);
