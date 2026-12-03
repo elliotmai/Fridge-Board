@@ -8,7 +8,8 @@ import { BRAIN_PING, useBrain } from './brainData';
 import { SAMPLE_TICKETS, useDemoBrain } from './tvDemo';
 import { SolarCanvas } from './SolarCanvas';
 import { signals, useLiveBoard } from './widgets';
-import { drift, feed, fireFor, isNight, laneFor, lanes, planets, stats, tally, ticker, tvClock } from './tvModel';
+import { askKeys, chimeFor, drift, feed, fireFor, isNight, laneFor, lanes, planets, stats, tally, ticker, tvClock } from './tvModel';
+import { chime } from './tvChime';
 import '@/styles/tv.css';
 
 /**
@@ -148,6 +149,17 @@ function Dashboard({ scale, demo }) {
     return () => clearTimeout(id);
   }, [lit]);
 
+  // Chime when something new needs you (not on the first look, at night, or twice in 20 seconds).
+  const asked = useRef(null);
+  const chimed = useRef(0);
+  const askList = useMemo(() => (brain && !demo ? askKeys(nodes, events, now, me) : null), [brain, demo, nodes, events, now, me]);
+  useEffect(() => {
+    if (!askList || !extras.loaded) return; // wait to know whose Needs you it is
+    const at = chimeFor(asked.current, askList, { last: chimed.current, night: isNight(new Date()) });
+    if (at) { chimed.current = at; chime(); }
+    asked.current = askList;
+  }, [askList]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Reload once a night, so a TV left on for weeks starts each day fresh.
   useEffect(() => {
     const id = setInterval(() => { const d = new Date(); if (d.getHours() === 4 && d.getMinutes() < 2) window.location.reload(); }, 60_000);
@@ -260,7 +272,7 @@ function useExtras(on) {
       return callApi(`/api/hive/tv?tz=${encodeURIComponent(tz)}&since=${encodeURIComponent(midnight.toISOString())}`).then((r) => {
         if (!alive || !r.ok) return;
         const who = r.data?.me || null;
-        setT({ tickets: r.data?.tickets || null, drinks: num(r.data?.drinks), prompts: num(r.data?.prompts), me: who });
+        setT({ tickets: r.data?.tickets || null, drinks: num(r.data?.drinks), prompts: num(r.data?.prompts), me: who, loaded: true });
         setMe(who);
       });
     };

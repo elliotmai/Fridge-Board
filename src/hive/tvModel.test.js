@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as mod from './tvModel.js';
-import { drift, feed, fireFor, isNight, laneFor, lanes, planetFor, planets, pulse, stats, tally, ticker, tvClock } from './tvModel.js';
+import { askKeys, chimeFor, drift, feed, fireFor, isNight, laneFor, lanes, planetFor, planets, pulse, stats, tally, ticker, tvClock } from './tvModel.js';
 
 const NOW = Date.parse('2026-12-03T16:00:00Z');
 const at = (min) => new Date(NOW - min * 60_000).toISOString();
@@ -215,4 +215,16 @@ test('lanes: needs you, then Claude working, then done, newest first in each', (
   ];
   const l = lanes(ns, ev, NOW, { max: 10 });
   assert.deepEqual(l.map((x) => x.id), ['y2', 'y1', 'c2', 'c1', 'd2', 'd1']);
+});
+
+test('chime: only for a new ask, never first look, at night or twice in 20s', () => {
+  const T0 = 1_000_000;
+  assert.equal(chimeFor(null, ['a|1'], { now: T0 }), null); // first look
+  assert.equal(chimeFor(['a|1'], ['a|1'], { now: T0 }), null); // refresh
+  assert.equal(chimeFor(['a|1', 'b|1'], ['a|1'], { now: T0 }), null); // Done
+  assert.equal(chimeFor(['a|1'], ['a|1', 'b|1'], { now: T0 }), T0); // new work asks
+  assert.equal(chimeFor(['a|1'], ['a|2'], { now: T0 }), T0); // same work asks again
+  assert.equal(chimeFor(['a|1'], ['a|1', 'b|1'], { now: T0, night: true }), null);
+  assert.equal(chimeFor(['a|1'], ['a|1', 'b|1'], { now: T0, last: T0 - 5000 }), null);
+  assert.deepEqual(askKeys(nodes, events, NOW).length, 1);
 });
