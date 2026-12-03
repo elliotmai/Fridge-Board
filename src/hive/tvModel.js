@@ -1,0 +1,259 @@
+/**
+ * Hive TV: what the living-room screen shows, worked out from the rows the
+ * signed-in screen (or person) may read. Pure, so it can be tested
+ * (tvModel.test.js); TV.jsx draws it.
+ *
+ *   lanes    the running sessions, one lane each, with a pulse of activity
+ *   tally    how many sessions wait on you, on Claude, or are done
+ *   feed     the brain's latest events, one line each
+ *   planets  the solar system: busiest repos and projects, their live moons
+ *   ticker   the notices along the bottom
+ */
+import { MOON, label, readableTitles, system } from './brainModel.js';
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const ENDED = new Set(['done', 'failed']);
+
+/** One color per planet, picked by its name so it never changes; its lane and feed lines match. No golds. */
+export const PLANET_COLORS = ['#5ee0c0', '#ff9f6b', '#6bc4ff', '#f78fd8', '#b9b4d8', '#c48cff', '#7c8cff', '#8fe36b', '#ff7a7a'];
+export const OWNER_COLOR = { you: '#ff6b81', claude: '#7c8cff', nothing: '#5ee0c0' };
+/**
+ * Colors for every planet the brain knows, handed out in name order so they
+ * stay put as activity moves around and neighbors rarely match.
+ */
+export function palette(nodes) {
+  const keys = [...new Set(nodes.filter((n) => ['repo', 'project', 'app', 'household'].includes(n.kind)).map((n) => n.key))].sort();
+  return new Map(keys.map((k, i) => [k, PLANET_COLORS[i % PLANET_COLORS.length]]));
+}
+
+/** The latest event per node that names a What's Next owner, and the latest of any kind. */
+function latest(events) {
+  const owner = new Map(); const any = new Map();
+  for (const e of events) {
+    if (e.private) continue;
+    const a = any.get(e.node_id);
+    if (!a || e.at > a.at) any.set(e.node_id, e);
+    if (!e.next_owner) continue;
+    const o = owner.get(e.node_id);
+    if (!o || e.at > o.at) owner.set(e.node_id, e);
+  }
+  return { owner, any };
+}
+
+/** Whose move it is: the latest What's Next, else what the session's status says. */
+export function ownerOf(node, ownerEvent) {
+  if (ownerEvent && ['you', 'claude', 'nothing'].includes(ownerEvent.next_owner)) {
+    if (ownerEvent.next_owner === 'you' && node.attrs?.cleared_at && Date.parse(node.attrs.cleared_at) >= Date.parse(ownerEvent.at)) return 'nothing';
+    return ownerEvent.next_owner;
+  }
+  if (node.status === 'waiting') return 'you';
+  if (ENDED.has(node.status)) return 'nothing';
+  return 'claude';
+}
+
+const DOING = {
+  start: 'Starting', prompt: 'Reading your message', reply: 'Replied', note: 'Working', learned: 'Learned something',
+  decision: 'Decided', update: 'Working', subagent_start: 'Subagents working', subagent_stop: 'Subagent finished',
+  tool: 'Working', commit: 'Committed', done: 'Done', end: 'Ended',
+};
+
+/** What a lane says it is doing, in a word or two. */
+export function statusText(owner, node, lastEvent) {
+  if (owner === 'you') return 'Needs you';
+  if (owner === 'nothing') return node.status === 'failed' ? 'Failed' : 'Done';
+  if (node.status === 'working' && lastEvent?.type === 'reply') return 'Working';
+  return DOING[lastEvent?.type] || 'Working';
+}
+
+/** Events per bucket over the last `span`, oldest first: the lane's pulse. */
+export function pulse(events, nodeId, now, { buckets = 12, span = HOUR } = {}) {
+  const out = new Array(buckets).fill(0);
+  const start = now - span;
+  for (const e of events) {
+    if (e.node_id !== nodeId) continue;
+    const t = Date.parse(e.at);
+    if (!(t >= start && t <= now)) continue;
+    out[Math.min(buckets - 1, Math.floor(((t - start) / span) * buckets))]++;
+  }
+  return out;
+}
+
+const clip = (t, n) => {
+  const s = String(t ?? '').replace(/\s+/g, ' ').trim();
+  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
+};
+
+/**
+ * Sessions worth a lane: still going (working or waiting) or heard from in
+ * the last `recentMs`. Waiting on you first, then the busiest and newest.
+ */
+export function lanes(nodes, events, now = Date.now(), { max = 6, recentMs = 6 * HOUR } = {}) {
+  const named = readableTitles(nodes, events);
+  const planetOf = new Map(system(named).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
+  const { owner, any } = latest(events);
+  const colors = palette(nodes);
+  const colorOf = (key) => colors.get(key) || OWNER_COLOR.claude;
+  const rows = named
+    .filter((n) => MOON.has(n.kind))
+    .filter((n) => {
+      const age = now - Date.parse(n.last_seen_at || 0);
+      return (n.status === 'working' || n.status === 'waiting') ? age < 2 * 24 * HOUR : age < recentMs;
+    })
+    .map((n) => {
+      const o = ownerOf(n, owner.get(n.id));
+      const last = any.get(n.id);
+      const planet = planetOf.get(n.id) || null;
+      const step = owner.get(n.id)?.next_line || (last && last.type !== 'prompt' ? last.summary : '') || '';
+      return {
+        id: n.id, title: clip(n.title, 70), owner: o, status: statusText(o, n, last),
+        planet: planet && planet.id !== 'other' ? label(planet) : null,
+        color: o === 'you' ? OWNER_COLOR.you : o === 'nothing' ? OWNER_COLOR.nothing : planet && planet.id !== 'other' ? colorOf(planet.key) : OWNER_COLOR.claude,
+        step: clip(step, 90), at: n.last_seen_at, pulse: pulse(events, n.id, now),
+      };
+    });
+  const rank = { you: 0, claude: 1, nothing: 2 };
+  rows.sort((a, b) => rank[a.owner] - rank[b.owner] || String(b.at).localeCompare(String(a.at)));
+  return rows.slice(0, max);
+}
+
+/** How many sessions from the last day wait on you, on Claude, or are done. */
+export function tally(nodes, events, now = Date.now(), dayMs = 24 * HOUR) {
+  const { owner } = latest(events);
+  const out = { you: 0, claude: 0, nothing: 0 };
+  for (const n of nodes) {
+    if (!MOON.has(n.kind)) continue;
+    if (!(now - Date.parse(n.last_seen_at || 0) < dayMs)) continue;
+    out[ownerOf(n, owner.get(n.id))]++;
+  }
+  return out;
+}
+
+const WORD = {
+  start: 'started', prompt: 'new message', reply: 'reply', note: 'note', learned: 'learned', decision: 'decided',
+  update: 'update', done: 'finished', end: 'ended', subagent_start: 'subagent started', subagent_stop: 'subagent done',
+};
+
+/**
+ * The feed: newest events first, one line each. A person's prompt is never
+ * shown in words (prompts are private, and the TV is in a room), only that
+ * one arrived.
+ */
+export function feed(nodes, events, { max = 5 } = {}) {
+  const named = readableTitles(nodes, events);
+  const byId = new Map(named.map((n) => [n.id, n]));
+  const planetOf = new Map(system(named).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
+  const colors = palette(nodes);
+  const colorOf = (key) => colors.get(key) || OWNER_COLOR.claude;
+  return [...events]
+    .filter((e) => !e.private && byId.has(e.node_id))
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+    .slice(0, max)
+    .map((e) => {
+      const n = byId.get(e.node_id);
+      const planet = planetOf.get(n.id) || (byId.get(n.parent_id) && !MOON.has(byId.get(n.parent_id).kind) ? byId.get(n.parent_id) : null);
+      const who = planet && planet.id !== 'other' ? label(planet) : clip(label(n), 28);
+      const said = e.type === 'prompt' ? '' : e.next_owner === 'you' && e.next_line ? `YOU: ${e.next_line}` : e.summary || '';
+      return {
+        id: e.id, at: e.at, who, color: e.next_owner === 'you' ? OWNER_COLOR.you : planet ? colorOf(planet.key) : OWNER_COLOR.claude,
+        text: clip([WORD[e.type] || e.type, said].filter(Boolean).join(' · '), 110),
+      };
+    });
+}
+
+/**
+ * The solar system: the busiest planets (repos, projects, apps) heard from
+ * in the last week, each with its sessions from the last day as moons.
+ */
+export function planets(nodes, events, now = Date.now(), { max = 7, moons = 4 } = {}) {
+  const named = readableTitles(nodes, events);
+  const { owner } = latest(events);
+  const colors = palette(nodes);
+  const colorOf = (key) => colors.get(key) || OWNER_COLOR.claude;
+  return system(named)
+    .filter((p) => p.node.id !== 'other' && p.last && now - Date.parse(p.last) < 7 * 24 * HOUR)
+    .slice(0, max)
+    .map((p) => ({
+      id: p.node.id, name: label(p.node), color: colorOf(p.node.key), active: p.active,
+      moons: p.moons
+        .filter((m) => now - Date.parse(m.node.last_seen_at || 0) < 24 * HOUR)
+        .slice(0, moons)
+        .map((m) => ({ id: m.node.id, color: OWNER_COLOR[ownerOf(m.node, owner.get(m.node.id))] })),
+    }));
+}
+
+/** The planet an event lights up: its session's planet, or the planet itself. */
+export function planetFor(event, nodes) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  let n = byId.get(event.node_id);
+  for (let i = 0; n && i < 8; i++, n = byId.get(n.parent_id)) {
+    if (['repo', 'project', 'app', 'household'].includes(n.kind)) return n.id;
+  }
+  return null;
+}
+
+/** The session an event belongs to (a subagent's event counts for its session). */
+export function laneFor(event, nodes) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const n = byId.get(event.node_id);
+  if (!n) return null;
+  return n.kind === 'subagent' ? n.parent_id : n.id;
+}
+
+/* -------------------------------------------------------------- ticker --- */
+
+const dayName = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long' });
+
+/**
+ * The notices along the bottom, most pressing first. Each is
+ * `{ text, tone }` with tone 'alert' (coral) or 'info'.
+ */
+export function ticker({ weather, sensors = [], tickets = null, waiting = [], choresLeft = 0, breedDays = null, now = new Date() } = {}) {
+  const out = [];
+  const days = weather?.days || [];
+  const freeze = days.slice(0, 3).find((d) => d.lo != null && d.lo <= 32);
+  if (freeze) {
+    const today = days[0]?.date === freeze.date;
+    out.push({ text: `Freeze ${today ? 'tonight' : dayName(freeze.date)}, low ${freeze.lo}°`, tone: 'alert' });
+  }
+  const storm = days.slice(0, 2).find((d) => d.rain != null && d.rain >= 70);
+  if (storm) out.push({ text: `${storm.rain}% chance of rain ${days[0]?.date === storm.date ? 'today' : dayName(storm.date)}`, tone: 'info' });
+  for (const s of sensors.filter((x) => x.offline).slice(0, 3)) out.push({ text: `${s.name} sensor is offline`, tone: 'alert' });
+  for (const w of waiting.slice(0, 3)) out.push({ text: `Waiting on you: ${clip(w, 70)}`, tone: 'alert' });
+  if (choresLeft > 0) out.push({ text: `${choresLeft} farm chore${choresLeft === 1 ? '' : 's'} left today`, tone: 'info' });
+  if (breedDays != null && breedDays >= 0 && breedDays <= 30) {
+    out.push({ text: breedDays === 0 ? 'Breeding group starts today' : `Breeding group in ${breedDays} day${breedDays === 1 ? '' : 's'}`, tone: 'info' });
+  }
+  if (tickets?.open) {
+    out.push({ text: `${tickets.open} open ticket${tickets.open === 1 ? '' : 's'}${tickets.items?.[0] ? `, newest: ${clip(tickets.items[0].title, 50)}` : ''}`, tone: 'info' });
+  }
+  if (!out.length) out.push({ text: `All quiet. ${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}`, tone: 'info' });
+  return out;
+}
+
+/**
+ * House sensors from House Sensors' rows: each enabled sensor with its
+ * latest temperature in °F (readings are in °C, keyed by sensor id), plus
+ * outside. Offline means its status says so.
+ */
+export function sensorList(sensorRows = [], reading = null) {
+  const data = reading?.data || reading || {};
+  const f = (c) => (typeof c === 'number' && c !== 0 ? Math.round(c * 9 / 5 + 32) : null);
+  return sensorRows
+    .filter((r) => r.data?.alive !== false)
+    .map((r) => ({ id: r.id, name: clip(r.data?.displayName || r.id, 24), temp: f(data[r.id]), offline: r.data?.status === 'offline' }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The TV clock: 10:19, no AM/PM (the room knows). */
+export const tvClock = (d) => `${(d.getHours() % 12) || 12}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+/** Night: 10 PM to 6 AM, when the screen dims to red so it doesn't light the room. */
+export const isNight = (d) => d.getHours() >= 22 || d.getHours() < 6;
+
+/** A few pixels each minute, in a slow loop, so nothing burns in. */
+export function drift(d) {
+  const m = d.getHours() * 60 + d.getMinutes();
+  const a = (m % 60) / 60 * Math.PI * 2;
+  return { x: Math.round(Math.cos(a) * 6), y: Math.round(Math.sin(a) * 4) };
+}

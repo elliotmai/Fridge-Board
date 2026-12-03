@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03',
+    date: 'December 2026',
+    items: [
+      'Hive TV: a live dashboard for your TV, with the brain as a solar system, every running Claude session, the brain feed and household notices. Install the Hive TV app from hive.flyingdoublemranch.com/tv/app.apk and pair it with a household screen code.',
+    ],
+  },
+  {
     version: '2026.12.02.4',
     date: 'December 2026',
     items: [

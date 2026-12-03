@@ -1,0 +1,115 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as mod from './tvModel.js';
+import { drift, feed, isNight, laneFor, lanes, ownerOf, planetFor, planets, pulse, sensorList, tally, ticker, tvClock } from './tvModel.js';
+
+const NOW = Date.parse('2026-12-03T16:00:00Z');
+const at = (min) => new Date(NOW - min * 60_000).toISOString();
+
+const nodes = [
+  { id: 'r1', key: 'repo:elliotmai/ticket-booth', kind: 'repo', title: 'elliotmai/ticket-booth', status: 'working', last_seen_at: at(1) },
+  { id: 'r2', key: 'repo:elliotmai/GalaxyFarm', kind: 'repo', title: 'elliotmai/GalaxyFarm', status: 'idle', last_seen_at: at(20) },
+  { id: 'r3', key: 'repo:elliotmai/old', kind: 'repo', title: 'elliotmai/old', status: 'idle', last_seen_at: at(60 * 24 * 30) },
+  { id: 's1', key: 'session:1', kind: 'session', title: 'Move Ticket Booth', parent_id: 'r1', status: 'working', last_seen_at: at(1) },
+  { id: 's2', key: 'session:2', kind: 'thread', title: 'Edit owner herds', parent_id: 'r2', status: 'waiting', last_seen_at: at(20) },
+  { id: 's3', key: 'session:3', kind: 'session', title: 'Old work', parent_id: 'r3', status: 'done', last_seen_at: at(60 * 24 * 30) },
+  { id: 's4', key: 'session:4', kind: 'session', title: 'Done today', parent_id: 'r2', status: 'done', last_seen_at: at(90) },
+  { id: 'a1', key: 'subagent:1', kind: 'subagent', title: 'Explore', parent_id: 's1', status: 'working', last_seen_at: at(2) },
+];
+const events = [
+  { id: 1, node_id: 's1', at: at(50), type: 'reply', next_owner: 'claude', next_line: 'Merge both PRs', summary: 'Opened PRs' },
+  { id: 2, node_id: 's1', at: at(5), type: 'prompt', summary: 'my secret prompt' },
+  { id: 3, node_id: 's2', at: at(20), type: 'reply', next_owner: 'you', next_line: 'Pick a design', summary: 'Posted mockups' },
+  { id: 4, node_id: 's4', at: at(90), type: 'done', next_owner: 'nothing', summary: 'Finished' },
+  { id: 5, node_id: 'a1', at: at(2), type: 'subagent_stop', summary: 'Explored' },
+  { id: 6, node_id: 's1', at: at(3), type: 'reply', summary: 'private thing', private: true },
+];
+
+test('ownerOf: latest What’s Next, cleared waits, else status', () => {
+  assert.equal(ownerOf({ status: 'working' }, { next_owner: 'you', at: at(5) }), 'you');
+  assert.equal(ownerOf({ status: 'working', attrs: { cleared_at: at(1) } }, { next_owner: 'you', at: at(5) }), 'nothing');
+  assert.equal(ownerOf({ status: 'waiting' }, null), 'you');
+  assert.equal(ownerOf({ status: 'done' }, null), 'nothing');
+  assert.equal(ownerOf({ status: 'working' }, null), 'claude');
+});
+
+test('lanes: waiting on you first, recent only, with planet and pulse', () => {
+  const l = lanes(nodes, events, NOW);
+  assert.deepEqual(l.map((x) => x.id), ['s2', 's1', 's4']);
+  assert.equal(l[0].status, 'Needs you');
+  assert.equal(l[0].step, 'Pick a design');
+  assert.equal(l[0].planet, 'GalaxyFarm');
+  assert.equal(l[1].planet, 'ticket-booth');
+  assert.equal(l[1].pulse.length, 12);
+  assert.equal(l[1].pulse.reduce((a, b) => a + b, 0), 3); // events 1, 2 and 6 in the last hour
+});
+
+test('tally counts the last day only', () => {
+  assert.deepEqual(tally(nodes, events, NOW), { you: 1, claude: 1, nothing: 1 });
+});
+
+test('feed never shows prompts in words or private events', () => {
+  const f = feed(nodes, events);
+  assert.ok(!f.some((x) => x.text.includes('secret')));
+  assert.ok(!f.some((x) => x.text.includes('private thing')));
+  assert.equal(f[0].text, 'subagent done · Explored');
+  assert.equal(f[1].text, 'new message');
+  assert.equal(f[1].who, 'ticket-booth');
+  assert.ok(f.some((x) => x.text === 'reply · YOU: Pick a design'));
+});
+
+test('planets: active in the last week, moons from the last day', () => {
+  const p = planets(nodes, events, NOW);
+  assert.deepEqual(p.map((x) => x.name), ['ticket-booth', 'GalaxyFarm']);
+  assert.equal(p[1].moons.length, 2);
+});
+
+test('planetFor and laneFor follow parents', () => {
+  assert.equal(planetFor({ node_id: 'a1' }, nodes), 'r1');
+  assert.equal(laneFor({ node_id: 'a1' }, nodes), 's1');
+  assert.equal(laneFor({ node_id: 's2' }, nodes), 's2');
+});
+
+test('pulse buckets the last hour', () => {
+  const p = pulse([{ node_id: 'x', at: at(1) }, { node_id: 'x', at: at(59) }, { node_id: 'x', at: at(61) }], 'x', NOW);
+  assert.equal(p[11], 1); assert.equal(p[0], 1); assert.equal(p.reduce((a, b) => a + b, 0), 2);
+});
+
+test('ticker: freeze and offline sensors first, then the rest', () => {
+  const t = ticker({
+    weather: { days: [{ date: '2026-12-03', lo: 30, hi: 50, rain: 10 }, { date: '2026-12-04', lo: 40, rain: 80 }] },
+    sensors: [{ name: 'Barn', offline: true }], waiting: ['Pick a design'], choresLeft: 2, breedDays: 8,
+    tickets: { open: 3, items: [{ title: 'Sticky bars' }] },
+  });
+  assert.deepEqual(t.map((x) => x.text), [
+    'Freeze tonight, low 30°', '80% chance of rain Friday', 'Barn sensor is offline', 'Waiting on you: Pick a design',
+    '2 farm chores left today', 'Breeding group in 8 days', '3 open tickets, newest: Sticky bars',
+  ]);
+  assert.equal(t[0].tone, 'alert');
+  assert.match(ticker({ now: new Date(NOW) })[0].text, /^All quiet/);
+});
+
+test('sensorList: enabled only, °C to °F, a failed 0 read shows nothing', () => {
+  const s = sensorList(
+    [{ id: 'A', data: { displayName: 'Laundry', status: 'online' } }, { id: 'B', data: { displayName: 'Bronco', alive: false } }, { id: 'C', data: { displayName: 'Attic', status: 'offline' } }],
+    { data: { A: 20, C: 0 } },
+  );
+  assert.deepEqual(s, [{ id: 'C', name: 'Attic', temp: null, offline: true }, { id: 'A', name: 'Laundry', temp: 68, offline: false }]);
+});
+
+test('clock, night and drift', () => {
+  assert.equal(tvClock(new Date(2026, 11, 3, 22, 5)), '10:05');
+  assert.equal(tvClock(new Date(2026, 11, 3, 0, 5)), '12:05');
+  assert.equal(isNight(new Date(2026, 11, 3, 23)), true);
+  assert.equal(isNight(new Date(2026, 11, 3, 12)), false);
+  const d = drift(new Date(2026, 11, 3, 12, 15));
+  assert.ok(Math.abs(d.x) <= 6 && Math.abs(d.y) <= 4);
+});
+
+test('palette: name order, stable as activity changes', () => {
+  const { palette, PLANET_COLORS } = mod;
+  const p = palette(nodes);
+  assert.equal(p.get('repo:elliotmai/GalaxyFarm'), PLANET_COLORS[0]);
+  assert.equal(p.get('repo:elliotmai/old'), PLANET_COLORS[1]);
+  assert.equal(p.get('repo:elliotmai/ticket-booth'), PLANET_COLORS[2]);
+});
