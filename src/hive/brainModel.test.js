@@ -444,3 +444,18 @@ test('a YOU line that asks nothing is not an ask; a computer session and its lin
   }
   assert.equal(nv(ns, [...answered, { id: 7, node_id: 'desk', at: '2026-12-03T21:20:00Z', type: 'reply', next_owner: 'you', next_line: 'Nothing works until you restart the Pi' }], 'me', now).length, 2, 'a real ask that starts with "Nothing" still counts');
 });
+
+test('a "Desktop session" takes the name of the thread it works for, or what it did', async () => {
+  const { readableTitles } = await import('./brainModel.js');
+  const url = 'https://claude.ai/code/project/chan_A?thread=cmsg_B';
+  const ns = [
+    { id: 't', kind: 'session', parent_id: 'r', title: 'Fix crawler errors', attrs: { url, source: 'claude-code' } },
+    { id: 'd', kind: 'session', title: 'Desktop session', attrs: { url, source: 'claude-code' } },
+    { id: 'e', kind: 'session', title: 'Desktop session', attrs: { source: 'claude-code' } },
+    { id: 'g', kind: 'session', parent_id: 'r', title: 'galaxyfarm session', attrs: { source: 'claude-code' } },
+  ];
+  const out = readableTitles(ns, [{ node_id: 'e', at: '1', summary: 'All five crawlers are running. More soon.' }]);
+  assert.equal(out[1].title, 'Fix crawler errors');
+  assert.equal(out[2].title, 'All five crawlers are running.');
+  assert.equal(out[3].title, 'galaxyfarm session', "a repo's session keeps its name");
+});

@@ -40,12 +40,20 @@ export const planetName = (n) => {
 
 export function system(nodes, edges = []) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const planetOf = (n) => {
+  const above = (n) => {
     for (let p = byId.get(n.parent_id), i = 0; p && i < 8; p = byId.get(p.parent_id), i++) {
       if (PLANET.has(p.kind)) return p;
     }
     return null;
   };
+  // A chat or session with no project of its own rides with the work it
+  // shares a link with: a project thread's chat goes where its session is.
+  const byUrl = new Map();
+  for (const n of nodes) {
+    const u = n.attrs?.url;
+    if (u && MOON.has(n.kind) && !byUrl.has(u) && above(n)) byUrl.set(u, above(n));
+  }
+  const planetOf = (n) => above(n) ?? (n.attrs?.url ? byUrl.get(n.attrs.url) ?? null : null);
   // One app can report under several names (repo:elliotmai/GalaxyFarm,
   // repo:elliotmai/galaxyfarm, app:galaxyfarm): they are one planet, named
   // ignoring case, owner and kind. A repo stands for the group, then an app.
@@ -343,13 +351,17 @@ export function waitingCount(nodes, events, messages, me, now = Date.now()) {
 
 /* A title that is reporter markup (a project thread's raw "<wake …>" line), not words. */
 const MARKUP = /^\s*<[a-z-]+[\s>]/i;
+const MADE_UP = /^(desktop|documents|downloads|home|user|claude|[a-z]:?|~) session$/i;
 
 /**
  * Nodes with a title a person can read: one that came through as markup
  * gets the first thing its session said instead, else "<planet> session".
  */
 export function readableTitles(nodes, events) {
-  const unreadable = (n) => MARKUP.test(n.title ?? '') || ((MOON.has(n.kind) || n.kind === 'subagent') && (!n.title || n.title === n.key));
+  // A hook names a session it knows nothing about after its folder ("Desktop
+  // session"); that says nothing, so it is renamed like an unnamed one.
+  const madeUp = (n) => n.kind === 'session' && n.attrs?.source === 'claude-code' && (MADE_UP.test(n.title ?? '') || (!n.parent_id && /^\S+ session$/i.test(n.title ?? '')));
+  const unreadable = (n) => MARKUP.test(n.title ?? '') || madeUp(n) || ((MOON.has(n.kind) || n.kind === 'subagent') && (!n.title || n.title === n.key));
   const bad = nodes.filter(unreadable);
   if (!bad.length) return nodes;
   const first = new Map();
@@ -362,6 +374,9 @@ export function readableTitles(nodes, events) {
   return nodes.map((n) => {
     if (!unreadable(n)) return n;
     if (n.kind === 'subagent') return { ...n, title: n.attrs?.agent ? `Subagent (${n.attrs.agent})` : 'Subagent' };
+    // The work it shares a link with names it best (a thread's own title).
+    const twin = n.attrs?.url && nodes.find((x) => x.id !== n.id && x.attrs?.url === n.attrs.url && MOON.has(x.kind) && !unreadable(x));
+    if (twin) return { ...n, title: twin.title };
     const said = first.get(n.id)?.summary?.split(/(?<=[.!?])\s/)[0];
     const parent = byId.get(n.parent_id);
     const title = said ? (said.length > 90 ? `${said.slice(0, 89)}…` : said) : `${parent ? label(parent) : 'Claude'} session`;

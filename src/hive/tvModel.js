@@ -259,8 +259,6 @@ export function feed(nodes, events, { max = 5 } = {}) {
  */
 const ACTIVE_MS = 3 * HOUR;
 
-const CHATS = /^project:claude chats$/i;
-
 export function planets(nodes, events, now = Date.now(), { max = 40, moons = 4, edges = [] } = {}) {
   const named = readableTitles(nodes, events);
   const moves = movesOf(nodes, events);
@@ -269,8 +267,6 @@ export function planets(nodes, events, now = Date.now(), { max = 40, moons = 4, 
   const busy = (p) => p.moons.filter((m) => (m.node.status === 'working' || m.node.status === 'waiting') && now - Date.parse(m.node.last_seen_at || 0) < ACTIVE_MS).length;
   return system(named, edges) // an app with no sessions of its own rides on the repo that ships it
     .filter((p) => p.node.id !== 'other')
-    // Standalone claude.ai chats aren't a project: their planet shows only while one is busy.
-    .filter((p) => !(CHATS.test(p.node.key ?? '') && busy(p) === 0))
     .slice(0, max)
     .map((p) => ({
       id: p.node.id, key: p.node.key, name: label(p.node), color: colorOf(p.node.key), style: planetStyle(p.node.key), active: busy(p), dim: busy(p) === 0,
