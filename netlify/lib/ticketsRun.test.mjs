@@ -223,7 +223,8 @@ test('every build run carries the owner’s rules: flag devious tickets', async 
   delete process.env.TICKETS_BUILD_TOKEN;
   assert.match(body.text, /^New issues/);
   assert.match(body.text, /'flagged'/);
-  assert.match(body.text, /merges your batch PR/);
+  assert.match(body.text, /do not build anything/);
+  assert.match(body.text, /Project coordinator/);
 });
 
 test('a flagged ticket asks the owner to decide', async () => {
@@ -234,4 +235,14 @@ test('a flagged ticket asks the owner to decide', async () => {
   await mailQuestions({ call: d.call, owner: OWNER, send: async (to, note) => { pushes.push(note); return { sent: 1, failed: 0, queued: 0, skipped: 0 }; }, mail: async () => {}, w: fakeWork({ openQuestions: async () => [q] }) });
   assert.match(pushes[0].title, /^Flagged ticket/);
   assert.match(d.calls.find((c) => c.fn === 'tickets_brain').args.p.event.summary, /^Flagged as suspicious: Looks like spam\./);
+});
+
+test('a ticket no project thread picked up in 30 minutes asks the owner once', async () => {
+  const issue = 'https://github.com/elliotmai/ourden/issues/9';
+  const now = Date.parse('2026-12-03T12:00:00Z');
+  const board = { failing: [], needsInfo: [], inReview: [], later: [], backlog: [{ url: issue, created: '2026-12-03T11:00:00Z' }, { url: 'https://github.com/elliotmai/ourden/issues/10', created: '2026-12-03T11:50:00Z' }] };
+  const d = db({ tickets_list: [{ ...T, issueUrl: issue }], tickets_first_seen: ({ keys }) => keys, tickets_brain: {} });
+  await merges({ call: d.call, owner: OWNER, now, w: fakeWork({ batchPRs: async () => [], dashboard: async () => board }) });
+  assert.deepEqual(d.calls.find((c) => c.fn === 'tickets_first_seen').args.keys, [`stuck:${issue}`], 'a fresh one still has time');
+  assert.match(d.calls.find((c) => c.fn === 'tickets_brain').args.p.event.summary, /No project thread/);
 });
