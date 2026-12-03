@@ -93,43 +93,110 @@ export function firings(events, nodes, now, windowMs = 4000) {
 
 /* Work that has ended (finished, failed) or gone quiet this long no longer asks anything of anyone. */
 const ENDED = new Set(['done', 'failed']);
-export const STALE_MS = 7 * DAY;
+export const STALE_MS = 3 * DAY;
+/* Events that say a chat carried on (its Claude reported again), so the person must have answered. */
+const QUIET = new Set(['learned', 'tool', 'subagent_start', 'subagent_stop', 'end']);
+
+/** One piece of work can report as two nodes (a thread's session and its connector chat): they share a link. */
+export const workKey = (n) => n?.attrs?.url || n?.id;
 
 /**
- * Everything outstanding for one person: each piece of their work (a
- * session, chat or thread) that is still going and whose latest What's
- * Next names YOU, unless they cleared it after that line (attrs.cleared_at).
+ * Whose move it is on each piece of work: 'you', 'claude' or 'nothing',
+ * by node id, with the event that decided it. The rules, so Needs you
+ * empties as the person acts:
+ *  - the newest What's Next owner wins, across every node of the same work
+ *    (a thread's session and its connector chat count as one);
+ *  - the person writing in a session reports owner 'claude' (muster's hook),
+ *    which supersedes the YOU line they were answering;
+ *  - a chat that reports anything again after a YOU line has moved on
+ *    (its Claude only reports after the person answered): Claude's move;
+ *  - clearing an item (attrs.cleared_at on any of the work's nodes) after
+ *    its YOU line makes it nothing;
+ *  - with no owner at all, the node's own status says (waiting is YOU).
+ */
+export function whoseMove(nodes, events) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const groups = new Map();
+  for (const n of nodes) {
+    if (!MOON.has(n.kind)) continue;
+    const k = workKey(n);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(n);
+  }
+  const owned = new Map();
+  const after = new Map();
+  for (const e of events) {
+    const n = byId.get(e.node_id);
+    if (!n || !MOON.has(n.kind)) continue;
+    const k = workKey(n);
+    if (e.next_owner) {
+      const had = owned.get(k);
+      if (!had || e.at > had.at) owned.set(k, e);
+    } else if (n.kind === 'chat' && !QUIET.has(e.type)) {
+      const had = after.get(k);
+      if (!had || e.at > had.at) after.set(k, e);
+    }
+  }
+  const out = new Map();
+  for (const [k, members] of groups) {
+    let e = owned.get(k) ?? null;
+    let owner;
+    if (e) {
+      owner = e.next_owner;
+      const later = after.get(k);
+      if (owner === 'you' && later && later.at > e.at) { owner = 'claude'; e = later; }
+      if (owner === 'you') {
+        const cleared = Math.max(...members.map((m) => Date.parse(m.attrs?.cleared_at ?? '') || 0));
+        if (cleared >= Date.parse(e.at)) owner = 'nothing';
+      }
+    }
+    for (const n of members) {
+      let o = owner;
+      if (!o) o = n.status === 'waiting' ? 'you' : ENDED.has(n.status) ? 'nothing' : 'claude';
+      out.set(n.id, { owner: o, event: e });
+    }
+  }
+  return out;
+}
+
+/**
+ * Everything outstanding for one person: each piece of their work whose
+ * move is theirs (whoseMove), once per piece of work, unless it failed,
+ * was marked done without a What's Next, or has been quiet STALE_MS.
  * Without `me`, anyone's. Newest first, with the planet it belongs to.
  */
 export function needsYou(nodes, events, me = null, now = Date.now()) {
-  const last = new Map();
-  for (const e of events) {
-    if (!e.next_owner) continue;
-    const had = last.get(e.node_id);
-    if (!had || e.at > had.at) last.set(e.node_id, e);
-  }
+  const moves = whoseMove(nodes, events);
   const planets = new Map(system(nodes).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
-  return nodes
-    .filter((n) => MOON.has(n.kind) && (!me || n.owner_id === me) && !ENDED.has(n.status) &&
-      !(n.last_seen_at && now - Date.parse(n.last_seen_at) > STALE_MS))
-    .flatMap((n) => {
-      const e = last.get(n.id);
-      const yours = e ? e.next_owner === 'you' : n.status === 'waiting';
-      if (!yours) return [];
-      const at = e?.at ?? n.last_seen_at;
-      if (n.attrs?.cleared_at && Date.parse(n.attrs.cleared_at) >= Date.parse(at)) return [];
-      return [{ node: n, line: e?.next_line ?? null, at, planet: planets.get(n.id) ?? null }];
-    })
-    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const best = new Map();
+  for (const n of nodes) {
+    if (!MOON.has(n.kind) || (me && n.owner_id !== me)) continue;
+    const m = moves.get(n.id);
+    if (m?.owner !== 'you') continue;
+    if (n.status === 'failed' || (!m.event && ENDED.has(n.status))) continue;
+    // A chat marked done ended there; a session reads done whenever its container stops, so only its What's Next counts.
+    if (n.kind !== 'session' && n.status === 'done') continue;
+    const at = m.event?.at ?? n.last_seen_at;
+    const seen = Math.max(Date.parse(n.last_seen_at ?? '') || 0, Date.parse(at ?? '') || 0);
+    if (seen && now - seen > STALE_MS) continue;
+    const k = workKey(n);
+    const item = { node: n, line: m.event?.next_line ?? null, at, planet: planets.get(n.id) ?? null };
+    const had = best.get(k);
+    // Show the node that asked (it holds the YOU line), else the most recent.
+    const better = !had || (m.event && m.event.node_id === n.id && had.node.id !== m.event.node_id) ||
+      (!(m.event && had.node.id === m.event.node_id) && String(n.last_seen_at) > String(had.node.last_seen_at));
+    if (better) best.set(k, item);
+  }
+  return [...best.values()].sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
 
 /**
  * How many things wait on this person: outstanding work plus messages sent
  * to them that they haven't read. The number on the Brain app and its tab.
  */
-export function waitingCount(nodes, events, messages, me) {
+export function waitingCount(nodes, events, messages, me, now = Date.now()) {
   if (!me) return 0;
-  return needsYou(nodes, events, me).length + messages.filter((m) => m.to_user === me && !m.read_at).length;
+  return needsYou(nodes, events, me, now).length + messages.filter((m) => m.to_user === me && !m.read_at).length;
 }
 
 /* A title that is reporter markup (a project thread's raw "<wake …>" line), not words. */
