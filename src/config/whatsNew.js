@@ -10,7 +10,7 @@ export const WHATS_NEW = [
     date: 'December 2026',
     items: [
       'Hive TV: a far more realistic solar system, with a living sun, real planet surfaces and rings, and light that flies from sessions to their project and on into the brain.',
-      'Hive TV: today’s Claude and brain numbers along the bottom, plus your drinks today. You and Claude count only what’s still outstanding, Done counts today, and session colors match.',
+      'Hive TV: today’s Claude and brain numbers along the bottom, plus your drinks today, all in one color. You and Claude count only what’s still outstanding, Done counts today, and session colors match.',
     ],
   },
   {
