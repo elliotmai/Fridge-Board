@@ -17,6 +17,7 @@ const fakeWork = (over = {}) => ({
   closedTicketIds: async () => [],
   learnleafStatus: async () => 'In Progress',
   learnleafDone: async () => {},
+  closeIssue: async () => true,
   openQuestions: async () => [],
   dashboard: async () => ({ failing: [], needsInfo: [], inReview: [], backlog: [], later: [] }),
   startBuild: async (text) => { fakeWork.started = text; return 'https://claude.ai/code/session_run1'; },
@@ -52,14 +53,16 @@ test('a failing step does not stop the ticket being filed (tried once)', async (
 });
 
 test('a closed issue or a Completed task closes its ticket, emailing once', async () => {
-  const a = { ...T, ticketId: 'A', taskId: 'TB-A' }, b = { ...T, ticketId: 'B', taskId: 'TB-B' }, c = { ...T, ticketId: 'C', taskId: 'TB-C' };
+  const a = { ...T, ticketId: 'A', taskId: 'TB-A' }, b = { ...T, ticketId: 'B', taskId: 'TB-B', issueUrl: 'https://github.com/elliotmai/ourden/issues/2' }, c = { ...T, ticketId: 'C', taskId: 'TB-C', issueUrl: 'https://github.com/elliotmai/ourden/issues/3' };
   const done = [];
   const d = db({ tickets_list: [a, b, c], tickets_complete: ({ id }) => ({ changed: id !== 'C', ticket: { ...T, ticketId: id } }) });
   const mails = [];
-  const w = fakeWork({ closedTicketIds: async () => ['A'], learnleafDone: async (o, id) => done.push(id), learnleafStatus: async (o, id) => (id === 'TB-A' ? 'In Progress' : 'Completed') });
+  const shut = [];
+  const w = fakeWork({ closedTicketIds: async () => ['A'], learnleafDone: async (o, id) => done.push(id), closeIssue: async (u) => shut.push(u), learnleafStatus: async (o, id) => (id === 'TB-A' ? 'In Progress' : 'Completed') });
   const n = await closeFinished({ call: d.call, owner: OWNER, w, mail: async (m) => mails.push(m) });
   assert.equal(n, 2, 'C was already closed');
   assert.deepEqual(done, ['TB-A']);
+  assert.equal(shut.length, 2, 'a task finished in LearnLeaf closes its issue too');
   assert.deepEqual(d.calls.filter((x) => x.fn === 'tickets_complete').map((x) => x.args.id), ['A', 'B', 'C']);
   assert.deepEqual(mails.map((m) => m.subject), ['Your bug is done: Zoom', 'Your bug is done: Zoom']);
 });
@@ -115,4 +118,23 @@ test('the build board picks up the Claude session link from the PR', async () =>
   assert.equal(board.inReview[0].sessionUrl, 'https://claude.ai/code/session_01XYZ');
   assert.equal(board.inReview[0].pr, 12);
   delete process.env.TICKETS_GITHUB_TOKEN;
+});
+
+test('closing a ticket closes its issue and LearnLeaf task, and a failure there never throws', async () => {
+  const { closeElsewhere } = await import('./ticketsRun.mjs');
+  const did = [];
+  const t = { ...T, issueUrl: 'https://github.com/elliotmai/ourden/issues/9', taskId: 'TB-261203-36' };
+  await closeElsewhere(t, { owner: OWNER, w: fakeWork({ closeIssue: async (u) => did.push(u), learnleafDone: async (o, id) => did.push(id) }) });
+  assert.deepEqual(did, [t.issueUrl, 'TB-261203-36']);
+  await closeElsewhere(t, { owner: OWNER, w: fakeWork({ closeIssue: async () => { throw new Error('down'); }, learnleafDone: async () => { throw new Error('down'); } }) });
+});
+
+test('closeIssue closes the issue as completed, and only GitHub issue links', async () => {
+  const { closeIssue } = await import('./ticketsWork.mjs');
+  const sent = [];
+  const call = async (path, init) => sent.push({ path, init });
+  assert.equal(await closeIssue('https://github.com/elliotmai/ourden/issues/9', { call }), true);
+  assert.deepEqual(sent[0], { path: '/repos/elliotmai/ourden/issues/9', init: { method: 'PATCH', body: { state: 'closed', state_reason: 'completed' } } });
+  assert.equal(await closeIssue('https://github.com/someone/else/issues/1', { call }), false);
+  assert.equal(await closeIssue('', { call }), false);
 });

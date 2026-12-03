@@ -24,6 +24,7 @@ function world(answers = {}, extra = {}) {
     subjects: async () => [],
     build: async () => true,
     file: async (o) => { files.push(o); return 1; },
+    elsewhere: async (t, o) => { files.push({ closed: t.ticketId, owner: o.owner }); },
     ...extra,
   };
   return { deps, calls, mails, buzzes, files };
@@ -114,6 +115,7 @@ test('resolving emails the submitter once; quiet sends nothing', async () => {
   const quiet = world({ tickets_complete: { changed: true, ticket: T } }, { owner: async () => OWNER });
   await handle(post({ action: 'resolve', ticketId: '261203-36', quiet: true }), quiet.deps);
   assert.equal(quiet.mails.length, 0);
+  for (const w of [first, again, quiet]) assert.deepEqual(w.files, [{ closed: T.ticketId, owner: OWNER }], 'the issue and task close too');
 });
 
 test('the admin list signs attachment links and keeps old Drive links', async () => {
