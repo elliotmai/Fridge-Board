@@ -318,7 +318,7 @@ test('needs you empties as the person acts: answers, twins, chats moving on, cle
   ];
   const now = Date.parse('2026-12-03T12:00:00Z');
   let list = nv(ns, ev, 'me', now);
-  assert.deepEqual(list.map((x) => x.node.id), ['tc', 's3'], 'twins count once; a chat that moved on and a cleared twin drop out');
+  assert.deepEqual(list.map((x) => x.node.id), ['tc', 'c3'], 'twins count once; a chat that moved on and a cleared twin drop out');
   assert.equal(list[0].line, 'Approve the card');
   assert.equal(whoseMove(ns, ev).get('c2').owner, 'claude');
   assert.equal(whoseMove(ns, ev).get('c4').owner, 'nothing');
@@ -326,9 +326,24 @@ test('needs you empties as the person acts: answers, twins, chats moving on, cle
   // The person answers in the thread: the hook reports their prompt as Claude's move.
   const answered = [...ev, { id: 8, node_id: 'ts', at: '2026-12-03T10:20:00Z', type: 'prompt', next_owner: 'claude' }];
   list = nv(ns, answered, 'me', now);
-  assert.deepEqual(list.map((x) => x.node.id), ['s3']);
+  assert.deepEqual(list.map((x) => x.node.id), ['c3']);
   assert.equal(whoseMove(ns, answered).get('tc').owner, 'claude', 'the chat twin follows its session');
 
   // Quiet for more than three days: no longer listed.
   assert.deepEqual(nv(ns, ev, 'me', Date.parse('2026-12-07T12:00:00Z')), []);
+});
+
+test('one app under several names is one planet, ignoring case, owner and kind', async () => {
+  const { system: sys } = await import('./brainModel.js');
+  const ns = [
+    { id: 'a', kind: 'repo', key: 'repo:elliotmai/GalaxyFarm', title: 'elliotmai/GalaxyFarm', last_seen_at: '2026-12-01T00:00:00Z' },
+    { id: 'b', kind: 'repo', key: 'repo:elliotmai/galaxyfarm', title: 'elliotmai/GalaxyFarm', last_seen_at: '2026-12-03T00:00:00Z' },
+    { id: 'c', kind: 'app', key: 'app:galaxyfarm', title: 'galaxyfarm', last_seen_at: '2026-12-02T00:00:00Z' },
+    { id: 's1', kind: 'session', parent_id: 'a', last_seen_at: '2026-12-01T00:00:00Z' },
+    { id: 's2', kind: 'chat', parent_id: 'c', last_seen_at: '2026-12-02T00:00:00Z' },
+  ];
+  const p = sys(ns);
+  assert.equal(p.length, 1);
+  assert.equal(p[0].node.id, 'b', 'the most recent repo stands for the group');
+  assert.deepEqual(p[0].moons.map((m) => m.node.id).sort(), ['s1', 's2']);
 });

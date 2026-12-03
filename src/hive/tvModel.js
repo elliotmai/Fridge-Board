@@ -201,15 +201,19 @@ export function feed(nodes, events, { max = 5 } = {}) {
  * The solar system: the busiest planets (repos, projects, apps) heard from
  * in the last week, each with its sessions from the last day as moons.
  */
-export function planets(nodes, events, now = Date.now(), { max = 7, moons = 4 } = {}) {
+const ACTIVE_MS = 3 * HOUR;
+
+export function planets(nodes, events, now = Date.now(), { max = 40, moons = 4, edges = [] } = {}) {
   const named = readableTitles(nodes, events);
   const moves = movesOf(nodes, events);
   const colorOf = (key) => planetStyle(key).color;
-  return system(named)
-    .filter((p) => p.node.id !== 'other' && p.last && now - Date.parse(p.last) < 7 * 24 * HOUR)
+  // Every project shows; one with nothing working in the last few hours is dimmed.
+  const busy = (p) => p.moons.filter((m) => (m.node.status === 'working' || m.node.status === 'waiting') && now - Date.parse(m.node.last_seen_at || 0) < ACTIVE_MS).length;
+  return system(named, edges) // an app with no sessions of its own rides on the repo that ships it
+    .filter((p) => p.node.id !== 'other')
     .slice(0, max)
     .map((p) => ({
-      id: p.node.id, key: p.node.key, name: label(p.node), color: colorOf(p.node.key), style: planetStyle(p.node.key), active: p.active,
+      id: p.node.id, key: p.node.key, name: label(p.node), color: colorOf(p.node.key), style: planetStyle(p.node.key), active: busy(p), dim: busy(p) === 0,
       moons: p.moons
         .filter((m) => now - Date.parse(m.node.last_seen_at || 0) < 24 * HOUR)
         .slice(0, moons)

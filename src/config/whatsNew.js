@@ -6,6 +6,14 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.4',
+    date: 'December 2026',
+    items: [
+      'Brain: the solar system now looks just like Hive TV, with every project as a planet and the quiet ones dimmed. Tap a planet for its sessions, or a moon for one session.',
+      'Brain and TV: Done on a Needs you item now sticks, finished sessions no longer come back, and one app reported under different spellings (GalaxyFarm, galaxyfarm) is one planet.',
+    ],
+  },
+  {
     version: '2026.12.03.3',
     date: 'December 2026',
     items: [
