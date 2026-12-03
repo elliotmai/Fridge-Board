@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.17',
+    date: 'December 2026',
+    items: [
+      'On a laptop, Hive’s own tools can share the screen too: put Fridge Board, Brain, Insights or Finances beside an app, or beside each other. Press \\ (or hover one in the sidebar and choose Open beside) and pick what goes on the other side. In a split, a tool’s Hive button closes just its side.',
+    ],
+  },
+  {
     version: '2026.12.03.16',
     date: 'December 2026',
     items: [

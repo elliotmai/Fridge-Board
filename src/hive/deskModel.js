@@ -6,8 +6,13 @@ const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator
 export const MOD = mac ? '⌘' : 'Ctrl';
 export const ALT = mac ? '⌥' : 'Alt';
 
-/** Apps that can sit in a pane: framed, with an address, not opened in a tab. */
-export const paneable = (id, inTab) => !!CATALOG[id]?.url && !CATALOG[id]?.native && CATALOG[id]?.frame !== false && !inTab(id);
+/** Hive's own tools that can take a side of the screen (Settings opens as a sheet, so it can't). */
+export const PANE_TOOLS = ['board', 'brain', 'insights', 'finances'];
+
+/** What can sit in a pane: Hive's own tools above, and apps that are framed, with an address, not opened in a tab. */
+export const paneable = (id, inTab) => (CATALOG[id]?.native
+  ? PANE_TOOLS.includes(id)
+  : !!CATALOG[id]?.url && CATALOG[id]?.frame !== false && !inTab(id));
 
 /**
  * The sidebar's order: your dock first (numbered for Alt 1–9), then every

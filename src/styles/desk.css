@@ -93,9 +93,37 @@
 .desk .frame-btn { width: 40px; height: 40px; }
 
 /* ---------- two apps side by side ---------- */
-.desk.split .frame-view.pane-left { right: calc((100vw - var(--rail-w)) * (1 - var(--split))); }
-.desk.split .frame-view.pane-right { left: calc(var(--rail-w) + (100vw - var(--rail-w)) * var(--split)); }
-.desk.split .frame-view.pane-left, .desk.split .frame-view.pane-right { transition: none; }
+.desk.split .pane-left { right: calc((100vw - var(--rail-w)) * (1 - var(--split))); }
+.desk.split .pane-right { left: calc(var(--rail-w) + (100vw - var(--rail-w)) * var(--split)); }
+.desk.split .pane-left, .desk.split .pane-right { transition: none; }
+/* Fridge Board flows in the page on its own; on one side of a split it's a fixed pane like the rest. */
+.desk.split .board-view.pane-left, .desk.split .board-view.pane-right { position: fixed; top: 0; bottom: 0; height: auto; z-index: 30; overflow: auto; background: var(--bg); }
+.desk.split .board-view.pane-left { left: var(--rail-w); }
+.desk.split .board-view.pane-right { right: 0; }
+/* Fridge Board's layout follows the window; in a pane it follows the pane instead:
+   the portrait-tablet board (kitchen across the top, chores and coming up below),
+   then one column when the pane is narrow. */
+.desk.split .board-view { container: pane / inline-size; }
+@container pane (max-width: 1000px) {
+  .board-view .board, .board-view .board.sitter { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1.3fr); }
+  .board-view .board > .kitchen, .board-view .board > .care { grid-column: 1 / -1; grid-row: 1; }
+  .board-view .board > .farm:not(.care) { grid-column: 1; grid-row: 2; }
+  .board-view .board > .ahead { grid-column: 2; grid-row: 2; }
+  .board-view .top { flex-wrap: wrap; row-gap: 6px; }
+  .board-view .top-end { order: 1; }
+  .board-view .wx { order: 2; flex: 1 1 100%; justify-content: space-between; }
+}
+@container pane (max-width: 520px) {
+  .board-view .fb { height: auto; overflow: visible; }
+  .board-view .board, .board-view .board.sitter, .board-view .kitchen { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .board-view .board > .kitchen, .board-view .board > .care, .board-view .board > .farm:not(.care), .board-view .board > .ahead { grid-column: auto; grid-row: auto; }
+  .board-view .wx-days { display: none; }
+  .board-view .time { font-size: 44px; }
+  .board-view .top { gap: 16px; }
+  .board-view .scroll { overflow: visible; }
+}
+/* "Open beside" over one of Hive's own tools, at the top right of it. */
+.tool-pickhost { position: fixed; top: 56px; right: 16px; z-index: 45; height: 0; }
 .split-area { position: fixed; top: 0; bottom: 0; left: var(--rail-w); right: 0; z-index: 35; pointer-events: none; }
 .split-divider {
   position: absolute; top: 0; bottom: 0; left: calc(var(--split) * 100% - 7px); width: 14px; pointer-events: auto; cursor: col-resize;
