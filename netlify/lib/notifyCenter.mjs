@@ -19,6 +19,7 @@ import { admin } from './household.mjs';
 /** The apps a person can switch on or off, in the order Hive lists them. */
 export const APPS = [
   ['brain', 'Brain messages'],
+  ['briefing', 'Morning briefing'],
   ['drafts', 'Drafts from your email'],
   ['finances', 'Finances'],
   ['wander', 'Wander'],

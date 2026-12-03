@@ -59,7 +59,7 @@ export function mealsList(rows) {
   return [...rows].sort((a, b) => a.date.localeCompare(b.date) || (MEAL_ORDER[a.mealType] ?? 9) - (MEAL_ORDER[b.mealType] ?? 9));
 }
 
-async function loadMeals(ctx, from, to) {
+export async function loadMeals(ctx, from, to) {
   const rows = await ctx.as((tx) => tx`
     select split_part(path, '/', 2) as id, data ->> 'date' as date, data ->> 'mealType' as "mealType",
            data ->> 'recipeName' as "recipeName", (data ->> 'servings')::numeric as servings,
