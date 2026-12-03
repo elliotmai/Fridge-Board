@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.8',
+    date: 'December 2026',
+    items: [
+      'Brain and TV: answering a thread now clears its Needs you item every time, including answers passed along from the project chat and taps on a decision card.',
+    ],
+  },
+  {
     version: '2026.12.03.7',
     date: 'December 2026',
     items: [
