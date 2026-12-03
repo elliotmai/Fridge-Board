@@ -378,8 +378,13 @@ test('farm_tank, farm_tank_matches and farm_tank_link: the tank, who a bull coul
   assert.match(tank, /- Montego Bay: 29 straws \(20 in Gold tank, canister 1; 9\), Maine-Anjou; not linked/);
 
   const matches = await find('farm_tank_matches').run(ctx, { sire: 'Montego' });
+  assert.equal(calls.at(-1).opts.timeoutMs, 20000);
   assert.match(matches, /- likely: ZNT Montego Bay \[catalog, Maine-Anjou MA400001\], Maine-Anjou\. Same name apart from a herd prefix\. Tests: TH free\./);
   assert.match(matches, /Left out, other breeds: Montego Bay \(Angus\)/);
+  answers['/api/board/v1/tank/matches?sire=Montego'] = { catalog: 'partial', notLookedUp: [], bulls: [{ sire: 'Montego Bay', breeds: [], straws: 29, otherBreeds: [], matches: [], catalogSearched: false }] };
+  const partial = await find('farm_tank_matches').run(ctx, { sire: 'Montego' });
+  assert.match(partial, /catalog was slow/);
+  assert.match(partial, /Montego Bay \(29 straws\), on file only:/);
 
   const link = find('farm_tank_link');
   assert.match((await link.prepare(ctx, { sire: 'Montego Bay' })).error, /either id/);
@@ -390,6 +395,7 @@ test('farm_tank, farm_tank_matches and farm_tank_link: the tank, who a bull coul
   answers['/api/board/v1/tank/link'] = { ...answers['/api/board/v1/tank/link'], saved: true };
   const done = await commitFarmWrite(ctx, draft.plan, 'draft-key-1');
   assert.deepEqual(calls.at(-1).opts.body, { sire: 'Montego Bay', association: 'Maine-Anjou', regNumber: 'MA400001', key: 'draft-key-1', at: 1000 });
+  assert.equal(calls.at(-1).opts.timeoutMs, 20000);
   assert.equal(done, 'Linked 2 straw lines of Montego Bay to ZNT Montego Bay, and brought 2 records across from the catalog.');
 });
 
