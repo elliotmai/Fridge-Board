@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { hashKey } from './brain.mjs';
-import { callerHash, chatKey, redirectAllowed, reportFrom, route, seal, unseal, TOOLS } from './brainMcp.mjs';
+import { answeredFrom, callerHash, chatKey, redirectAllowed, reportFrom, route, seal, unseal, TOOLS } from './brainMcp.mjs';
 
 const SECRET = 'test-signing-key';
 const KEY = 'hb_' + 'c3'.repeat(24);
@@ -32,6 +32,7 @@ function brain({ live = true } = {}) {
       key_inbox: JSON.stringify([{ id: '33333333-3333-3333-3333-333333333333', at: '2026-11-28T17:00:00Z', from_name: 'Nate Mertz',
         body: 'Fence quote came in.\nCall them back.', reply_to: null, from_chat: 'Fence repairs', read_at: null }]),
       key_mates: JSON.stringify([{ name: 'Nate Mertz' }]),
+      key_answered: args.thread === 'cmsg_NOTHINGHERE01' ? '0' : '2',
       key_send: args.p?.to === 'bob'
         ? null : JSON.stringify({ id: '44444444-4444-4444-4444-444444444444', to: 'Nate Mertz' }),
     }[fn];
@@ -166,7 +167,7 @@ test('MCP: initialize, list tools, report, search, read, activity', async () => 
   assert.equal((await mcp(b, access_token, { jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
 
   const list = await (await mcp(b, access_token, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).json();
-  assert.deepEqual(list.result.tools.map((t) => t.name), ['report', 'search', 'read', 'activity', 'inbox', 'message', 'decide',
+  assert.deepEqual(list.result.tools.map((t) => t.name), ['report', 'search', 'read', 'activity', 'inbox', 'message', 'decide', 'answered',
     'wander_trips', 'wander_trip', 'wander_trip_summary', 'wander_change', 'wander_add_travel', 'wander_add_stay', 'wander_add_event', 'wander_create_trip', 'wander_add_idea',
     'kitchen_read_recipe_page', 'kitchen_add_recipe', 'kitchen_add_shopping', 'kitchen_find_recipes',
     'kitchen_meal_plan', 'kitchen_plan_meal', 'kitchen_change_meal', 'kitchen_pantry', 'kitchen_add_inventory', 'kitchen_shopping_list', 'kitchen_tick_shopping',
@@ -195,6 +196,16 @@ test('MCP: initialize, list tools, report, search, read, activity', async () => 
   assert.match(read.result.content[0].text, /four by ten feet[\s\S]*It replaced:/);
   const act = await (await mcp(b, access_token, { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'activity', arguments: {} } })).json();
   assert.match(act.result.content[0].text, /Plan the garden \(chat, in Claude chats, waiting\) · reply: Picked raised beds · Next: YOU: Order cedar/);
+
+  const link = 'https://claude.ai/code/project/chan_X?thread=cmsg_01ABCDEFGHIJKLMNOP';
+  const ans = await (await mcp(b, access_token, { jsonrpc: '2.0', id: 61, method: 'tools/call', params: { name: 'answered', arguments: { link, note: 'Orbit spacing is better' } } })).json();
+  assert.match(ans.result.content[0].text, /Marked answered/);
+  assert.deepEqual(b.calls.find((c) => c.fn === 'key_answered').args, { key_hash: hashKey(KEY), link, thread: 'cmsg_01ABCDEFGHIJKLMNOP', note: 'Orbit spacing is better' });
+  const miss = await (await mcp(b, access_token, { jsonrpc: '2.0', id: 62, method: 'tools/call', params: { name: 'answered', arguments: { thread: 'cmsg_NOTHINGHERE01' } } })).json();
+  assert.equal(miss.result.isError, true);
+  const none = await (await mcp(b, access_token, { jsonrpc: '2.0', id: 63, method: 'tools/call', params: { name: 'answered', arguments: {} } })).json();
+  assert.equal(none.result.isError, true);
+  assert.equal(answeredFrom({ thread: 'drop table' }), null);
 
   const unknown = await (await mcp(b, access_token, { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'nope' } })).json();
   assert.equal(unknown.error.code, -32602);
