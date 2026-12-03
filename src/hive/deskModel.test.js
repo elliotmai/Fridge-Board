@@ -18,8 +18,10 @@ test('the sidebar lists the dock first, then every other app once', () => {
 
 test('only framed apps with an address can share the screen', () => {
   assert.equal(paneable('kitchenhub', never), true);
-  assert.equal(paneable('board', never), false, 'native');
-  assert.equal(paneable('brain', never), false, 'native');
+  assert.equal(paneable('board', never), true, 'Hive tool');
+  assert.equal(paneable('brain', never), true, 'Hive tool');
+  assert.equal(paneable('finances', (id) => id === 'finances'), true, 'Hive tools never open in a tab');
+  assert.equal(paneable('settings', never), false, 'Settings is a sheet');
   assert.equal(paneable('kitchenhub', (id) => id === 'kitchenhub'), false, 'opens in its own tab');
   assert.equal(paneable('nope', never), false);
 });

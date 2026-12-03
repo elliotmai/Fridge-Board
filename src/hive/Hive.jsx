@@ -305,7 +305,8 @@ export function Hive() {
     setPicker(false);
     const v = viewRef.current;
     if (!v || !paneable(v, inTab) || !paneable(id, inTab) || id === v) { open(id); return; }
-    setRecent((r) => (r.includes(id) ? r : [id, ...r].slice(0, KEEP_FRAMES)));
+    if (id === 'board') setBoardOpened(true);
+    else if (!CATALOG[id]?.native) setRecent((r) => (r.includes(id) ? r : [id, ...r].slice(0, KEEP_FRAMES)));
     setSide(id);
   }, [inTab, open]);
   const swapSides = useCallback(() => {
@@ -314,6 +315,17 @@ export function Hive() {
     navigate(side);
     setSide(v);
   }, [side, navigate]);
+  /** Close one side of a split: the other one fills the screen. */
+  const closePane = useCallback((id) => {
+    const s = sideRef.current;
+    if (!s) return;
+    if (id !== s) navigate(s);
+    setSide(null);
+  }, [navigate]);
+  /** Which side of a split `id` is on, if any. */
+  const paneOf = (id) => (side ? (id === side ? 'right' : id === view ? 'left' : null) : null);
+  /** A Hive tool's own "Hive" button: in a split it closes that side, otherwise it goes home. */
+  const toolHome = (id) => () => (paneOf(id) ? closePane(id) : goHome());
   const toSheet = useCallback((name) => { if (viewRef.current) leaveApp(); setFolder(null); setSheet(name); }, [leaveApp]);
 
   // Laptop keyboard shortcuts (the list: ShortcutsSheet in Desk.jsx).
@@ -429,40 +441,44 @@ export function Hive() {
       )}
       <FacePill faces={faces} />
       {boardOpened && (
-        <div className="hive-view board-view" data-app-view="board" hidden={!onBoard}>
+        <div className={`hive-view board-view${paneOf('board') ? ` pane-${paneOf('board')}` : ''}`} data-app-view="board" hidden={!onBoard && side !== 'board'}>
           {phone
             ? <><PullToRefresh><Board onHome={goHome} faces={faces} onTeaching={setTeaching} /></PullToRefresh><Footer /></>
-            : <Board onHome={goHome} faces={faces} onTeaching={setTeaching} />}
+            : <Board onHome={toolHome('board')} faces={faces} onTeaching={setTeaching} />}
         </div>
       )}
 
-      {view === 'brain' && (
-        <div className="hive-view brain-view" data-app-view="brain">
-          <Suspense fallback={null}><Brain onHome={goHome} signedIn={!!user} me={user?.uid} myName={user?.name} /></Suspense>
+      {(view === 'brain' || side === 'brain') && (
+        <div className={`hive-view brain-view${paneOf('brain') ? ` pane-${paneOf('brain')}` : ''}`} data-app-view="brain">
+          <Suspense fallback={null}><Brain onHome={toolHome('brain')} signedIn={!!user} me={user?.uid} myName={user?.name} /></Suspense>
         </div>
       )}
 
-      {view === 'insights' && (
-        <div className="hive-view insights-view" data-app-view="insights">
-          <Suspense fallback={null}><Insights onHome={goHome} signedIn={!!user} /></Suspense>
+      {(view === 'insights' || side === 'insights') && (
+        <div className={`hive-view insights-view${paneOf('insights') ? ` pane-${paneOf('insights')}` : ''}`} data-app-view="insights">
+          <Suspense fallback={null}><Insights onHome={toolHome('insights')} signedIn={!!user} /></Suspense>
         </div>
       )}
 
-      {view === 'finances' && (
+      {(view === 'finances' || side === 'finances') && (
         // data-private: usage tracking never names anything tapped in here (public/hive-track.js).
-        <div className="hive-view finances-view" data-app-view="finances" data-private="">
-          <Suspense fallback={null}><Finances onHome={goHome} signedIn={!!user} /></Suspense>
+        <div className={`hive-view finances-view${paneOf('finances') ? ` pane-${paneOf('finances')}` : ''}`} data-app-view="finances" data-private="">
+          <Suspense fallback={null}><Finances onHome={toolHome('finances')} signedIn={!!user} /></Suspense>
         </div>
       )}
 
       {[...new Set([...recent, side].filter(Boolean))].filter((id) => !CATALOG[id]?.native).map((id) => (
         <AppFrame key={id} id={id} visible={view === id || side === id} onHome={goHome} path={paths[id]} ownBar={!!owned[id]} reload={reloads[id] || 0}
-          desk={desk} custom={layout.custom} pane={side ? (id === side ? 'right' : id === view ? 'left' : null) : null}
+          desk={desk} custom={layout.custom} pane={paneOf(id)}
           onPath={(p) => setPaths((x) => ({ ...x, [id]: { path: p, n: (x[id]?.n || 0) + 1 } }))}
           onBeside={desk && id === view && !side && paneable(id, inTab) ? () => setPicker((o) => !o) : null}
-          onClosePane={side && (id === side || id === view) ? () => { if (id === side) setSide(null); else { navigate(side); setSide(null); } } : null}
+          onClosePane={paneOf(id) ? () => closePane(id) : null}
           picker={picker && id === view ? <BesidePicker current={id} custom={layout.custom} inTab={inTab} onPick={openBeside} onClose={() => setPicker(false)} /> : null} />
       ))}
+      {/* "Open beside" from one of Hive's own tools (an app has the picker in its bar). */}
+      {picker && view && CATALOG[view]?.native && (
+        <div className="tool-pickhost"><BesidePicker current={view} custom={layout.custom} inTab={inTab} onPick={openBeside} onClose={() => setPicker(false)} /></div>
+      )}
       {side && view && (
         <div className="split-area"><SplitDivider split={split} setSplit={(v) => setDeskPrefs((p) => ({ ...p, split: v }))} onDragging={setDragging} onSwap={swapSides} /></div>
       )}
@@ -532,7 +548,7 @@ export function Hive() {
               { label: 'Reload', icon: ArrowClockwise, onSelect: act(() => setReloads((r) => ({ ...r, [id]: (r[id] || 0) + 1 }))) },
               { label: 'Open in its own tab', icon: ArrowSquareOut, onSelect: act(() => window.open(appUrl(id, paths[id]?.path), '_blank', 'noopener')) },
               ...(desk && id === view && !side && paneable(id, inTab) ? [{ label: 'Open beside…', icon: SquareSplitHorizontal, onSelect: act(() => setPicker(true)) }] : []),
-              ...(side ? [{ label: 'Close this side', icon: X, onSelect: act(() => { if (id === side) setSide(null); else { navigate(side); setSide(null); } }) }] : []),
+              ...(side ? [{ label: 'Close this side', icon: X, onSelect: act(() => closePane(id)) }] : []),
             ]} />
         );
       })()}

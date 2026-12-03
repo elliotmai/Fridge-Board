@@ -35,7 +35,7 @@ tablet never match) gets a workspace instead of a phone home screen blown up
 | | |
 | --- | --- |
 | **Sidebar** | Every app: your dock first (Alt 1–9), then the rest by group, with live badges and a dot on apps kept running. `[` or the button at the bottom collapses it to icons. It replaces the dock. |
-| **Side by side** | Hover an app in the sidebar and choose Open beside (or Shift-click it), or use the split button in an app's bar. Drag the divider (or arrow keys on it, double-click for half and half); its button swaps sides. `\` opens or closes the second app. Only apps in a frame can share the screen. |
+| **Side by side** | Hover an app in the sidebar and choose Open beside (or Shift-click it), or use the split button in an app's bar. Drag the divider (or arrow keys on it, double-click for half and half); its button swaps sides. `\` opens or closes the second app. Hive's own Fridge Board, Brain, Insights and Finances can take either side too (Settings opens as a sheet, so it can't); in a pane, Fridge Board lays out for the pane's width, and a tool's Hive button closes its side. |
 | **App bar** | The app's own pages (its shortcuts) open in place from the bar; no Home button, since the sidebar is always there. |
 | **Search** | Ctrl/⌘ K from anywhere, as a palette over whatever is open. `?` lists every shortcut. |
 
