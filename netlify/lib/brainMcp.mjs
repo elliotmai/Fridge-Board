@@ -498,7 +498,9 @@ export function reportFrom(a) {
       payload: { via: 'brain connector', ...(str(a.headline, 80) ? { headline: str(a.headline, 80) } : {}) },
     },
   };
-  if (!p.project && !p.repo && !p.app) p.project = 'Claude chats';
+  // A chat names its own project, repo or app, or none: never a catch-all
+  // "Claude chats" planet. One with a project thread's link rides with that
+  // thread's session in Hive.
   if (Array.isArray(a.knowledge) && a.knowledge.length) {
     p.knowledge = a.knowledge.slice(0, 20).filter((k) => k && typeof k === 'object').map((k) => ({
       subject: str(k.subject, 200), title: str(k.title, 200), body: str(k.body, 20000), source_url: str(k.source_url, 1000),

@@ -162,14 +162,16 @@ test('lanes show old work that still needs you, like the tally', () => {
   assert.equal(tally(ns, ev, NOW).you, 1);
 });
 
-test('the Claude chats planet shows only while a chat is busy', () => {
+test('a chat with no project rides with the thread session it shares a link with', () => {
+  const url = 'https://claude.ai/code/project/chan_A?thread=cmsg_B';
   const ns = [
-    { id: 'p', key: 'project:claude chats', kind: 'project', title: 'Claude chats', last_seen_at: at(60) },
-    { id: 'c', kind: 'chat', title: 'Old chat', parent_id: 'p', status: 'idle', last_seen_at: at(60) },
+    { id: 'r', key: 'repo:a/cattle', kind: 'repo', title: 'a/cattle', last_seen_at: at(1) },
+    { id: 's', kind: 'session', parent_id: 'r', title: 'Fix crawlers', status: 'working', last_seen_at: at(1), attrs: { url } },
+    { id: 'c', kind: 'chat', title: 'Fix crawlers', status: 'working', last_seen_at: at(1), attrs: { url } },
   ];
-  assert.equal(planets(ns, [], NOW).length, 0);
-  ns[1] = { ...ns[1], status: 'working', last_seen_at: at(1) };
-  assert.equal(planets(ns, [], NOW).length, 1);
+  const ps = planets(ns, [], NOW, { moons: 8 });
+  assert.deepEqual(ps.map((p) => p.key), ['repo:a/cattle']);
+  assert.equal(ps[0].moons.length, 2);
 });
 
 test('a stopped session whose move was Claude\'s reads as done, not as Claude working', () => {

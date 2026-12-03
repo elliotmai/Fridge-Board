@@ -6,6 +6,14 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.03.22',
+    date: 'December 2026',
+    items: [
+      'Brain and TV: there is no "Claude chats" planet any more. Each chat sits with the project it is about.',
+      'Brain: a Claude Code session on your computer that works for a project thread shows under that thread\'s name, not as "Desktop session".',
+    ],
+  },
+  {
     version: '2026.12.03.21',
     date: 'December 2026',
     items: [

@@ -187,7 +187,7 @@ test('MCP: initialize, list tools, report, search, read, activity', async () => 
   assert.deepEqual(sent.args.p.node, { key: chatId, kind: 'chat', title: 'Plan the garden', status: 'waiting', attrs: { source: 'claude.ai' } });
   assert.equal(sent.args.p.event.type, 'start');
   assert.equal(sent.args.p.event.next_owner, 'you');
-  assert.equal(sent.args.p.project, 'Claude chats');
+  assert.equal(sent.args.p.project, undefined, 'no catch-all Claude chats project');
   assert.equal(sent.args.p.knowledge[0].subject, 'garden.beds');
 
   const search = await (await mcp(b, access_token, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'search', arguments: { query: 'garden' } } })).json();
