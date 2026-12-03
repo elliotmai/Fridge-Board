@@ -72,7 +72,7 @@ const movesOf = (nodes, events) => whoseMove(nodes, events.filter((e) => !e.priv
 
 const DOING = {
   start: 'Starting', prompt: 'Reading your message', reply: 'Replied', note: 'Working', learned: 'Learned something',
-  decision: 'Decided', update: 'Working', subagent_start: 'Subagents working', subagent_stop: 'Subagent finished',
+  decision: 'Decided', update: 'Working', answered: 'Working', subagent_start: 'Subagents working', subagent_stop: 'Subagent finished',
   tool: 'Working', commit: 'Committed', done: 'Done', end: 'Ended',
 };
 
@@ -168,7 +168,7 @@ export function tally(nodes, events, now = Date.now(), me = null) {
 
 const WORD = {
   start: 'started', prompt: 'new message', reply: 'reply', note: 'note', learned: 'learned', decision: 'decided',
-  update: 'update', done: 'finished', end: 'ended', subagent_start: 'subagent started', subagent_stop: 'subagent done',
+  update: 'update', answered: 'answered', done: 'finished', end: 'ended', subagent_start: 'subagent started', subagent_stop: 'subagent done',
 };
 
 /**

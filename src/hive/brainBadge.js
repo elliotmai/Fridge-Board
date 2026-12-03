@@ -34,7 +34,8 @@ export function useBrainBadge(me) {
     let channel = null;
     let soon = null;
     const again = () => count(me).then((c) => { if (alive && c != null) setN(c); }).catch(() => {});
-    const later = () => { clearTimeout(soon); soon = setTimeout(again, 1500); };
+    // Busy days bring an event every few seconds from every session: count at most every 10 seconds.
+    const later = () => { if (!soon) soon = setTimeout(() => { soon = null; again(); }, 10_000); };
     again();
     supabase().then((sb) => {
       if (!alive) return;
