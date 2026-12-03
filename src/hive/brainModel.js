@@ -27,6 +27,10 @@ export function label(n) {
  * with none (a thread holding many repos) goes on "Other work". Subagents
  * ride along with their session. Busiest planets first.
  */
+/** A planet's name for matching: GalaxyFarm, galaxyfarm and elliotmai/GalaxyFarm are one; so are ticket-booth and ticketbooth. */
+export const planetName = (n) => String(n?.title || n?.key || '').replace(/^[a-z]+:/i, '').split('/').pop()
+  .toLowerCase().replace(/\.github\.io$/, '').replace(/[^a-z0-9]/g, '');
+
 export function system(nodes, edges = []) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const planetOf = (n) => {
@@ -35,10 +39,24 @@ export function system(nodes, edges = []) {
     }
     return null;
   };
+  // One app can report under several names (repo:elliotmai/GalaxyFarm,
+  // repo:elliotmai/galaxyfarm, app:galaxyfarm): they are one planet, named
+  // ignoring case, owner and kind. A repo stands for the group, then an app.
+  const KIND_RANK = { repo: 0, app: 1, project: 2, household: 3 };
+  const same = new Map();
+  for (const n of nodes) {
+    if (!PLANET.has(n.kind)) continue;
+    const k = planetName(n);
+    const had = same.get(k);
+    if (!had || KIND_RANK[n.kind] < KIND_RANK[had.kind] || (KIND_RANK[n.kind] === KIND_RANK[had.kind] && String(n.last_seen_at) > String(had.last_seen_at))) same.set(k, n);
+  }
   const planets = new Map();
-  const ensure = (p) => {
+  const ensure = (p0) => {
+    const p = p0.id === 'other' ? p0 : same.get(planetName(p0)) ?? p0;
     if (!planets.has(p.id)) planets.set(p.id, { node: p, moons: [], active: 0, last: p.last_seen_at });
-    return planets.get(p.id);
+    const pl = planets.get(p.id);
+    if (p0.last_seen_at && (!pl.last || p0.last_seen_at > pl.last)) pl.last = p0.last_seen_at;
+    return pl;
   };
   for (const n of nodes) if (PLANET.has(n.kind)) ensure(n);
   const other = { id: 'other', key: 'other', kind: 'project', title: 'Other work', last_seen_at: null };
@@ -173,12 +191,11 @@ export function needsYou(nodes, events, me = null, now = Date.now()) {
     if (!MOON.has(n.kind) || (me && n.owner_id !== me)) continue;
     const m = moves.get(n.id);
     if (m?.owner !== 'you') continue;
-    if (n.status === 'failed' || (!m.event && ENDED.has(n.status))) continue;
-    // A chat marked done ended there; a session reads done whenever its container stops, so only its What's Next counts.
-    if (n.kind !== 'session' && n.status === 'done') continue;
+    // Finished or failed work asks nothing more (its twin may still hold the ask).
+    if (ENDED.has(n.status)) continue;
+    // An ask goes stale by its own age, not by the session reporting other things since.
     const at = m.event?.at ?? n.last_seen_at;
-    const seen = Math.max(Date.parse(n.last_seen_at ?? '') || 0, Date.parse(at ?? '') || 0);
-    if (seen && now - seen > STALE_MS) continue;
+    if (at && now - Date.parse(at) > STALE_MS) continue;
     const k = workKey(n);
     const item = { node: n, line: m.event?.next_line ?? null, at, planet: planets.get(n.id) ?? null };
     const had = best.get(k);

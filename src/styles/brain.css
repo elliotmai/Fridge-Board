@@ -279,3 +279,15 @@
 
 .brain .brain-home svg, .brain .side-back svg { width: 1.1em; height: 1.1em; }
 .brain .solar-tools button svg { width: 18px; height: 18px; vertical-align: middle; }
+
+/* ---------- solar, as Hive TV draws it (SolarCanvas) ---------- */
+.brain .solar-tv { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: var(--s4); align-items: start; min-height: 0; }
+.brain .solar-tv .solar-sky { background: #030309; display: block; height: auto; min-height: 0; touch-action: auto; padding: 0; }
+.brain .solar-tv .solar-canvas { display: block; width: 100% !important; height: auto !important; aspect-ratio: 1040 / 872; cursor: pointer; }
+.brain .solar-tv .solar-side { max-height: 80vh; }
+.brain .solar-tv .row.is-dim { opacity: .55; }
+.brain .solar-tv .swatch { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+@media (max-width: 760px) {
+  .brain .solar-tv { grid-template-columns: 1fr; }
+  .brain .solar-tv .solar-side { max-height: none; }
+}

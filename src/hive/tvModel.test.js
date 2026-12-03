@@ -52,11 +52,13 @@ test('feed never shows prompts in words or private events', () => {
   assert.ok(f.some((x) => x.text === 'reply · YOU: Pick a design'));
 });
 
-test('planets: active in the last week, moons from the last day', () => {
+test('planets: every project, the quiet ones dimmed, moons from the last day', () => {
   const p = planets(nodes, events, NOW);
-  assert.deepEqual(p.map((x) => x.name), ['ticket-booth', 'GalaxyFarm']);
-  assert.equal(p[1].moons.length, 2);
-  assert.equal(p[0].key, 'repo:elliotmai/ticket-booth');
+  const live = p.filter((x) => !x.dim);
+  assert.deepEqual(live.map((x) => x.name).sort(), ['GalaxyFarm', 'ticket-booth']);
+  assert.equal(p.find((x) => x.name === 'GalaxyFarm').moons.length, 2);
+  assert.equal(p.find((x) => x.name === 'ticket-booth').key, 'repo:elliotmai/ticket-booth');
+  assert.ok(p.every((x) => typeof x.dim === 'boolean'));
 });
 
 test('planetFor and laneFor follow parents', () => {

@@ -10,7 +10,7 @@
  *
  * Plain canvas 2D, no libraries. Every texture is drawn once to an offscreen
  * canvas, so a frame is a handful of image draws and gradients: easy on a TV
- * stick. makeSolar(canvas, W, H) returns { draw(t, planets, fires, still) }.
+ * stick. makeSolar(canvas, W, H) returns { draw(t, planets, fires, still), hit(x, y) }.
  */
 import { lookOf } from './brainModel.js';
 
@@ -287,6 +287,7 @@ export function makeSolar(canvas, W, H, dpr = 1) {
   const surfaces = new Map(); // key → strip
   const cx = W / 2, cy = H / 2 - 40;
   const TEX_R = Math.round(48 * dpr);
+  let last = []; // the bodies as last drawn, for hit()
 
   const surfaceOf = (p) => {
     if (!surfaces.has(p.key)) surfaces.set(p.key, drawSurface(p.look, p.key, TEX_R));
@@ -373,11 +374,13 @@ export function makeSolar(canvas, W, H, dpr = 1) {
       const depth = Math.sin(a); // -1 far side, +1 near side
       const px = cx + Math.cos(a) * rx, py = cy + Math.sin(a) * ry;
       const scale = 0.82 + 0.22 * (depth + 1) / 2;
-      const rad = 21 * style.size * scale; // its fixed size: activity shows in moons and firings, not by resizing
+      const crowd = n > 10 ? Math.sqrt(10 / n) : 1; // every project shows, so a full sky draws them smaller
+      const rad = 21 * style.size * scale * crowd; // its fixed size: activity shows in moons and firings, not by resizing
       const toSun = Math.atan2(cy - py, cx - px);
       const body = {
         kind: 'planet', id: pl.id, key: pl.key || pl.id, name: pl.name, look, seed, px, py, rad, toSun, depth,
         spin: 0.004 + (seed % 5) * 0.0012, ringed: style.rings, tint: style.color ? hexToRgb(style.color) : null, rx, ry,
+        dim: Boolean(pl.dim),
       };
       bodies.push(body);
       (pl.moons || []).forEach((m, j) => {
@@ -392,9 +395,9 @@ export function makeSolar(canvas, W, H, dpr = 1) {
     for (const b of bodies) {
       if (b.kind !== 'planet') continue;
       x.lineWidth = 1.2;
-      x.strokeStyle = 'rgba(170,180,255,0.07)';
+      x.strokeStyle = `rgba(170,180,255,${b.dim ? 0.035 : 0.07})`;
       x.beginPath(); x.ellipse(cx, cy, b.rx, b.ry, 0, Math.PI, TAU); x.stroke();
-      x.strokeStyle = 'rgba(170,180,255,0.13)';
+      x.strokeStyle = `rgba(170,180,255,${b.dim ? 0.06 : 0.13})`;
       x.beginPath(); x.ellipse(cx, cy, b.rx, b.ry, 0, 0, Math.PI); x.stroke();
     }
 
@@ -403,7 +406,12 @@ export function makeSolar(canvas, W, H, dpr = 1) {
     let sunDrawn = false;
     for (const b of bodies) {
       if (!sunDrawn && b.depth >= 0) { drawSunNow(t); sunDrawn = true; }
-      if (b.kind === 'planet') drawPlanet(b, time); else drawMoon(b);
+      if (b.kind === 'planet') {
+        // A project with nothing working right now is shown dimmed.
+        if (b.dim) x.globalAlpha = 0.32;
+        drawPlanet(b, time);
+        x.globalAlpha = 1;
+      } else drawMoon(b);
     }
     if (!sunDrawn) drawSunNow(t);
 
@@ -412,10 +420,12 @@ export function makeSolar(canvas, W, H, dpr = 1) {
     x.textAlign = 'center';
     for (const b of bodies) {
       if (b.kind !== 'planet') continue;
-      const ly = b.py + b.rad * (b.ringed ? 1.1 : 1) + 30;
-      x.lineWidth = 5; x.strokeStyle = 'rgba(3,3,10,0.85)'; x.strokeText(b.name, b.px, ly);
-      x.fillStyle = 'rgba(237,234,255,0.92)'; x.fillText(b.name, b.px, ly);
+      x.font = b.dim ? '500 17px "Atkinson Hyperlegible Next", sans-serif' : '600 24px "Atkinson Hyperlegible Next", sans-serif';
+      const ly = b.py + b.rad * (b.ringed ? 1.1 : 1) + (b.dim ? 20 : 30);
+      x.lineWidth = 5; x.strokeStyle = `rgba(3,3,10,${b.dim ? 0.5 : 0.85})`; x.strokeText(b.name, b.px, ly);
+      x.fillStyle = `rgba(237,234,255,${b.dim ? 0.38 : 0.92})`; x.fillText(b.name, b.px, ly);
     }
+    last = bodies;
 
     // Firings (tvModel fireFor): light from one body to another, a comet on
     // a gentle curve; a moon to its planet in its own color, anything into
@@ -472,7 +482,19 @@ export function makeSolar(canvas, W, H, dpr = 1) {
     }
   }
 
-  return { draw };
+  /** What is under a point (CSS pixels): the nearest moon or planet there, as { kind, id }, or null. */
+  function hit(px, py) {
+    let best = null;
+    for (const b of last) {
+      const bx = b.kind === 'planet' ? b.px : b.mx, by = b.kind === 'planet' ? b.py : b.my;
+      const r = (b.kind === 'planet' ? b.rad : b.mr) + (b.kind === 'planet' ? 8 : 10);
+      const d = Math.hypot(px - bx, py - by);
+      if (d <= r && (!best || (b.kind === 'moon' && best.kind === 'planet') || d < best.d)) best = { kind: b.kind, id: b.id, d };
+    }
+    return best && { kind: best.kind, id: best.id };
+  }
+
+  return { draw, hit };
 }
 
 function hexToRgb(h) {

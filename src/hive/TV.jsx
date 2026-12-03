@@ -6,7 +6,7 @@ import { useTick } from '@/hooks/useTick';
 import { householdMessage, pairAsScreen, useHiveUser } from './account';
 import { useBrain } from './brainData';
 import { SAMPLE_TICKETS, useDemoBrain } from './tvDemo';
-import { makeSolar } from './tvSolar';
+import { SolarCanvas } from './SolarCanvas';
 import { signals, useLiveBoard } from './widgets';
 import { drift, feed, fireFor, isNight, laneFor, lanes, planets, stats, tally, ticker, tvClock } from './tvModel';
 import '@/styles/tv.css';
@@ -105,7 +105,7 @@ function Dashboard({ scale, demo }) {
   const L = useMemo(() => lanes(nodes, events, now, { me }), [nodes, events, now, me]);
   const T = useMemo(() => tally(nodes, events, now, me), [nodes, events, now, me]);
   const F = useMemo(() => feed(nodes, events), [nodes, events]);
-  const P = useMemo(() => planets(nodes, events, now), [nodes, events, now]);
+  const P = useMemo(() => planets(nodes, events, now, { edges: brain?.edges || [] }), [nodes, events, now, brain]);
   const S = useMemo(() => stats(nodes, events, brain?.knowledge || [], now), [nodes, events, brain, now]);
   const sig = useMemo(() => signals(board, date), [board, Math.floor(now / 60_000)]); // eslint-disable-line react-hooks/exhaustive-deps
   const notices = useMemo(() => ticker({
@@ -245,48 +245,8 @@ function useExtras(on) {
 /* -------------------------------------------------------------- solar --- */
 
 const W = 1040, H = 872;
-const HOP_MS = 700, FIRE_MS = 1500;
 
-/**
- * The solar system (tvSolar.js draws it): the busiest planets on slow,
- * tilted orbits round a living sun, each with a real surface and its live
- * sessions as moons (haloed by whose move it is), and a comet from a planet
- * to the sun whenever it reports. About 30 frames a second; at night it
- * holds still and redraws once a second.
- */
-function Solar({ planets: list, fireRef, scale, still }) {
-  const canvas = useRef(null);
-  const state = useRef({ list, fires: [] });
-  state.current.list = list;
-
-  useEffect(() => {
-    fireRef.current = (hops) => { // one event's light, hop after hop (tvModel fireFor)
-      const s = state.current;
-      const t0 = performance.now();
-      if (s.fires.length < 24) hops.forEach((h, i) => s.fires.push({ ...h, t0: t0 + i * HOP_MS }));
-    };
-    return () => { fireRef.current = null; };
-  }, [fireRef]);
-
-  useEffect(() => {
-    const c = canvas.current;
-    if (!c) return undefined;
-    const dpr = Math.min(2, (window.devicePixelRatio || 1) * scale);
-    c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
-    const solar = makeSolar(c, W, H, dpr);
-    const gap = still ? 1000 : 33;
-    let raf = 0, last = -Infinity;
-    const frame = (t) => {
-      raf = requestAnimationFrame(frame);
-      if (t - last < gap) return;
-      last = t;
-      const s = state.current;
-      s.fires = s.fires.filter((f) => t - f.t0 < FIRE_MS);
-      solar.draw(t, s.list, s.fires, still);
-    };
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
-  }, [scale, still]);
-
-  return <canvas ref={canvas} className="tv-solar" style={{ width: W, height: H }} aria-label="Hive Brain solar system" role="img" />;
+/* The solar system is SolarCanvas (shared with the Brain app). */
+function Solar({ planets, fireRef, scale, still }) {
+  return <SolarCanvas planets={planets} fireRef={fireRef} width={W} height={H} scale={scale} still={still} />;
 }

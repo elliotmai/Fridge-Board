@@ -130,8 +130,8 @@ export function pickGroup(groups, want, today) {
   return { group: next || groups.find((g) => g.current) || groups[0] };
 }
 
-async function dryRun(ctx, path, body) {
-  const r = await ctx.fetchApp('galaxyfarm', path, { method: 'POST', body: { ...body, dryRun: true } });
+async function dryRun(ctx, path, body, timeoutMs) {
+  const r = await ctx.fetchApp('galaxyfarm', path, { method: 'POST', body: { ...body, dryRun: true }, ...(timeoutMs ? { timeoutMs } : {}) });
   if (r.status !== 200) return { error: refusal(r) };
   return { out: r.body };
 }
@@ -185,7 +185,7 @@ export function tankText(data) {
   return out.join('\n');
 }
 
-const CATALOG = { not_connected: 'The breed catalog is not connected, so only records on file were checked.', failed: 'The breed catalog did not answer, so only records on file were checked.' };
+const CATALOG = { not_connected: 'The breed catalog is not connected, so only records on file were checked.', failed: 'The breed catalog did not answer, so only records on file were checked.', partial: 'The breed catalog was slow, so bulls marked "on file only" were checked against records on file alone. Ask again naming one of them to search the catalog for him.' };
 
 /** Who each unlinked bull could be. */
 export function tankMatchesText(data) {
@@ -193,7 +193,7 @@ export function tankMatchesText(data) {
   if (CATALOG[data.catalog]) out.push(CATALOG[data.catalog]);
   if (!(data.bulls || []).length) out.push('No unlinked bulls to look up.');
   for (const b of data.bulls || []) {
-    out.push(`${b.sire} (${b.straws} straws${b.breeds.length ? `, ${b.breeds.join('/')}` : ''}):`);
+    out.push(`${b.sire} (${b.straws} straws${b.breeds.length ? `, ${b.breeds.join('/')}` : ''})${b.catalogSearched === false && data.catalog === 'partial' ? ', on file only' : ''}:`);
     if (!b.matches.length) out.push('- No match in a breed we have.');
     for (const m of b.matches) {
       const who = m.source === 'on_file' ? `on file, id ${m.id}` : `catalog, ${m.association} ${m.regNumber}`;
@@ -267,7 +267,7 @@ const groupActions = [
     inputSchema: { type: 'object', properties: { sire: { type: 'string', maxLength: 160, description: 'Only this bull (the straw name, or part of it).' } } },
     async run(ctx, args) {
       const sire = clip(args?.sire, 160);
-      const r = await ctx.fetchApp('galaxyfarm', `/api/board/v1/tank/matches${sire ? `?sire=${encodeURIComponent(sire)}` : ''}`);
+      const r = await ctx.fetchApp('galaxyfarm', `/api/board/v1/tank/matches${sire ? `?sire=${encodeURIComponent(sire)}` : ''}`, { timeoutMs: 20000 });
       if (r.status !== 200) throw new Error(refusal(r));
       return tankMatchesText(r.body);
     },
@@ -296,14 +296,14 @@ const groupActions = [
       const regNumber = clip(a.reg_number, 60);
       if (!id === !(association && regNumber)) return { error: 'Give either id (a record on file) or association and reg_number (a catalog animal).' };
       const body = { sire, ...(id ? { id } : { association, regNumber }), ...(a.merge_suggested === true ? { mergeSuggested: true } : {}) };
-      const dry = await dryRun(ctx, '/api/board/v1/tank/link', body);
+      const dry = await dryRun(ctx, '/api/board/v1/tank/link', body, 20000);
       if (dry.error) return dry;
       const o = dry.out;
       if (!o.lines.length) return { error: `All of ${o.sire}'s straws are linked to another record: ${o.linkedElsewhere.join(', ')}.` };
       const warnings = [];
       if (o.linkedElsewhere.length) warnings.push(`Linked to another record already, left alone: ${o.linkedElsewhere.join(', ')}.`);
       if (o.suggested.length) warnings.push(`These look like records on file but will be made new unless merge_suggested is set: ${o.suggested.join('; ')}.`);
-      return { plan: { kind: 'farm-write', path: '/api/board/v1/tank/link', body, at: ctx.now(), what: 'tank' }, summary: tankLinkSummary(o), warnings };
+      return { plan: { kind: 'farm-write', path: '/api/board/v1/tank/link', body, at: ctx.now(), what: 'tank', timeoutMs: 20000 }, summary: tankLinkSummary(o), warnings };
     },
   },
   {
@@ -670,7 +670,7 @@ export async function commitFarmWrite(ctx, plan, key) {
   }
   // A change sends no key: it is the same change however often it is sent.
   const body = plan.what === 'chore-change' ? plan.body : { ...plan.body, key, at: plan.at };
-  const r = await ctx.fetchApp('galaxyfarm', plan.path, { method: 'POST', body });
+  const r = await ctx.fetchApp('galaxyfarm', plan.path, { method: 'POST', body, ...(plan.timeoutMs ? { timeoutMs: plan.timeoutMs } : {}) });
   if (r.status !== 200) throw new Error(plan.what?.startsWith('chore-') ? choreRefusal(r) : refusal(r));
   const o = r.body || {};
   if (plan.what === 'chore-add') return `${o.saved ? 'Added' : 'Already added'} to GalaxyFarm: ${choreLine(o)}.`;
