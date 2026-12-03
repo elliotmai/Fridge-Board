@@ -83,8 +83,10 @@ async function changesSince(since) {
   ]);
   // Marking an item Done changes only attrs, not last_seen_at: fetch those too, so a
   // screen whose live feed missed the change (the TV, another phone) still drops it.
-  const done = await b.from('nodes').select(NODE_COLS).gte('attrs->>cleared_at', since).limit(500).then(must).catch(() => []);
-  return { nodes: [...nodes, ...done.filter((n) => !nodes.some((x) => x.id === n.id))], events, knowledge, edges };
+  // Putting one on hold or bringing it back is the same: stamped attrs.hold_set_at.
+  const [done, held] = await Promise.all(['cleared_at', 'hold_set_at'].map((k) => b.from('nodes').select(NODE_COLS).gte(`attrs->>${k}`, since).limit(500).then(must).catch(() => [])));
+  const extra = [...done, ...held].filter((n, i, all) => !nodes.some((x) => x.id === n.id) && all.findIndex((x) => x.id === n.id) === i);
+  return { nodes: [...nodes, ...extra], events, knowledge, edges };
 }
 
 /** Fold a batch of rows into the brain. */
@@ -123,11 +125,16 @@ export function useBrain(enabled = true) {
   // Items marked Done here, by node id: kept over any older copy of the row that
   // arrives later (a catch-up that left before the tap, a late echo).
   const clears = useRef(new Map());
+  // Holds put on or taken off here, by node id: { held_at, at }, kept the same way.
+  const holds = useRef(new Map());
   const hold = (d) => {
-    if (!d || !clears.current.size) return d;
+    if (!d || (!clears.current.size && !holds.current.size)) return d;
     return { ...d, nodes: d.nodes.map((n) => {
       const c = clears.current.get(n.id);
-      return c && !(String(n.attrs?.cleared_at ?? '') >= c) ? { ...n, attrs: { ...(n.attrs ?? {}), cleared_at: c } } : n;
+      let out = c && !(String(n.attrs?.cleared_at ?? '') >= c) ? { ...n, attrs: { ...(n.attrs ?? {}), cleared_at: c } } : n;
+      const h = holds.current.get(n.id);
+      if (h && !(String(out.attrs?.hold_set_at ?? '') >= h.at)) out = { ...out, attrs: holdAttrs(out.attrs, h.held_at, h.at) };
+      return out;
     }) };
   };
 
@@ -231,7 +238,45 @@ export function useBrain(enabled = true) {
     try { window.dispatchEvent(new Event(BRAIN_CLEARED)); } catch { /* no window */ }
     if (failed.length) throw saved.find((r) => r.status === 'rejected').reason;
   };
-  return { data, error, loading: enabled && !data && !error, reload: () => setTick((t) => t + 1), fresh, live, patchNode, markDone };
+  /**
+   * Put a Needs you item on hold (on = true) or bring it back (on = false),
+   * for every node given: it moves between Needs you and On hold here at
+   * once, is saved, and the home badge is told. Throws if it couldn't save.
+   */
+  const markHeld = async (nodes, on) => {
+    const list = Array.isArray(nodes) ? nodes : [nodes];
+    const at = new Date().toISOString();
+    const heldAt = on ? at : null;
+    for (const n of list) holds.current.set(n.id, { held_at: heldAt, at });
+    setData(hold);
+    const saved = await Promise.allSettled(list.map((n) => setHold(n, heldAt, at)));
+    const failed = saved.map((r, i) => (r.status === 'rejected' ? list[i] : null)).filter(Boolean);
+    for (const n of failed) { holds.current.delete(n.id); patchNode(n.id, { attrs: n.attrs ?? {} }); }
+    try { window.dispatchEvent(new Event(BRAIN_CLEARED)); } catch { /* no window */ }
+    if (failed.length) throw saved.find((r) => r.status === 'rejected').reason;
+  };
+  return { data, error, loading: enabled && !data && !error, reload: () => setTick((t) => t + 1), fresh, live, patchNode, markDone, markHeld };
+}
+
+/**
+ * A node's attrs with its hold set (an ISO time) or taken off (null), stamped
+ * `hold_set_at` so a later, older copy of the row can't undo it. Taking a hold
+ * off forgets when it was last checked too.
+ */
+export function holdAttrs(attrs, heldAt, at) {
+  const out = { ...(attrs ?? {}), hold_set_at: at };
+  if (heldAt) out.held_at = heldAt;
+  else { delete out.held_at; delete out.held_asked_at; }
+  return out;
+}
+
+/** Save a hold on one node (heldAt an ISO time), or take it off (null). */
+export async function setHold(node, heldAt, at = new Date().toISOString()) {
+  const sb = await supabase();
+  const attrs = holdAttrs(node.attrs, heldAt, at);
+  const rows = must(await sb.schema('brain').from('nodes').update({ attrs }).eq('id', node.id).select('id'));
+  if (!rows?.length) throw new Error('Only the person whose work it is can put it on hold.');
+  return attrs;
 }
 
 /** Mark a piece of work handled: it leaves Needs you until it asks again. */

@@ -14,14 +14,15 @@
  *   2. Held notifications that are due (the 9 AM batch, quiet hours ending),
  *      one per person.
  *   3. Once a morning, just before the batch: LearnLeaf work due tomorrow,
- *      today or overdue, and a freeze warning for the house. Both join the batch.
+ *      today or overdue, a freeze warning for the house, and "still on
+ *      hold?" for Brain asks parked a week or more. All join the batch.
  *
  * Notification text says what happened and who did it, never what someone
  * wrote: a Den answer's text never leaves Our Den.
  */
 import { notify } from './notify.mjs';
 import { combine, dayIn, nextDigest, rpc, wall } from './notifyCenter.mjs';
-import { adminRead, householdMembers } from './household.mjs';
+import { admin, adminRead, householdMembers } from './household.mjs';
 import { asUser, passHeader } from './hiveUser.mjs';
 import { env, getJson, urls } from './shared.mjs';
 
@@ -180,6 +181,64 @@ const sendNow = (uid, note) => notify({ user: uid }, note, { prefs: async (ids) 
 
 /* --------------------------------------------- 3. the morning checks -- */
 
+export const HOLD_ASK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Brain asks put on hold whose week is up (since they were held, or last
+ * asked about), as one notification per person: [{ to, note, nodes }].
+ * Each piece of work once, however many nodes it reports as.
+ */
+export function holdsDue(rows, now = new Date(), hive = SITES.hive()) {
+  const per = new Map();
+  for (const n of rows) {
+    const a = n.attrs || {};
+    const since = Math.max(Date.parse(a.held_at || '') || 0, Date.parse(a.held_asked_at || '') || 0);
+    if (!since || !n.owner_id || now.getTime() - since < HOLD_ASK_MS) continue;
+    if (Date.parse(a.cleared_at || '') >= Date.parse(a.held_at || '')) continue; // Done since: not held
+    if (!per.has(n.owner_id)) per.set(n.owner_id, { works: new Map(), nodes: [] });
+    const p = per.get(n.owner_id);
+    p.nodes.push(n);
+    const k = a.url || n.id;
+    if (!p.works.has(k)) p.works.set(k, String(n.title || 'Something you parked').trim());
+  }
+  return [...per].map(([to, p]) => {
+    const titles = [...p.works.values()];
+    const shown = titles.slice(0, 6).map((t) => `• ${t}`);
+    if (titles.length > shown.length) shown.push(`…and ${titles.length - shown.length} more`);
+    return {
+      to, nodes: p.nodes,
+      note: {
+        title: titles.length === 1 ? 'Still on hold?' : `Still on hold? ${titles.length} things`,
+        message: `${shown.join('\n')}\nOpen Brain in Hive to bring ${titles.length === 1 ? 'it' : 'one'} back or mark it Done. Nothing to do if it stays parked.`,
+        click: `${hive}/`, tags: ['pause_button'], app: 'brain', digest: true,
+      },
+    };
+  });
+}
+
+/** Once a morning: ask about Brain asks that have sat on hold for a week, then wait another week. */
+export async function runHolds({ now = new Date(), read = () => adminRead('nodes?select=id,owner_id,title,attrs&attrs->>held_at=not.is.null&limit=1000', 'brain'), mark = markAsked, send = notify } = {}) {
+  const due = holdsDue((await read()) || [], now);
+  let sent = 0;
+  for (const d of due) {
+    try {
+      const out = await send({ user: d.to }, d.note);
+      sent += out.sent + out.queued;
+      await Promise.all(d.nodes.map((n) => mark(n, now.toISOString())));
+    } catch (e) { console.warn('[notify-run] hold check for a person failed:', e.message); }
+  }
+  return sent;
+}
+
+async function markAsked(node, at, a = admin()) {
+  const res = await fetch(`${a.url}/rest/v1/nodes?id=eq.${encodeURIComponent(node.id)}`, {
+    method: 'PATCH',
+    headers: { ...a.headers, 'content-type': 'application/json', 'content-profile': 'brain', prefer: 'return=minimal' },
+    body: JSON.stringify({ attrs: { ...(node.attrs || {}), held_asked_at: at } }),
+  });
+  if (!res.ok) throw new Error(`could not mark a held ask (${res.status})`);
+}
+
 const HOME_TZ = () => env('HOME_TZ', 'America/Chicago');
 
 /** True in the few minutes before the 9:10 batch on the farm's clock, once a day per job. */
@@ -276,6 +335,7 @@ export async function runAll(now = new Date(), deps = {}) {
   await step('events', () => (deps.runEvents || runEvents)());
   await morning('learnleaf', 'learnleaf', () => (deps.runLearnleaf || runLearnleaf)());
   await morning('pool-freeze', 'freeze', () => (deps.runFreeze || runFreeze)());
+  await morning('brain-holds', 'holds', () => (deps.runHolds || runHolds)({ now }));
   await step('due', () => (deps.runDue || runDue)());
   return out;
 }

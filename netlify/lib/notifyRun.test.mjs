@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { itemsFor, learnleafNote, mergeItems, morningSlot, runAll, runDue, runEvents, runFreeze } from './notifyRun.mjs';
+import { holdsDue, itemsFor, learnleafNote, mergeItems, morningSlot, runAll, runDue, runEvents, runFreeze, runHolds } from './notifyRun.mjs';
 
 const ELI = '11111111-1111-4111-8111-111111111111';
 const SAM = '22222222-2222-4222-8222-222222222222';
@@ -116,8 +116,31 @@ test('a morning check that fails gives its day back so the next run retries', as
   const forgot = [];
   const out = await runAll(new Date('2026-12-02T14:50:00Z'), {
     once: async () => true, forget: async (job, day) => forgot.push([job, day]),
-    runEvents: async () => ({}), runDue: async () => ({}), runLearnleaf: async () => ({ ok: 1 }), runFreeze: async () => { throw new Error('open-meteo timeout'); },
+    runEvents: async () => ({}), runDue: async () => ({}), runLearnleaf: async () => ({ ok: 1 }), runFreeze: async () => { throw new Error('open-meteo timeout'); }, runHolds: async () => 0,
   });
   assert.deepEqual(out.freeze, { error: 'open-meteo timeout' });
   assert.deepEqual(forgot, [['pool-freeze', '2026-12-02']]);
+});
+
+test('Brain asks on hold for a week are asked about once per person, each piece of work once', async () => {
+  const now = new Date('2026-12-10T15:00:00Z');
+  const rows = [
+    { id: 'a1', owner_id: ELI, title: 'Get the chicken RFID readers working', attrs: { url: 'u/coop', held_at: '2026-12-03T10:00:00Z' } },
+    { id: 'a2', owner_id: ELI, title: 'Get chicken RFID readers working', attrs: { url: 'u/coop', held_at: '2026-12-03T10:00:00Z' } },
+    { id: 'b', owner_id: ELI, title: 'Set up Cortex', attrs: { held_at: '2026-11-20T10:00:00Z', held_asked_at: '2026-12-08T10:00:00Z' } }, // asked two days ago
+    { id: 'c', owner_id: ELI, title: 'Old', attrs: { held_at: '2026-11-01T10:00:00Z', cleared_at: '2026-11-02T10:00:00Z' } }, // Done since
+    { id: 'd', owner_id: ELI, title: 'New', attrs: { held_at: '2026-12-09T10:00:00Z' } }, // a day old
+  ];
+  const due = holdsDue(rows, now, 'https://hive.test');
+  assert.equal(due.length, 1);
+  assert.deepEqual(due[0].nodes.map((n) => n.id), ['a1', 'a2']);
+  assert.equal(due[0].note.title, 'Still on hold?');
+  assert.match(due[0].note.message, /^• Get the chicken RFID readers working\n/);
+  assert.equal(due[0].note.app, 'brain');
+  assert.equal(due[0].note.digest, true);
+
+  const marked = [];
+  const sent = await runHolds({ now, read: async () => rows, mark: async (n, at) => marked.push([n.id, at]), send: async () => ({ sent: 0, queued: 1 }) });
+  assert.equal(sent, 1);
+  assert.deepEqual(marked, [['a1', now.toISOString()], ['a2', now.toISOString()]]);
 });

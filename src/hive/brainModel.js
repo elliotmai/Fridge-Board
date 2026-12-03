@@ -123,6 +123,9 @@ export const STALE_MS = 3 * DAY;
 /* Events that say a chat carried on (its Claude reported again), so the person must have answered. */
 const QUIET = new Set(['learned', 'tool', 'subagent_start', 'subagent_stop', 'end']);
 
+/** When this work was put on hold (newest attrs.held_at across its nodes), in ms; 0 when it isn't. */
+export const heldSince = (members) => Math.max(0, ...members.map((m) => Date.parse(m.attrs?.held_at ?? '') || 0));
+
 /** One piece of work can report as two nodes (a thread's session and its connector chat): they share a link. */
 export const workKey = (n) => n?.attrs?.url || n?.id;
 
@@ -138,7 +141,10 @@ export const workKey = (n) => n?.attrs?.url || n?.id;
  *    (its Claude only reports after the person answered): Claude's move;
  *  - clearing an item (attrs.cleared_at on any of the work's nodes) after
  *    its YOU line makes it nothing;
- *  - with no owner at all, the node's own status says (waiting is YOU).
+ *  - with no owner at all, the node's own status says (waiting is YOU);
+ *  - an ask the person put on hold (attrs.held_at, newer than any Done) is
+ *    nobody's move for now: owner 'nothing' with `held: true`, so it leaves
+ *    Needs you and every count but never disappears (heldAsks lists it).
  */
 export function whoseMove(nodes, events) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -178,10 +184,12 @@ export function whoseMove(nodes, events) {
     }
     // With no What's Next to go on, a waiting status asks the person, until they mark it Done.
     const clearedAt = Math.max(...members.map((m) => Date.parse(m.attrs?.cleared_at ?? '') || 0));
+    const heldAt = heldSince(members);
     for (const n of members) {
       let o = owner;
       if (!o) o = n.status === 'waiting' && !clearedAt ? 'you' : n.status === 'waiting' || ENDED.has(n.status) ? 'nothing' : 'claude';
-      out.set(n.id, { owner: o, event: e });
+      if (o === 'you' && heldAt > clearedAt) out.set(n.id, { owner: 'nothing', held: true, heldAt: new Date(heldAt).toISOString(), event: e });
+      else out.set(n.id, { owner: o, event: e });
     }
   }
   return out;
@@ -196,18 +204,31 @@ export function whoseMove(nodes, events) {
  * Without `me`, anyone's. Newest first, with the planet it belongs to.
  */
 export function needsYou(nodes, events, me = null, now = Date.now()) {
+  return asks(nodes, events, me, now, false);
+}
+
+/**
+ * The asks this person put on hold: out of Needs you and every count, kept
+ * here until they bring one back or mark it Done. Each item also has
+ * `heldAt`. Newest ask first.
+ */
+export function heldAsks(nodes, events, me = null, now = Date.now()) {
+  return asks(nodes, events, me, now, true);
+}
+
+function asks(nodes, events, me, now, held) {
   const moves = whoseMove(nodes, events);
   const planets = new Map(system(nodes).flatMap((p) => p.moons.map((m) => [m.node.id, p.node])));
   const best = new Map();
   for (const n of nodes) {
     if (!MOON.has(n.kind) || (me && n.owner_id !== me)) continue;
     const m = moves.get(n.id);
-    if (m?.owner !== 'you') continue;
+    if (held ? !m?.held : m?.owner !== 'you') continue;
     // An ask is as old as its own YOU line, not the session's later chatter.
     const at = m.event?.at ?? n.last_seen_at;
     const stale = Boolean(at && now - Date.parse(at) > STALE_MS);
     const k = workKey(n);
-    const item = { node: n, line: m.event?.next_line ?? null, at, stale, planet: planets.get(n.id) ?? null };
+    const item = { node: n, line: m.event?.next_line ?? null, at, stale, planet: planets.get(n.id) ?? null, ...(held ? { heldAt: m.heldAt } : {}) };
     const had = best.get(k);
     // Show the node that asked (it holds the YOU line), else the most recent.
     const better = !had || (m.event && m.event.node_id === n.id && had.node.id !== m.event.node_id) ||

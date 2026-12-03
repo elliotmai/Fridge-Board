@@ -383,3 +383,35 @@ test('a waiting chat with no What\'s Next left in view still clears on Done; Fri
   assert.equal(p.length, 1);
   assert.equal(lb(p[0].node), 'Hive');
 });
+
+test('on hold: out of Needs you and its count, listed apart, back on resume, gone on Done', async () => {
+  const { needsYou: nv, heldAsks, whoseMove } = await import('./brainModel.js');
+  const base = [
+    { id: 'r', kind: 'repo', key: 'repo:a/b', title: 'a/b' },
+    { id: 'ts', kind: 'session', parent_id: 'r', owner_id: 'me', status: 'done', last_seen_at: '2026-12-03T10:00:00Z', attrs: { url: 'u1' } },
+    { id: 'tc', kind: 'chat', parent_id: 'r', owner_id: 'me', status: 'waiting', last_seen_at: '2026-12-03T10:00:00Z', attrs: { url: 'u1' } },
+    { id: 'x', kind: 'chat', parent_id: 'r', owner_id: 'me', status: 'waiting', last_seen_at: '2026-12-03T09:00:00Z' },
+  ];
+  const ev = [
+    { id: 1, node_id: 'tc', at: '2026-12-03T10:00:00Z', type: 'reply', next_owner: 'you', next_line: 'Plug in the coop readers' },
+    { id: 2, node_id: 'x', at: '2026-12-03T09:00:00Z', type: 'reply', next_owner: 'you', next_line: 'Pick a color' },
+  ];
+  const now = Date.parse('2026-12-03T12:00:00Z');
+  const hold = (ns, id, attrs) => ns.map((n) => (n.id === id ? { ...n, attrs: { ...n.attrs, ...attrs } } : n));
+  // Held on one twin: the whole piece of work is parked, even a later YOU line from it.
+  let ns = hold(base, 'ts', { held_at: '2026-12-03T11:00:00Z' });
+  const later = [...ev, { id: 3, node_id: 'tc', at: '2026-12-03T11:30:00Z', type: 'reply', next_owner: 'you', next_line: 'Plug in the coop readers' }];
+  assert.deepEqual(nv(ns, later, 'me', now).map((x) => x.node.id), ['x']);
+  const held = heldAsks(ns, later, 'me', now);
+  assert.deepEqual(held.map((x) => x.node.id), ['tc']);
+  assert.equal(held[0].heldAt, '2026-12-03T11:00:00.000Z');
+  assert.equal(whoseMove(ns, later).get('tc').owner, 'nothing');
+  assert.equal(whoseMove(ns, later).get('tc').held, true);
+  // Brought back (the hold taken off): it asks again.
+  assert.deepEqual(nv(base, later, 'me', now).map((x) => x.node.id), ['tc', 'x']);
+  assert.equal(heldAsks(base, later, 'me', now).length, 0);
+  // Done after the hold: in neither list.
+  ns = hold(ns, 'tc', { cleared_at: '2026-12-03T11:45:00Z' });
+  assert.deepEqual(nv(ns, later, 'me', now).map((x) => x.node.id), ['x']);
+  assert.equal(heldAsks(ns, later, 'me', now).length, 0);
+});

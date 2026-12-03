@@ -206,6 +206,7 @@ function Dashboard({ scale, demo }) {
           {T.you > L.filter((l) => l.owner === 'you').length && (
             <div className="tv-more">+{T.you - L.filter((l) => l.owner === 'you').length} more need you</div>
           )}
+          {T.held > 0 && <div className="tv-more held">{T.held} on hold</div>}
           {brain && !L.length && <div className="tv-empty">No Claude sessions running right now.</div>}
         </div>
         <div className="tv-feed">
