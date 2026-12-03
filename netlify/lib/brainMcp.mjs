@@ -26,6 +26,7 @@ import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } f
 import { KEY, brainRpc, hashKey, notifyMessage } from './brain.mjs';
 import { withHeadline } from './brainHeadline.mjs';
 import { ACTION_TOOLS, callAction, isActionTool } from './actions/index.mjs';
+import { loadNeeds } from './brainNeeds.mjs';
 
 export const MCP_PATH = '/api/brain/mcp';
 export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -285,7 +286,7 @@ Household members' Claudes can message each other:
 - When the person asks you to tell a housemate something, or to pass something on to their Claude, call message with the housemate's name. To answer a message, pass its id as reply_to.
 - A message is read by the other person's Claude, so write it as a short note to them, and never put secrets in it.
 
-When the person answers something another thread, session or chat asked them (its What's Next said YOU) but tells you instead, call answered with that work's link or project thread id, so it leaves their Needs you list, and pass the answer on to that thread if you can.
+When the person answers something another thread, session or chat asked them (its What's Next said YOU) but tells you instead, call answered with that work's link or project thread id, so it leaves their Needs you list, and pass the answer on to that thread if you can. needs_you lists everything waiting on them.
 
 The household's apps, as the person you're talking to (they see and change only what they could in the app):
 - Wander trips: wander_trips and wander_trip read them; wander_create_trip makes a new one (the person as owner, Wander friends as travelers); wander_add_travel, wander_add_stay, wander_add_event and wander_add_idea add to them. For a flight confirmation email or screenshot, find the trip by its dates and destination, then draft one leg per flight. If no trip fits, offer to create one first.
@@ -375,6 +376,13 @@ export const TOOLS = [
       },
     },
     annotations: { title: 'Recent Hive Brain activity', readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'needs_you',
+    title: 'What needs you',
+    description: "Everything waiting on this person, as their Hive Brain Needs you list shows it: each piece of work whose What's Next says YOU, not yet answered or marked Done, newest first, with a link to the thread or session and any links its ask gives. Asks they put on hold come separately. Read-only.",
+    inputSchema: { type: 'object', properties: {} },
+    annotations: { title: 'What needs you', readOnlyHint: true, openWorldHint: false },
   },
   {
     name: 'inbox',
@@ -561,6 +569,15 @@ export async function callTool(name, a, { call, h, headline = withHeadline }) {
       const next = e.next_owner ? ` · Next: ${e.next_owner.toUpperCase()}${e.next_line ? `: ${e.next_line}` : ''}` : '';
       return `- ${when(e.at)} · ${e.who} (${where}) · ${e.type}${e.touches ? ` → ${e.touches}` : ''}${e.summary ? `: ${e.summary}` : ''}${next}`;
     }).join('\n'));
+  }
+  if (name === 'needs_you') {
+    const r = await loadNeeds(call, h);
+    if (r.status === 401) throw new Revoked();
+    if (r.status !== 200) return text("Hive Brain couldn't read the Needs you list just now.", true);
+    const out = { open: r.open, held: r.held, as_of: new Date().toISOString() };
+    const lines = r.open.map((a) => `- ${a.title}${a.where ? ` (${a.where})` : ''}: ${a.line || 'waiting on you'}${a.link ? ` · ${a.link}` : ''}`);
+    const summary = r.open.length ? `${r.open.length} thing${r.open.length > 1 ? 's' : ''} need you${r.held.length ? ` (${r.held.length} on hold)` : ''}:\n${lines.join('\n')}` : `Nothing needs you${r.held.length ? ` (${r.held.length} on hold)` : ''}.`;
+    return { content: [{ type: 'text', text: JSON.stringify(out) }, { type: 'text', text: summary }], structuredContent: out };
   }
   if (name === 'inbox') {
     const rows = await rpc(call, 'key_inbox', { key_hash: h, all_too: a.all === true, max_rows: Number.isInteger(a.limit) ? a.limit : 20 });
