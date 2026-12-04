@@ -469,3 +469,28 @@ test('a project left with no work is not a planet', async () => {
   ];
   assert.deepEqual(system(ns).map((p) => p.node.key), ['repo:a/b']);
 });
+
+test('foldWaiting adds what changed and drops what no longer counts', async () => {
+  const { foldWaiting } = await import('./brainModel.js');
+  const now = Date.parse('2026-12-04T12:00:00Z');
+  const day = (d) => new Date(now - d * 86_400_000).toISOString();
+  const first = foldWaiting(null, {
+    nodes: [{ id: 'a', status: 'working', attrs: {} }],
+    events: [
+      { id: 1, node_id: 'a', at: day(1), type: 'reply', next_owner: 'you' },
+      { id: 2, node_id: 'a', at: day(10), type: 'prompt', next_owner: null },
+      { id: 3, node_id: 'a', at: day(10), type: 'reply', next_owner: 'you' },
+      { id: 4, node_id: 'a', at: day(70), type: 'reply', next_owner: 'you' },
+    ],
+  }, now);
+  assert.deepEqual([...first.events.keys()], [1, 3], 'old non-asks and anything over 60 days go');
+  const next = foldWaiting(first, {
+    nodes: [{ id: 'a', status: 'done', attrs: { cleared_at: day(0) } }, { id: 'b', status: 'idle', attrs: {} }],
+    events: [{ id: 5, node_id: 'a', at: day(0), type: 'answered', next_owner: 'claude' }],
+  }, now);
+  assert.equal(next.nodes.get('a').status, 'done');
+  assert.ok(next.nodes.get('a').attrs.cleared_at, 'the newest copy of a row wins');
+  assert.equal(next.nodes.size, 2);
+  assert.deepEqual([...next.events.keys()].sort(), [1, 3, 5]);
+  assert.equal(first.nodes.get('a').status, 'working', 'the earlier look is not changed');
+});

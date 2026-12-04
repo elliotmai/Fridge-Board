@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.04.1',
+    date: 'December 2026',
+    items: [
+      'Brain: Needs you loads and updates faster, and the number on the Brain icon now follows your answers within seconds.',
+    ],
+  },
+  {
     version: '2026.12.04',
     date: 'December 2026',
     items: [
