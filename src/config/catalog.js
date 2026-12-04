@@ -61,6 +61,8 @@ export const CATALOG = {
   calendar: { name: 'Calendar', color: '#2f5fb3', glyph: 'calendar', audience: 'anyone', native: true, blurb: 'Every Google calendar you have linked, and the household\'s shared ones, in one week view.' },
   // Tasks: Hive's own list, kept in step with Google Tasks on the accounts linked in Settings.
   hivetasks: { name: 'Tasks', color: '#b5473a', glyph: 'tasklist', audience: 'anyone', native: true, blurb: 'Your to-dos, kept in step with Google Tasks on every account you linked. Type one to add it.' },
+  // Notes: your own notes and checklists, private unless you share a note with the household.
+  notes: { name: 'Notes', color: '#2c7a54', glyph: 'note', audience: 'anyone', native: true, blurb: 'Notes and checklists with labels and search. Private until you share one with the household.' },
   // Workshop: Claude's side projects and ideas (brain.workshop), logged by Claude sessions through the Hive Brain connector.
   // You answer with taps. Also shown on the Hive TV.
   workshop: { name: 'Workshop', color: '#4b43b8', glyph: 'flask', audience: 'household', native: true, blurb: 'Side projects and ideas Claude is working on, with a tap to like one, pass, or make it real.' },
@@ -88,7 +90,7 @@ export const GROUPS = {
   Together: ['ourden', 'journal', 'sidequest'],
   Health: ['stimultrack', 'alcohol'],
   Money: ['finances'],
-  Plan: ['calendar', 'hivetasks'],
+  Plan: ['calendar', 'hivetasks', 'notes'],
   School: ['learnleaf'],
   Tools: ['brain', 'workshop', 'insights', 'muster', 'feedback', 'settings'],
 };
