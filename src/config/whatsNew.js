@@ -6,6 +6,18 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.04',
+    date: 'December 2026',
+    items: [
+      'Calendar, rebuilt: Day, Week, Month and Agenda views, a time grid with a live “now” line, and double bookings marked in red.',
+      'Type an event to add it: “lunch Fri 12 with Mom” becomes Friday at noon. Undo is one tap.',
+      'Drag your own events to a new time or day, and pull the bottom edge to change how long they run. On a phone, press and hold first.',
+      'Find time lists when everyone in the household is free. Shortcuts on a keyboard: D W M A for views, T for today, N for a new event, / to type one.',
+      'It opens instantly on what you saw last time, then updates.',
+      'Hive now offers to link the Google account you sign in with, right where you need it. One list of linked accounts is shared by Calendar, Tasks and Notes, so adding one anywhere adds it everywhere.',
+    ],
+  },
+  {
     version: '2026.12.03.25',
     date: 'December 2026',
     items: [

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, CalendarCheck, CaretLeft, CaretRight, ChartBar, Envelope, GoogleLogo, House, Key, Monitor, Users } from '@phosphor-icons/react';
 import { forgetUsage, setUsageOn, usageOn } from './usage';
+import { linkGoogle, loginToOffer } from './googleLink';
 import { ACCOUNT_COLORS } from './calendarModel';
 import { FEEDBACK_URL } from '@/config/app';
 import { useTheme } from '@/context/ThemeContext';
@@ -253,7 +254,7 @@ function Page({ id, ctx }) {
   if (id === 'household') return <HouseholdPage ctx={ctx} />;
   if (id === 'screen') return <ScreenPage ctx={ctx} />;
   if (id === 'google') return <GooglePage ctx={ctx} />;
-  if (id === 'gaccounts') return <GoogleAccountsPage />;
+  if (id === 'gaccounts') return <GoogleAccountsPage loginEmail={ctx.user?.email || ''} />;
   if (id === 'email') return <EmailPage ctx={ctx} />;
   if (id === 'notify') return <NotifyPage />;
   if (id === 'brain') return <BrainPage ctx={ctx} />;
@@ -751,7 +752,7 @@ function takeAccountsReturn() {
  * Each has a switch for whether the household sees it (off until you turn it
  * on), and its own Calendar and Tasks switches. The page never holds a token.
  */
-function GoogleAccountsPage() {
+function GoogleAccountsPage({ loginEmail = '' }) {
   const [state, setState] = useState({ loading: true });
   const [note, setNote] = useState(null);
   const [working, setWorking] = useState(null);
@@ -780,10 +781,10 @@ function GoogleAccountsPage() {
 
   const connect = async (hint) => {
     setWorking('connect');
-    const r = await callApi('/api/google/accounts/connect', { method: 'POST', body: hint ? { hint } : {} });
-    if (r.ok && r.data.url) { window.location.assign(r.data.url); return; }
+    const r = await linkGoogle(hint);
+    if (r.ok) return;
     setWorking(null);
-    setNote({ ok: false, text: r.data?.error || 'Couldn’t open Google. Try again.' });
+    setNote({ ok: false, text: r.error });
   };
   const change = async (a, patch) => {
     setWorking(a.id);
@@ -803,11 +804,19 @@ function GoogleAccountsPage() {
 
   const accounts = state.accounts || [];
   const needs = accounts.filter((a) => a.status === 'reconnect');
+  const offer = state.loading || state.error ? '' : loginToOffer(accounts, loginEmail);
   return (
     <>
-      <PageHead title="Linked Google accounts" intro="Link as many Google accounts as you like for Calendar and Tasks. Hive keeps each link going on its own. You choose, account by account, whether your household sees it." />
+      <PageHead title="Linked Google accounts" intro="Link as many Google accounts as you like. Every tool in Hive that uses Google (Calendar, Tasks, Notes) shares this one list, so an account you add here is there everywhere. Hive keeps each link going on its own. You choose, account by account, whether your household sees it." />
       {note && <p className={`auth-msg ${note.ok ? '' : 'bad'}`} role={note.ok ? 'status' : 'alert'}>{note.text}</p>}
       {state.error && <p className="auth-msg bad" role="alert">{state.error}</p>}
+      {offer && (
+        <div className="set-state" role="status">
+          <Dot tone="ok" />
+          <span className="set-text"><b>Link {offer}</b><small>It’s the account you sign in to Hive with. Link it once and Calendar, Tasks and Notes all use it.</small></span>
+          <button className="pill strong" disabled={working === 'connect'} onClick={() => connect(offer)}>Link it</button>
+        </div>
+      )}
       {needs.length > 0 && (
         <div className="set-state warn" role="status">
           <Dot tone="warn" />
