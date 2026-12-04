@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowFatLineUp, BatteryWarning, BeerStein, Brain, ChatsCircle, Cow, Cloud, CloudRain, CloudSun, Flask, Hammer, Heart, Lightbulb, Megaphone, Pulse, Sun, Ticket, Terminal, Television } from '@phosphor-icons/react';
+import { ArrowFatLineUp, BatteryWarning, BeerStein, Binoculars, Brain, ChatsCircle, Cow, Cloud, CloudRain, CloudSun, Hammer, Heart, Lightbulb, Megaphone, Pulse, Sun, Ticket, Terminal, Television } from '@phosphor-icons/react';
 import { callApi } from '@/data/api';
 import { demoMode } from '@/data/sources';
 import { useTick } from '@/hooks/useTick';
@@ -119,7 +119,7 @@ function Dashboard({ scale, demo }) {
   const extras = useExtras(!demo);
   const tickets = demo ? SAMPLE_TICKETS : extras.tickets;
   const shop = useWorkshop(!demo);
-  const bench = useMemo(() => ({ ...tvPanel(demo ? SAMPLE_WORKSHOP : shop.items, 4), paused: !demo && shop.paused }), [demo, shop.items, shop.paused]);
+  const bench = useMemo(() => ({ ...tvPanel(demo ? SAMPLE_WORKSHOP : shop.items, 4), paused: !demo && shop.paused, thinking: demo ? 'How small a robot can be and still be useful.' : shop.notes?.thinking || '' }), [demo, shop.items, shop.paused, shop.notes]);
   const drinks = demo ? 2 : extras.drinks;
   const [lit, setLit] = useState({}); // lane id → when it lit
   const solar = useRef(null); // the solar view's fire(planetId)
@@ -203,7 +203,7 @@ function Dashboard({ scale, demo }) {
           </div>
         )}
         {C.length > 0 && <CrawlCard crawls={C} />}
-        {bench.rows.length > 0 && <Bench bench={bench} />}
+        {(bench.rows.length > 0 || bench.thinking) && <Bench bench={bench} />}
         {brain && (
           <div className="tv-chips" aria-label="Today">
             <div className="tv-chip"><Terminal size={34} weight="duotone" /><b>{S.sessions}</b><span>sessions</span></div>
@@ -287,25 +287,26 @@ const ago = (at, now) => {
 /* Claude's workshop: what it is building or thinking about, in the sky's top-right corner. */
 const BENCH_ICON = { prototyping: Hammer, brainstorming: Lightbulb };
 function Bench({ bench }) {
-  const { rows, more, counts: c, paused } = bench;
+  const { rows, more, counts: c, paused, thinking } = bench;
   return (
     <div className="tv-bench" aria-label="Claude's workshop">
       <h3>
-        <Flask size={26} weight="duotone" /> Claude&apos;s workshop
-        <span className="n">{paused ? 'paused' : c.prototyping > 0 ? `${c.prototyping} building` : `${c.brainstorming} idea${c.brainstorming === 1 ? '' : 's'}`}</span>
+        <Binoculars size={28} weight="duotone" /> On my bench
+        <span className="n">{paused ? 'resting' : c.prototyping > 0 ? `${c.prototyping} building` : `${c.brainstorming} idea${c.brainstorming === 1 ? '' : 's'}`}</span>
       </h3>
+      {thinking && <div className="thinking"><i>Thinking about</i> {thinking}</div>}
       {rows.map((x) => {
         const Icon = BENCH_ICON[x.status] || Lightbulb;
         return (
           <div key={x.id} className={`row ${x.status}${x.reaction ? ` r-${x.reaction}` : ''}`}>
             <Icon size={28} weight="duotone" />
-            <div className="txt"><b>{x.title}</b><span>{x.status === 'prototyping' ? 'Building' : 'Brainstorming'}</span></div>
+            <div className="txt"><b>{x.title}</b><span>{x.status === 'prototyping' ? 'Building it' : 'Turning it over'}</span></div>
             {x.reaction === 'promote' && <ArrowFatLineUp size={26} weight="fill" className="tap" aria-label="Make it real" />}
             {x.reaction === 'like' && <Heart size={26} weight="fill" className="tap" aria-label="Liked" />}
           </div>
         );
       })}
-      {more > 0 && <div className="more">+{more} more in Workshop</div>}
+      {more > 0 && <div className="more">+{more} more on my list</div>}
     </div>
   );
 }
