@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { seal } from './finances.mjs';
-import { TaskError, createTask, deleteTask, pull, push, syncAll, taskFields } from './hiveTasks.mjs';
+import { TaskError, readOwner, createTask, deleteTask, pull, push, syncAll, taskFields } from './hiveTasks.mjs';
 
 process.env.HIVE_SIGNING_KEY = 'test-signing-key-for-tasks';
 process.env.GOOGLE_CLIENT_SECRET = 'test-secret';
@@ -38,8 +38,8 @@ function store(rows = []) {
     if (/update tasks.items set google_id/.test(sql)) { Object.assign(find(v[2]), { google_id: v[0], list_id: v[1], synced_at: new Date() }); return Promise.resolve([]); }
     if (/update tasks.items set synced_at = clock_timestamp\(\) where id/.test(sql)) { find(v[0]).synced_at = new Date(); return Promise.resolve([]); }
     if (/delete from tasks.items where id/.test(sql)) { db.rows = db.rows.filter((r) => r.id !== v[0]); return Promise.resolve([]); }
-    if (/select id, title, updated_at, synced_at from tasks.items where account_id/.test(sql)) {
-      return Promise.resolve(db.rows.filter((r) => r.account_id === v[0] && r.google_id === v[1]));
+    if (/select id, google_id, title, updated_at, synced_at from tasks.items where account_id/.test(sql)) {
+      return Promise.resolve(db.rows.filter((r) => r.account_id === v[0] && r.google_id));
     }
     if (/insert into tasks.items \(title, notes, due, done, done_at, account_id/.test(sql)) {
       db.rows.push({ id: `l${db.rows.length + 1}`, title: v[0], notes: v[1], due: v[2], done: v[3], done_at: v[4], account_id: v[5], list_id: v[6], google_id: v[7], synced_at: new Date(), updated_at: new Date(), deleted: false });
@@ -130,4 +130,17 @@ test('one account failing is a problem to show, not an error', async () => {
   const problems = await syncAll(store(), { f });
   assert.equal(problems.length, 1);
   assert.equal(problems[0].account, ACC.email);
+});
+
+test('a due date that the database returns as a Date still reads as a day', async () => {
+  const ctx = { as: async () => [{ id: 't1', title: 'Pay', due: new Date('2026-12-02T00:00:00.000Z'), done: false }] };
+  const [t] = await readOwner(ctx, { name: 'Eli', me: true });
+  assert.equal(t.due, '2026-12-02');
+});
+
+test('a task with a due date goes to Google as a valid date even when the database gives a Date', async () => {
+  const ctx = store([{ id: 'l1', title: 'Pay', due: new Date('2026-12-02T00:00:00.000Z'), updated_at: new Date(2000) }]);
+  const f = google();
+  await push(ctx, ACC, 'tok', { f });
+  assert.equal(f.state.tasks[0].due, '2026-12-02T00:00:00.000Z');
 });

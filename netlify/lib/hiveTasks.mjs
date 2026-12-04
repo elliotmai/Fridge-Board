@@ -61,12 +61,13 @@ export function taskFields(input, { partial = false } = {}) {
 const toGoogle = (t) => ({
   title: t.title,
   notes: t.notes || '',
-  due: t.due ? `${String(t.due).slice(0, 10)}T00:00:00.000Z` : null,
+  due: t.due ? `${dayOf(t.due)}T00:00:00.000Z` : null,
   status: t.done ? 'completed' : 'needsAction',
   ...(t.done ? {} : { completed: null }),
 });
 
-const dayOf = (v) => (v ? String(v).slice(0, 10) : null);
+// A date column comes back from the database as a Date (midnight UTC); Google sends an ISO string.
+const dayOf = (v) => (!v ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
 const iso = (d) => new Date(d).toISOString();
 
 /* ---------------------------------------------------------- reading -- */
@@ -192,6 +193,8 @@ export async function pull(ctx, account, token, { f = fetch } = {}) {
   const lists = (await g(f, token, 'GET', '/users/@me/lists?maxResults=100')).items || [];
   const cutoff = Date.now() - KEEP_DONE_DAYS * 864e5;
   let took = 0;
+  // One read of what Hive has, instead of one per Google task.
+  const have = new Map((await ctx.as((tx) => tx`select id, google_id, title, updated_at, synced_at from tasks.items where account_id = ${account.id} and google_id is not null`)).map((r) => [r.google_id, r]));
   for (const list of lists) {
     let page = '';
     for (let i = 0; i < 5; i++) {
@@ -199,7 +202,7 @@ export async function pull(ctx, account, token, { f = fetch } = {}) {
       if (page) q.set('pageToken', page);
       const body = await g(f, token, 'GET', `/lists/${encodeURIComponent(list.id)}/tasks?${q}`);
       for (const t of body.items || []) {
-        const [local] = await ctx.as((tx) => tx`select id, title, updated_at, synced_at from tasks.items where account_id = ${account.id} and google_id = ${t.id}`);
+        const local = have.get(t.id);
         const done = t.status === 'completed';
         const doneAt = done ? iso(t.completed || t.updated) : null;
         if (!local) {
@@ -252,6 +255,7 @@ export async function syncAll(ctx, { f = fetch, den } = {}) {
     try {
       await Promise.race([syncAccount(ctx, a, { f, den }), new Promise((_, no) => setTimeout(() => no(new Error('timed out')), 15000))]);
     } catch (e) {
+      console.warn('[tasks sync]', a.email, e.status || '', e.google || '', e.message);
       problems.push({ account: a.email, error: e.status === 409 ? 'Link this account again in Settings.' : 'Google didn’t answer.' });
     }
   }));
