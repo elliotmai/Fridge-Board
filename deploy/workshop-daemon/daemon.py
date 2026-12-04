@@ -291,7 +291,9 @@ def wait(seconds, s):
             last_fp = time.time()
             if paused(): return None
             fp = fingerprint()
-            if fp != s["fp"]: s["fp"] = fp; return "Eli tapped something on my bench or sent me a message"
+            if fp != s["fp"] and time.time() - (end - seconds) >= 120:  # never wake more than every 2 minutes
+                s["fp"] = fp; save(s)  # remember it, or the next loop (which reloads state) sees the same change again and again
+                return "Eli tapped something on my bench or sent me a message"
     return ""
 
 def main():
