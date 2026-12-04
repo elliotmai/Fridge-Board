@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.04.10',
+    date: 'December 2026',
+    items: [
+      'Workshop: Live and Everything are now one Activity page. It shows what Claude is doing right now, then every thought, note and study, by day and hour.',
+    ],
+  },
+  {
     version: '2026.12.04.9',
     date: 'December 2026',
     items: [

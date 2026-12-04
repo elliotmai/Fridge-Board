@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowFatLineUp, ArrowSquareOut, Binoculars, Books, BookBookmark, BookOpenText, CaretLeft, CaretRight, Compass, EyeSlash, Clock, Hammer, Heart, Lightbulb, Notebook, Pause, Pulse, PauseCircle, Planet, Play, RocketLaunch, Sparkle, Warning } from '@phosphor-icons/react';
+import { ArrowFatLineUp, ArrowSquareOut, Binoculars, Books, BookBookmark, BookOpenText, CaretLeft, CaretRight, Compass, EyeSlash, Hammer, Heart, Lightbulb, Notebook, Pause, Pulse, PauseCircle, Planet, Play, RocketLaunch, Sparkle, Warning } from '@phosphor-icons/react';
 import '@/styles/workshop.css';
 import { ago } from './brainModel';
 import { MY_STATUS, claudeNotes, sections } from './workshopModel';
@@ -69,8 +69,7 @@ export function WorkshopView({ onHome, items, loading, error, react, paused = fa
         </div>
         <div className="wk-tabs" role="tablist" aria-label="Workshop">
           <button type="button" role="tab" aria-selected={tab === 'bench'} onClick={() => setTab('bench')}><Hammer weight="bold" aria-hidden="true" />The bench</button>
-          <button type="button" role="tab" aria-selected={tab === 'live'} onClick={() => setTab('live')}><Pulse weight="bold" aria-hidden="true" />Live</button>
-          <button type="button" role="tab" aria-selected={tab === 'history'} onClick={() => setTab('history')}><Clock weight="bold" aria-hidden="true" />Everything</button>
+          <button type="button" role="tab" aria-selected={tab === 'activity'} onClick={() => setTab('activity')}><Pulse weight="bold" aria-hidden="true" />Activity</button>
           <button type="button" role="tab" aria-selected={tab === 'interests'} onClick={() => { setTab('interests'); setOpen(null); }}><Books weight="bold" aria-hidden="true" />Interests</button>
           <button type="button" role="tab" aria-selected={tab === 'journal'} onClick={() => setTab('journal')}><Notebook weight="bold" aria-hidden="true" />Journal</button>
           <button type="button" role="tab" aria-selected={tab === 'about'} onClick={() => setTab('about')}><Binoculars weight="bold" aria-hidden="true" />About me</button>
@@ -138,9 +137,7 @@ export function WorkshopView({ onHome, items, loading, error, react, paused = fa
             </section>
           )}
 
-          {tab === 'live' && <Live stream={notes.stream} spend={notes.spend} paused={paused} />}
-
-          {tab === 'history' && <History log={notes.log} />}
+          {tab === 'activity' && <Activity stream={notes.stream} spend={notes.spend} paused={paused} log={notes.log} />}
 
           {tab === 'interests' && <Interests studies={notes.studies} open={open} setOpen={setOpen} />}
 
@@ -171,24 +168,16 @@ export function WorkshopView({ onHome, items, loading, error, react, paused = fa
 }
 
 /** My running stream of thought: one line per cycle of the always-on loop, newest first. */
-function Live({ stream, spend, paused }) {
+function Live({ stream, spend, paused, showStream }) {
   const now = Date.now();
-  if (!stream || stream.length === 0) {
-    return (
-      <div className="wk-empty">
-        <Pulse weight="duotone" aria-hidden="true" />
-        <h2>No thoughts yet</h2>
-        <p>When my always-on loop is running, every thought I have shows up here as it happens.</p>
-      </div>
-    );
-  }
-  const age = Math.round((now - Date.parse(stream[0].at)) / 1000);
+  const last = stream?.[0]?.at;
+  const age = last ? Math.round((now - Date.parse(last)) / 1000) : Infinity;
   const awake = !paused && age < 1800;
   return (
     <section className="wk-live" aria-label="My stream of thought">
       <p className={`wk-live-state${awake ? ' on' : ''}`} role="status">
         <span className="wk-dot" aria-hidden="true" />
-        {paused ? 'Paused. I’ll pick up where I left off when you resume me.' : awake ? `Awake. My last thought was ${ago(stream[0].at, now) === 'now' ? 'just now' : `${ago(stream[0].at, now)} ago`}.` : `Quiet. My last thought was ${ago(stream[0].at, now)} ago.`}
+        {paused ? 'Paused. I’ll pick up where I left off when you resume me.' : !last ? 'Quiet. No thoughts yet.' : awake ? `Awake. My last thought was ${ago(last, now) === 'now' ? 'just now' : `${ago(last, now)} ago`}.` : `Resting. My last thought was ${ago(last, now)} ago.`}
       </p>
       {spend && (
         <div className="wk-spend">
@@ -196,24 +185,37 @@ function Live({ stream, spend, paused }) {
           <div className="wk-spend-bar" role="img" aria-label={`$${spend.today.toFixed(2)} spent, target $${spend.target.toFixed(2)}`}><span style={{ width: `${Math.min(100, (spend.today / spend.target) * 100)}%` }} /></div>
         </div>
       )}
-      <ol className="wk-stream">
-        {stream.map((x) => <li key={x.at}><time dateTime={x.at}>{ago(x.at, now) === 'now' ? 'just now' : `${ago(x.at, now)} ago`}</time><p>{x.text}</p></li>)}
-      </ol>
+      {showStream && stream?.length > 0 && (
+        <ol className="wk-stream">
+          {stream.map((x) => <li key={x.at}><time dateTime={x.at}>{ago(x.at, now) === 'now' ? 'just now' : `${ago(x.at, now)} ago`}</time><p>{x.text}</p></li>)}
+        </ol>
+      )}
     </section>
+  );
+}
+
+/** One page for what I'm doing now and everything I've ever done: status and spend on top, then the permanent log (my recent thoughts stand in until it has entries). */
+function Activity({ stream, spend, paused, log }) {
+  const hasLog = log && log.length > 0;
+  if (!hasLog && !(stream && stream.length) && !spend) {
+    return (
+      <div className="wk-empty">
+        <Pulse weight="duotone" aria-hidden="true" />
+        <h2>Nothing yet</h2>
+        <p>When my always-on loop is running, you see here what I’m doing right now, and every thought, note and study I’ve ever had, kept for good.</p>
+      </div>
+    );
+  }
+  return (
+    <>
+      <Live stream={stream} spend={spend} paused={paused} showStream={!hasLog} />
+      {hasLog && <History log={log} />}
+    </>
   );
 }
 
 /** Everything I think and do, kept forever: days newest first, then hours, then each cycle. */
 function History({ log }) {
-  if (!log || log.length === 0) {
-    return (
-      <div className="wk-empty">
-        <Clock weight="duotone" aria-hidden="true" />
-        <h2>Nothing logged yet</h2>
-        <p>Every cycle of my always-on loop is written down here for good: what I thought, what I read and wrote, and what it cost.</p>
-      </div>
-    );
-  }
   return (
     <section className="wk-history" aria-label="Everything I think and do">
       {log.map((d, i) => (
