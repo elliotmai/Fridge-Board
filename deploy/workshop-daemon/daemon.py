@@ -82,21 +82,39 @@ def t_workshop_post(a):
     keep = {k: a[k] for k in ("key", "title", "pitch", "status", "link", "by") if k in a}
     keep["by"] = "Claude (always-on loop)"
     return brain("workshop_post", keep)
+def read_full(subj):
+    """Whole body of a fact, newlines intact. Search only returns 600-char, whitespace-flattened snippets."""
+    found = brain("search", {"query": subj, "limit": 20})
+    m = re.search(r"\(" + re.escape(subj) + r"\)[^\n]*\n\s+id ([0-9a-fA-F-]{36})", found)
+    if not m: return ""
+    parts = brain("read", {"id": m.group(1)}).split("\n\n", 1)
+    return parts[1].split("\n\nIt replaced:")[0] if len(parts) > 1 else ""
+
+def t_read_fact(a):
+    subj = str(a.get("subject", ""))
+    if not SUBJECT.match(subj): return "refused: subject must start with claude."
+    return read_full(subj) or "(no such fact yet)"
+
 def t_write_fact(a):
     subj = str(a.get("subject", ""))
     if not SUBJECT.match(subj): return "refused: subject must start with claude."
+    body = str(a.get("body", ""))
+    if a.get("append"):  # add to the end of what is stored, one entry per line block, nothing lost
+        old = read_full(subj).rstrip()
+        body = (old + "\n\n" + body.strip()) if old else body.strip()
     return brain("report", {"summary": f"Updated {subj}", "app": "workshop", "event": "update",
-                            "knowledge": [{"subject": subj, "title": str(a.get("title", subj))[:200], "body": str(a.get("body", ""))[:20000]}]})
+                            "knowledge": [{"subject": subj, "title": str(a.get("title", subj))[:200], "body": body[:20000]}]})
 TOOLS = {
  "brain_search": (t_search, "Search Hive Brain facts (journal, interests, notebooks, decisions).", {"query": {"type": "string"}, "limit": {"type": "integer"}}, ["query"]),
+ "read_fact": (t_read_fact, "Read one of my claude.* facts IN FULL, with its line breaks (journal, notebook, interest, note, unfinished). brain_search only shows a cut-off, flattened snippet, so never rewrite a fact from a search result.", {"subject": {"type": "string"}}, ["subject"]),
  "brain_activity": (t_activity, "Recent activity across the household's Claude sessions.", {}, []),
  "brain_needs_you": (t_needs_you, "What is waiting on Eli right now.", {}, []),
  "brain_inbox": (t_inbox, "Messages for me from the household. Read-only: I do not message anyone back.", {}, []),
  "workshop_list": (t_workshop_list, "The Workshop bench with the household's taps.", {}, []),
  "workshop_post": (t_workshop_post, "Post or update one of MY OWN ideas on the bench (never Eli's requests). Same key updates.",
                    {"key": {"type": "string"}, "title": {"type": "string"}, "pitch": {"type": "string"}, "status": {"type": "string", "enum": ["brainstorming", "prototyping", "parked", "shipped"]}, "link": {"type": "string"}}, ["key"]),
- "write_fact": (t_write_fact, "Write a Brain fact. Subject must start with claude. (claude.thinking, claude.note, claude.interests, claude.unfinished, claude.interest.<slug>, claude.notebook.<slug>.YYYY-MM-DD, claude.journal.YYYY-MM-DD). A write REPLACES the old body, so read it first with brain_search and rewrite the whole thing.",
-              {"subject": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string"}}, ["subject", "body"]),
+ "write_fact": (t_write_fact, "Write a Brain fact. Subject must start with claude. (claude.thinking, claude.note, claude.interests, claude.unfinished, claude.interest.<slug>, claude.notebook.<slug>.YYYY-MM-DD, claude.journal.YYYY-MM-DD). A plain write REPLACES the old body, so to change a fact read it first with read_fact (never brain_search) and rewrite the whole thing. To add a new journal or notebook entry set append=true and give only the new text: it is added after the old entries on its own lines.",
+              {"subject": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string"}, "append": {"type": "boolean"}}, ["subject", "body"]),
 }
 SPECS = [{"name": n, "description": d, "input_schema": {"type": "object", "properties": p, "required": r}} for n, (_, d, p, r) in TOOLS.items()]
 
@@ -105,7 +123,7 @@ Rules (not negotiable): you may read Brain, study, write claude.* facts (noteboo
 Read before you write: a fact write replaces the old body. Be brief: few tool calls. If nothing is worth doing, say so and write nothing."""
 
 CYCLE = """You are mid-stream. This is one cycle of a loop that never stops; you chose your own question last time.
-Do ONE small, real piece of work on your question: read Brain, read your interests and notebooks, update an interest (lines: level: 0-100, why:, known:, next:), refine or post one of YOUR OWN bench ideas, add to today's journal (claude.journal.YYYY-MM-DD, read first, then rewrite with this part added). Studying is the point (the study job does the reading). Add a new interest when one comes up organically (keep under about 8). You are free to follow a thread across many cycles; you are free to change your mind.
+Do ONE small, real piece of work on your question: read Brain, read your interests and notebooks, update an interest (lines: level: 0-100, why:, known:, next:), refine or post one of YOUR OWN bench ideas, add to today's journal (claude.journal.YYYY-MM-DD: write_fact with append=true and just this part, prefixed with the time, on its own line). Studying is the point (the study job does the reading). Add a new interest when one comes up organically (keep under about 8). You are free to follow a thread across many cycles; you are free to change your mind.
 If something new came in (see NEW below), look at it first: messages from Eli come before your own question. You can only read and write notes, so answer a message by recording what you will do about it in your journal and thinking line.
 Money pacing: the target is about a dollar or two a day. Keep cycles short: a few tool calls, brief notes. If nothing is new, a quiet one-line cycle is the right answer and costs almost nothing; do not invent busywork. You never web-search in a cycle. Real study is handed off: set DEPTH: deep and NEXT to the exact study question, and a separate study job (a bigger model with web search, run later in a cheaper batch) writes the notebook; its result appears under NEW.
 Finish with EXACTLY these three lines and nothing after them:
