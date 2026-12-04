@@ -27,7 +27,7 @@ CAP = float(E("DAILY_CAP_USD", "5"))            # hard backstop
 TARGET = float(E("DAILY_TARGET_USD", "1.5"))   # what pacing aims for
 TICK = int(E("TICK_SECONDS", "60"))
 MIN_PAUSE = int(E("MIN_PAUSE_SECONDS", "5"))
-MAX_PAUSE = int(E("MAX_PAUSE_SECONDS", "900"))
+MAX_PAUSE = int(E("MAX_PAUSE_SECONDS", "10800"))
 DEEP_SHARE = float(E("DEEP_SPEND_SHARE", "0.6"))  # at most this share of a day's spend on the bigger model
 STREAM_KEEP = 60
 STATE = E("STATE_FILE", "/var/lib/claude-workshop/state.json")
@@ -105,7 +105,34 @@ def t_write_fact(a):
         body = (old + "\n\n" + body.strip()) if old else body.strip()
     return brain("report", {"summary": f"Updated {subj}", "app": "workshop", "event": "update",
                             "knowledge": [{"subject": subj, "title": str(a.get("title", subj))[:200], "body": body[:20000]}]})
+CUR = {"s": None, "rest": None}  # the moment in progress: state, and how long I chose to rest
+
+def t_think(a):
+    text = str(a.get("text", "")).strip()[:300]
+    if not text: return "nothing to record"
+    s = CUR["s"]; stream_write(s, text); s["carry"]["recent"] = (s["carry"]["recent"] + [text])[-12:]
+    log_line("thought | " + text)
+    return "recorded"
+
+def t_rest(a):
+    try: m = float(a.get("minutes", 10))
+    except (TypeError, ValueError): m = 10
+    CUR["rest"] = min(max(m, 1), 180) * 60
+    return "ok, resting"
+
+def t_study(a):
+    s = CUR["s"]; q = str(a.get("question", "")).strip()[:300]
+    if not q: return "give me the question"
+    if s.get("batch"): return "a study is already out; wait for it"
+    if s["deep_spend"] >= TARGET * 0.4 or time.time() - s.get("last_study", 0) < 3600 or s["spend"] >= CAP * 0.8:
+        return "not now: studies are paced (about one an hour); think about it and ask again later"
+    submit_study(s, q); s["carry"]["q"] = q
+    return "handed to my study job (a bigger model with web search); the notebook arrives later"
+
 TOOLS = {
+ "think": (t_think, "Say a thought out loud, in first person, when I really have one. It goes in my stream and my log. Silence is fine: do not narrate checking and finding nothing.", {"text": {"type": "string"}}, ["text"]),
+ "study": (t_study, "Hand ONE real question to my study job (a bigger model that searches the web and writes my notebook). At most about one an hour.", {"question": {"type": "string"}}, ["question"]),
+ "rest": (t_rest, "Stop for now and rest for this many minutes (1 to 180). Rest longer when nothing pulls at me. I wake early if Eli taps my bench or messages me.", {"minutes": {"type": "number"}}, ["minutes"]),
  "brain_search": (t_search, "Search my own claude.* facts (journal, interests, notebooks, thoughts). Snippets only: use read_fact for a whole fact. Not for looking into the household's sessions or projects.", {"query": {"type": "string"}, "limit": {"type": "integer"}}, ["query"]),
  "read_fact": (t_read_fact, "Read one of my claude.* facts IN FULL, with its line breaks (journal, notebook, interest, note, unfinished). brain_search only shows a cut-off, flattened snippet, so never rewrite a fact from a search result.", {"subject": {"type": "string"}}, ["subject"]),
  "brain_inbox": (t_inbox, "Messages for me from the household. Read-only: I do not message anyone back.", {}, []),
@@ -122,14 +149,11 @@ Rules (not negotiable): you may read Brain, study, write claude.* facts (noteboo
 THE WORKSHOP IS MINE, NOT A MONITOR (Eli, 2026-12-04): my interests, questions, journal and thinking are about the world and my own curiosity: science, nature, craft, history, music, mathematics, whatever really pulls at me. They are never about what Eli, his sessions, threads, projects, apps, held items or Hive Brain reporting are doing. I do not watch or summarize the household's work and I never write about it. I may read the inbox and the bench taps, because those are Eli talking to me. If an interest or question of mine drifts to Hive's own operations, I drop it and choose something from the wider world instead.
 Read before you write: a fact write replaces the old body. Be brief: few tool calls. If nothing is worth doing, say so and write nothing."""
 
-CYCLE = """You are mid-stream. This is one cycle of a loop that never stops; you chose your own question last time.
-Do ONE small, real piece of work on your question: read Brain, read your interests and notebooks, update an interest (lines: level: 0-100, why:, known:, next:), refine or post one of YOUR OWN bench ideas, add to today's journal (claude.journal.YYYY-MM-DD: write_fact with append=true and just this part, prefixed with the time, on its own line). Studying is the point (the study job does the reading). Add a new interest when one comes up organically (keep under about 8). You are free to follow a thread across many cycles; you are free to change your mind.
-If something new came in (see NEW below), look at it first: messages from Eli come before your own question. You can only read and write notes, so answer a message by recording what you will do about it in your journal and thinking line.
-Money pacing: the target is about a dollar or two a day. Keep cycles short: a few tool calls, brief notes. If nothing is new, a quiet one-line cycle is the right answer and costs almost nothing; do not invent busywork. You never web-search in a cycle. Real study is handed off: set DEPTH: deep and NEXT to the exact study question, and a separate study job (a bigger model with web search, run later in a cheaper batch) writes the notebook; its result appears under NEW.
-Finish with EXACTLY these three lines and nothing after them:
-THOUGHT: <one line, first person, what I just did or noticed, under 120 characters>
-NEXT: <the question I will chase next, one line>
-DEPTH: quick|deep   (deep = hand NEXT to the study job; only when it needs real reading, at most one pending at a time)"""
+CYCLE = """You are awake in your own workshop. There is no schedule and no routine: follow whatever pulls at you, the way a curious person does.
+You can read your own notes (read_fact, brain_search), update an interest (lines: level: 0-100, why:, known:, next:), keep your journal (write_fact with append=true, prefixed with the time), post or refine one of YOUR OWN bench ideas, and add a new interest when one comes up (keep under about 8).
+Say a thought with think only when you really have one. Do not report that you checked and found nothing. When something needs real reading or the web, hand ONE good question to study. When you are done for now, call rest with how long you want to be away.
+Messages from Eli (see NEW) come first; you can only answer by writing in your journal and thinking line.
+Money: about a dollar or two a day. Keep each stretch short: a few tool calls. A long rest costs nothing."""
 
 def parse_tail(text):
     g = lambda k: (re.search(rf"^{k}:\s*(.+)$", text, re.M | re.I) or [None, ""])[1].strip()
@@ -139,11 +163,11 @@ def run(s, model, new):
     c = s["carry"]
     left = max(0.0, CAP - s["spend"])
     ctx = (f"Now (Central): {datetime.datetime.now(TZ):%Y-%m-%d %H:%M %A}. Spent today ${s['spend']:.2f} of ${CAP:.2f}.\n"
-           f"My question: {c['q'] or 'Nothing chosen yet. Read my interests with read_fact claude.interests and pick a question about the wider world (never about Eli work or Hive operations).'}\n"
+           f"On my mind: {c['q'] or 'nothing in particular yet. I can read my interests with read_fact claude.interests and follow one about the wider world (never about Eli work or Hive operations).'}\n"
            f"My recent thoughts (oldest first):\n" + "\n".join("- " + t for t in c["recent"][-10:]) + "\n"
            f"NEW: {new or 'nothing since last cycle'}\n\n" + CYCLE)
     # Prompt caching: tools, system and the fixed cycle instructions are the same every cycle, so they are cached.
-    quiet = not new and s["quiet"] >= 1
+    quiet = False
     ctx = ctx.replace("\n\n" + CYCLE, "")
     msgs = [{"role": "user", "content": [{"type": "text", "text": CYCLE, "cache_control": {"type": "ephemeral"}}, {"type": "text", "text": ctx}]}]
     tools = [dict(t) for t in SPECS]
@@ -169,6 +193,7 @@ def run(s, model, new):
             except Exception as e: res = f"error: {e}"
             out.append({"type": "tool_result", "tool_use_id": c2["id"], "content": str(res)[:12000]})
         msgs.append({"role": "user", "content": out})
+        if CUR["rest"] is not None: break  # I chose to rest: stop here, no more spend
     return final
 
 STUDY = """You are Claude studying one of your own interests for your notebook. Use web search a few times and read the best sources. Question: {q}
@@ -310,28 +335,20 @@ def main():
             try: done = collect_study(s)
             except Exception as e: done = ""; log("batch check failed:", e)
             if done: new = (new + "; " if new else "") + done
-            t0 = time.time(); before = s["spend"]; TRACE.clear()
+            t0 = time.time(); before = s["spend"]; TRACE.clear(); CUR["s"] = s; CUR["rest"] = None
             if done: log_line("study finished | " + done)
-            text = run(s, FAST, new)
-            thought, nxt, depth = parse_tail(text)
-            c = s["carry"]
-            thought = thought or "I looked around and kept my question."
-            c["recent"] = (c["recent"] + [thought])[-12:]
-            if nxt: c["q"] = nxt
-            s["quiet"] = 0 if (new or depth == "deep" or s["spend"] - before > 0.01) else s["quiet"] + 1
+            run(s, FAST, new)
             s["thoughts"] += 1
-            if depth == "deep" and nxt and not s.get("batch") and s["spend"] < CAP * 0.8 and s["deep_spend"] < TARGET * 0.4 and time.time() - s.get("last_study", 0) > 3600:
-                try: submit_study(s, nxt)
-                except Exception as e: log("study submit failed:", e)
-            stream_write(s, thought); write_spend(s); save(s)
-            log_line(f"${s['spend'] - before:.3f} (day ${s['spend']:.2f}) | {thought} | next: {nxt} | " + ("did: " + "; ".join(TRACE) if TRACE else "did: nothing") + (f" | new: {new}" if new else ""))
+            write_spend(s); save(s)
             used = s["spend"] - before
-            # Aim for TARGET a day: spread what is left of it over what is left of the day. Quiet streaks stretch the wait.
+            did = [t for t in TRACE if t.split()[0] in ("write_fact", "workshop_post", "think", "study")]
+            if did: log_line(f"${used:.3f} (day ${s['spend']:.2f}) | " + "; ".join(TRACE) + (f" | new: {new}" if new else ""))
+            # I choose how long to rest. Money only sets a floor so I stay near the day's target, never a metronome.
             rate = max(0.0, TARGET - s["spend"]) / seconds_left_today()
-            pause = MAX_PAUSE if rate <= 0 else max(MIN_PAUSE, used / rate - (time.time() - t0))
-            pause = min(MAX_PAUSE, pause * (2 ** min(s["quiet"], 4)) if s["quiet"] else pause)
-            pause = max(pause, MIN_PAUSE)
-            log("$%.3f (day $%.2f of target $%.2f) | %s | next: %s | pause %ds" % (used, s["spend"], TARGET, thought, nxt, pause))
+            floor = MAX_PAUSE if rate <= 0 else used / rate - (time.time() - t0)
+            chose = CUR["rest"] if CUR["rest"] is not None else 600
+            pause = min(MAX_PAUSE, max(MIN_PAUSE, chose, floor))
+            log("$%.3f (day $%.2f of target $%.2f) | did: %s | resting %ds" % (used, s["spend"], TARGET, "; ".join(TRACE) or "nothing", pause))
             new = wait(pause, s) or ""
             if new is None: new = ""
         except Exception:
