@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { counts, ideasToday, latestIdea, sections, tvPanel } from './workshopModel.js';
+import { counts, ideasToday, latestIdea, sections } from './workshopModel.js';
 
 const w = (key, status, extra = {}) => ({ id: key, key, title: key, pitch: '', status, reaction: null, updated_at: '2026-12-03T10:00:00Z', ...extra });
 
@@ -19,15 +19,6 @@ test('sections group by status, promoted then liked first, turned-down last', ()
 test('counts ignore turned-down ideas', () => {
   const c = counts([w('a', 'parked'), w('b', 'parked', { reaction: 'not_interested' }), w('c', 'shipped', { reaction: 'like' }), w('d', 'prototyping', { reaction: 'promote' })]);
   assert.deepEqual(c, { prototyping: 1, brainstorming: 0, parked: 1, shipped: 1, promote: 1, like: 1 });
-});
-
-test('the TV panel shows moving ideas only, promoted first, capped', () => {
-  const items = [w('p1', 'prototyping'), w('b1', 'brainstorming', { reaction: 'promote' }), w('b2', 'brainstorming'), w('x', 'parked'), w('y', 'brainstorming', { reaction: 'not_interested' }), w('b3', 'brainstorming'), w('b4', 'brainstorming')];
-  const t = tvPanel(items, 3);
-  assert.deepEqual(t.rows.map((r) => r.key), ['b1', 'p1', 'b2']);
-  assert.equal(t.more, 2);
-  assert.equal(tvPanel([]).any, false);
-  assert.equal(tvPanel([w('x', 'parked')]).any, true);
 });
 
 import { claudeNotes } from './workshopModel.js';

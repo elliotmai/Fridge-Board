@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowFatLineUp, BatteryWarning, BeerStein, Binoculars, Brain, ChatsCircle, Cow, Cloud, CloudRain, CloudSun, Hammer, Heart, Flask, Lightbulb, Megaphone, Pulse, Sun, Ticket, Terminal, Television } from '@phosphor-icons/react';
+import { BatteryWarning, BeerStein, Brain, ChatsCircle, Cow, Cloud, CloudRain, CloudSun, Flask, Lightbulb, Megaphone, Pulse, Sun, Ticket, Terminal, Television } from '@phosphor-icons/react';
 import { callApi } from '@/data/api';
 import { demoMode } from '@/data/sources';
 import { useTick } from '@/hooks/useTick';
@@ -7,7 +7,7 @@ import { householdMessage, pairAsScreen, supabase, useHiveUser } from './account
 import { BRAIN_PING, useBrain } from './brainData';
 import { SAMPLE_TICKETS, SAMPLE_WORKSHOP, useDemoBrain } from './tvDemo';
 import { useWorkshop } from './workshopData';
-import { ideasToday, latestIdea, tvPanel } from './workshopModel';
+import { ideasToday, latestIdea } from './workshopModel';
 import { SolarCanvas } from './SolarCanvas';
 import { signals, useLiveBoard } from './widgets';
 import { askKeys, chimeFor, claudeLimit, compactCount, crawlLine, crawls, drift, feed, fireFor, isNight, laneFor, lanes, planets, stats, tally, ticker, tvClock } from './tvModel';
@@ -22,9 +22,8 @@ import '@/styles/tv.css';
  * same on any TV. Left: the brain's solar system, live, with the household's
  * numbers in its corner. Right: a lane per running session with its pulse,
  * and the brain feed. Top: whose move it is (you / claude / done), weather
- * and the clock. Bottom: the notice ticker. In the sky's top-right corner, a
- * Workshop card lists the side projects and ideas Claude is working on
- * (the Workshop tool; Eli's taps on his phone show here at once). When something reports, its
+ * and the clock. Bottom: the notice ticker, which carries Claude's latest
+ * Workshop idea and what it is thinking about. When something reports, its
  * planet fires, its lane lights up and the feed gets the line.
  *
  * It signs in as a household screen (a pairing code from an owner's Hive,
@@ -119,7 +118,6 @@ function Dashboard({ scale, demo }) {
   const extras = useExtras(!demo);
   const tickets = demo ? SAMPLE_TICKETS : extras.tickets;
   const shop = useWorkshop(!demo);
-  const bench = useMemo(() => ({ ...tvPanel(demo ? SAMPLE_WORKSHOP : shop.items, 4), paused: !demo && shop.paused, thinking: demo ? 'How small a robot can be and still be useful.' : shop.notes?.thinking || '' }), [demo, shop.items, shop.paused, shop.notes]);
   const drinks = demo ? 2 : extras.drinks;
   const [lit, setLit] = useState({}); // lane id → when it lit
   const solar = useRef(null); // the solar view's fire(planetId)
@@ -137,11 +135,13 @@ function Dashboard({ scale, demo }) {
   const S = useMemo(() => stats(nodes, events, brain?.knowledge || [], now), [nodes, events, brain, now]);
   const sig = useMemo(() => signals(board, date), [board, Math.floor(now / 60_000)]); // eslint-disable-line react-hooks/exhaustive-deps
   const ideas = demo ? SAMPLE_WORKSHOP : shop.items;
-  const newestIdea = useMemo(() => latestIdea(ideas)?.title || null, [ideas]);
+  const resting = !demo && shop.paused; // Claude's wake-ups are paused: no workshop news
+  const newestIdea = useMemo(() => (resting ? null : latestIdea(ideas)?.title || null), [ideas, resting]);
+  const thinking = resting ? '' : demo ? 'How small a robot can be and still be useful.' : shop.notes?.thinking || '';
   const ideaCount = useMemo(() => ideasToday(ideas, now), [ideas, Math.floor(now / 60_000)]); // eslint-disable-line react-hooks/exhaustive-deps
   const notices = useMemo(() => ticker({
-    weather: board?.weather, choresLeft: sig.choresLeft, idea: newestIdea, now: date,
-  }), [board, sig, newestIdea]); // eslint-disable-line react-hooks/exhaustive-deps
+    weather: board?.weather, choresLeft: sig.choresLeft, idea: newestIdea, thinking, now: date,
+  }), [board, sig, newestIdea, thinking]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Something reported: fire its planet, light its lane.
   useEffect(() => {
@@ -205,7 +205,6 @@ function Dashboard({ scale, demo }) {
           </div>
         )}
         {C.length > 0 && <CrawlCard crawls={C} />}
-        {(bench.rows.length > 0 || bench.thinking) && <Bench bench={bench} />}
         {brain && (
           <div className="tv-chips" aria-label="Today">
             <div className="tv-chip"><Terminal size={34} weight="duotone" /><b>{compactCount(S.sessions)}</b><span>sessions</span></div>
@@ -287,33 +286,6 @@ const ago = (at, now) => {
  * database pings the private topic 'tv-drinks:<owner>' (no drink in it) on
  * any drink write (supabase/migrations/20261203060000_tv_drink_pings.sql).
  */
-/* Claude's workshop: what it is building or thinking about, in the sky's top-right corner. */
-const BENCH_ICON = { prototyping: Hammer, brainstorming: Lightbulb };
-function Bench({ bench }) {
-  const { rows, more, counts: c, paused, thinking } = bench;
-  return (
-    <div className="tv-bench" aria-label="Claude's workshop">
-      <h3>
-        <Binoculars size={28} weight="duotone" /> On my bench
-        <span className="n">{paused ? 'resting' : c.prototyping > 0 ? `${c.prototyping} building` : `${c.brainstorming} idea${c.brainstorming === 1 ? '' : 's'}`}</span>
-      </h3>
-      {thinking && <div className="thinking"><i>Thinking about</i> {thinking}</div>}
-      {rows.map((x) => {
-        const Icon = BENCH_ICON[x.status] || Lightbulb;
-        return (
-          <div key={x.id} className={`row ${x.status}${x.reaction ? ` r-${x.reaction}` : ''}`}>
-            <Icon size={28} weight="duotone" />
-            <div className="txt"><b>{x.title}</b><span>{x.status === 'prototyping' ? 'Building it' : 'Turning it over'}</span></div>
-            {x.reaction === 'promote' && <ArrowFatLineUp size={26} weight="fill" className="tap" aria-label="Make it real" />}
-            {x.reaction === 'like' && <Heart size={26} weight="fill" className="tap" aria-label="Liked" />}
-          </div>
-        );
-      })}
-      {more > 0 && <div className="more">+{more} more on my list</div>}
-    </div>
-  );
-}
-
 /* One breed at a time; when several are crawling, show each for a few seconds in turn. */
 const CRAWL_TURN_MS = 8000;
 function CrawlCard({ crawls: list }) {
