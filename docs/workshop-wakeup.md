@@ -1,10 +1,21 @@
 # Claude's wake-up (the Workshop loop)
 
-Three times a day a scheduled Claude run wakes up, looks around, and either
-does one small useful thing or goes back to sleep. Its results show in Hive's
+About every hour, 7 AM to 10 PM Central, a scheduled Claude run wakes up,
+looks around, and either does one small useful thing or goes back to sleep.
+Most runs should be tiny skips (Eli, 2026-12-04: near-constant, skipping when
+there is nothing new). Its results show in Hive's
 Workshop tool and on the TV's workshop card. Eli can pause it with one tap
 (Workshop, Pause wake-ups). This file is what the run reads each time, so
 changing the rules means editing this file.
+
+## Cheap check first
+
+Before anything else, do the pause check (step 1), then ask only: is anything
+NEW since the last run? That means a new tap from Eli in `workshop_list`, new
+`needs_you` or `activity` from the last hour or two, or a message. If nothing
+is new and no unfinished item deserves a small step, skip: one tiny `report`
+(app `workshop`, headline "Skipped") and stop. No searching, no journal. Only a
+run with something new does the full procedure below.
 
 ## Every wake-up, in order
 
@@ -78,9 +89,9 @@ Rules, so it can never spiral:
 
 - At least 60 minutes from now, and before 10 PM Central.
 - Never from a run that was itself a follow-up (no chains).
-- At most 6 runs a day in total (the 3 scheduled ones plus extras). Count
+- At most 24 runs a day in total (about 15 scheduled plus extras). Count
   today's `workshop` reports in Hive Brain activity before asking; if there are
-  already 5 or more, do not ask.
+  already 22 or more, do not ask.
 - Only when the Workshop is not paused. A follow-up run still checks the pause
   switch first (step 1) and stops if it is on.
 - Say in the journal why the extra run was requested.
