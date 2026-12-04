@@ -207,5 +207,12 @@ do $$ begin
   assert brain.mark_idle() >= 1, 'marked';
   assert (select status from brain.nodes where key = 'session:sam1') = 'idle', 'idle after 30 quiet minutes';
 end $$;
+
+-- A body keeps its line breaks, and still has secrets cleaned out of it.
+do $$ begin
+  assert brain.clip_body(E'one\ntwo\n\nthree', 100) = E'one\ntwo\n\nthree', 'line breaks kept';
+  assert brain.clip_body(E'a\nsk-ant-abcdefgh12345\nb', 100) = E'a\n[redacted]\nb', 'secrets still redacted per line';
+  assert brain.clip(E'one\ntwo', 100) = 'one two', 'titles stay one line';
+end $$;
 \o
 \echo brain: ok
