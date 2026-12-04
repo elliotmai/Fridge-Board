@@ -268,6 +268,42 @@ export function rename(layout, folderKey, name) {
   return l;
 }
 
+/**
+ * Make a folder from these apps (two or more, on the grid or already in a
+ * folder). It takes the spot of the first one that was on the grid, else the
+ * start of the grid. Apps in the dock come out of it.
+ */
+export function createFolder(layout, appKeys, name = 'Folder') {
+  const keys = [...new Set(appKeys)].filter((k) => locate(layout, k)?.item.k === 'app');
+  if (keys.length < 2) return layout;
+  let l = clone(layout);
+  const spot = l.grid.findIndex((i) => i.k === 'app' && keys.includes(i.key));
+  const before = spot < 0 ? 0 : l.grid.slice(0, spot).filter((i) => !(i.k === 'app' && keys.includes(i.key))).length;
+  for (const k of keys) l = detach(l, k)[0];
+  l.grid.splice(before, 0, folder(`f:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`, name.trim() || 'Folder', keys));
+  return tidy(l);
+}
+
+/** Put an app into an existing folder (from the home screen, the dock, or another folder). */
+export function addToFolder(layout, folderKey, appKey) {
+  const f = layout.grid.find((i) => i.key === folderKey && i.k === 'folder');
+  const from = locate(layout, appKey);
+  if (!f || !from || from.item.k !== 'app' || f.apps.includes(appKey)) return layout;
+  const [l] = detach(layout, appKey);
+  const i = l.grid.findIndex((x) => x.key === folderKey);
+  l.grid[i] = { ...l.grid[i], apps: [...l.grid[i].apps, appKey] };
+  return tidy(l);
+}
+
+/** Delete a folder, not its apps: they go back on the home screen in its place. */
+export function deleteFolder(layout, folderKey) {
+  const l = clone(layout);
+  const i = l.grid.findIndex((x) => x.key === folderKey && x.k === 'folder');
+  if (i < 0) return layout;
+  l.grid.splice(i, 1, ...l.grid[i].apps.map(app));
+  return tidy(l);
+}
+
 /** Add an app to the home screen, at `index` in the grid (default: the end). */
 export function addApp(layout, key, index) {
   if (placedApps(layout).has(key)) return layout;

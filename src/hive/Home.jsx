@@ -3,7 +3,7 @@ import { Equals, Minus } from '@phosphor-icons/react';
 import { CATALOG, GROUPS, appIds, appLook, folderName, opensInTab } from '@/config/catalog';
 import { isWidgetLike, locate, merge, move, pack, placedApps, remove, setPageBreak, setStack, setWidgetSize } from './layout';
 import { Fallback, GLYPHS, UI } from './glyphs';
-import { columnsFor, iconPx, rowPx } from './look';
+import { gridFor } from './look';
 import { ContextMenu } from './Menu';
 import { prefersReducedMotion, usePager, velocity } from './pager';
 import { glance, smartPick } from './smart';
@@ -13,7 +13,7 @@ import { useIsPhone } from '@/hooks/useMedia';
 import { hello } from '@/lib/faceSwitch';
 
 const HOLD_MS = 420; // press and hold: menu (or edit mode on empty space)
-const MERGE_MS = 420; // rest on an icon's middle this long to make a folder (or a stack)
+const MERGE_MS = 380; // rest on an icon's middle this long to make a folder (or a stack)
 const MOVE_MS = 160; // rest beside an icon this long to move there
 const PAGE_MS = 520; // rest at the screen edge this long to turn the page
 const SLOP = 9; // px of movement that still counts as a tap
@@ -124,7 +124,7 @@ function sameHome(a, b) {
 
 function HomeScreen({
   layout, setLayout, data, now, sig, editing, setEditing, look, badges = {}, dark,
-  onOpen, onOpenFolder, onAdd, onCustomize, onSearch, onEditIcon, onEditStack, onStackWith, onAddToHome, onSetExternal, onClock, account, greet,
+  onOpen, onOpenFolder, onAdd, onCustomize, onNewFolder, onSearch, onEditIcon, onEditStack, onStackWith, onAddToHome, onSetExternal, onClock, account, greet,
 }) {
   const custom = layout.custom || {};
   const [drag, setDrag] = useState(null); // { key, w, h, mergeKey }
@@ -142,23 +142,13 @@ function HomeScreen({
   const editingRef = useRef(editing);
   editingRef.current = editing;
 
-  const icon = iconPx(box.w, look);
   const padX = box.w >= 760 ? 36 : 18;
-  const cols = columnsFor(Math.max(0, box.w - padX * 2), look);
-  const row = rowPx(icon, look);
-  // Only as many rows as truly fit: squeezing in more makes tiles spill into each other.
-  const rows = Math.max(1, Math.floor((box.h - 16) / row));
+  // Fixed columns and rows for this size of screen; only the icon size flexes (see gridFor).
+  const { cols, rows, icon } = gridFor(Math.max(0, box.w - padX * 2), box.h, look);
   const pages = useMemo(() => (box.h ? pack(layout.grid, cols, rows) : [[]]), [layout.grid, cols, rows, box.h]);
   const total = pages.length + (look.library ? 1 : 0);
   const pager = usePager(total, { wallpaper: () => homeRef.current?.parentElement?.querySelector('.wallpaper') });
   const pageNo = pager.page;
-  // A page that isn't full shares out the spare height (rows up to 1.7x), so a
-  // wall display isn't half empty: widgets grow and show more.
-  const rowsShown = (pg) => {
-    const used = pg.length ? Math.max(...pg.map((c) => c.row + c.h - 1)) : rows;
-    return Math.min(rows, Math.max(used, Math.ceil((box.h - 16) / (row * 1.7))));
-  };
-
   // Fit the grid to the screen: measure the pager, then pick columns and rows.
   useLayoutEffect(() => {
     const el = pager.view.current;
@@ -382,7 +372,7 @@ function HomeScreen({
       const target = locate(l, tk);
       const r = (tile.querySelector('.icon, .widget') || tile).getBoundingClientRect();
       const widgetish = isWidgetLike(from.item) && target && isWidgetLike(target.item);
-      const mx = widgetish ? 0.22 : 0.3, my = widgetish ? 0.24 : 0.32;
+      const mx = widgetish ? 0.22 : 0.4, my = widgetish ? 0.24 : 0.42;
       const inMiddle = Math.abs(x - (r.left + r.width / 2)) < r.width * mx && Math.abs(y - (r.top + r.height / 2)) < r.height * my;
       const canMerge = widgetish || (from.item.k === 'app' && target && !target.folder && !isWidgetLike(target.item));
       if (canMerge && inMiddle) intent = { type: 'merge', key: tk, sig: `m:${tk}` };
@@ -617,6 +607,7 @@ function HomeScreen({
         {editing ? (
           <>
             <button className="pill" onClick={onAdd}><UI.plus />Add</button>
+            <button className="pill" onClick={onNewFolder}><UI.folder />Folder</button>
             <button className="pill" onClick={onCustomize}><UI.palette />Customize</button>
             <span className="grow" />
             <button className="pill strong" onClick={() => setEditing(false)}>Done</button>
@@ -638,7 +629,7 @@ function HomeScreen({
           {pages.map((pg, p) => (
             <section className="page" key={p} data-zone="grid" data-page={p} data-last={pg.length ? Math.max(...pg.map((c) => c.index)) : -1}
               aria-label={`Page ${p + 1} of ${pages.length}`}>
-              <div className="page-grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rowsShown(pg)}, minmax(0, 1fr))` }}>
+              <div className="page-grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}>
                 {pg.map((c) => tile(c.item, 'grid', c.index, { gridColumn: `${c.col} / span ${c.w}`, gridRow: `${c.row} / span ${c.h}` }))}
               </div>
             </section>

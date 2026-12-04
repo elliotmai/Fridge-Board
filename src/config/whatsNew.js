@@ -18,6 +18,14 @@ export const WHATS_NEW = [
     ],
   },
   {
+    version: '2026.12.03.26',
+    date: 'December 2026',
+    items: [
+      'Home screen: every page now has the same number of rows every time you open Hive, on any screen size, so the last row no longer jumps to page two. Icons shrink to fit instead.',
+      'Folders: tap Edit, then Folder to make one (name it, tick the apps), or drag one app onto another. Open a folder while editing to rename it, add apps, take apps out, or delete it.',
+    ],
+  },
+  {
     version: '2026.12.03.25',
     date: 'December 2026',
     items: [
