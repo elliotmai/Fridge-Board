@@ -492,7 +492,7 @@ export function Hive() {
       {(view === 'calendar' || side === 'calendar') && (
         // data-private: usage tracking never names what's tapped in here (public/hive-track.js); event titles are personal.
         <div className={`hive-view calendar-view${paneOf('calendar') ? ` pane-${paneOf('calendar')}` : ''}`} data-app-view="calendar" data-private="">
-          <Suspense fallback={null}><Calendar onHome={toolHome('calendar')} signedIn={!!user} /></Suspense>
+          <Suspense fallback={null}><Calendar onHome={toolHome('calendar')} signedIn={!!user} loginEmail={user?.email || ''} /></Suspense>
         </div>
       )}
 

@@ -1,151 +1,323 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowClockwise, CalendarBlank, CaretLeft, CaretRight, MapPin, Plus, Trash, UsersThree, Warning, X } from '@phosphor-icons/react';
+import { ArrowClockwise, CalendarBlank, CaretLeft, CaretRight, Plus, Sparkle, Trash, UsersThree, Warning, X } from '@phosphor-icons/react';
 import '@/styles/calendar.css';
 import { callApi } from '@/data/api';
 import { OPEN_ACCOUNT } from '@/components/board/bits';
-import { iso, md, startOf } from '@/lib/dates';
-import { accountsIn, addDays, colorOf, formFor, groupByDay, payloadOf, spanLabel, weekRange, weekStart, weekTitle } from './calendarModel';
+import { iso, startOf } from '@/lib/dates';
+import { Agenda, MonthGrid, TimeGrid } from './CalendarViews';
+import { linkGoogle, loginToOffer } from './googleLink';
+import {
+  VIEWS, accountsIn, colorOf, conflictsIn, formFor, formFromQuick, freeTogether, minLabel, parseQuick, payloadOf,
+  peopleIn, rangeFor, stepAnchor, toInput, viewTitle,
+} from './calendarModel';
 
 /**
  * Calendar: every Google calendar from the accounts you linked in Settings,
- * for one week at a time. Your own accounts always show; another person's
- * show only when they turned "Household can see this account" on, and only
- * if you ask for the household. You can add events, and change or delete
- * the ones on your own accounts' calendars (netlify/functions/calendar.mjs).
+ * as a day, week, month or agenda. Your own accounts always show; another
+ * person's show only when they turned "Household can see this account" on,
+ * and only if you ask for the household (netlify/functions/calendar.mjs).
+ *
+ *  - Type a line ("lunch Fri 12 with Mom") and press Enter to add it.
+ *  - Drag your own events to move them, or pull the bottom edge to resize.
+ *  - "Find time" lists when everyone you pick is free.
+ *  - The last answer is kept on this device, so it opens instantly.
  *
  * The whole view sits in [data-private] (Hive.jsx), so usage tracking never
  * names what's tapped here.
  */
+const store = {
+  get: (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage may be blocked */ } },
+};
 const HOUSEHOLD_KEY = 'hive.calendar.household';
-const remembered = () => { try { return localStorage.getItem(HOUSEHOLD_KEY) !== '0'; } catch { return true; } };
-const remember = (v) => { try { localStorage.setItem(HOUSEHOLD_KEY, v ? '1' : '0'); } catch { /* storage may be blocked */ } };
+const VIEW_KEY = 'hive.calendar.view';
+const CACHE_KEY = 'hive.calendar.cache';
 
 const openLinked = () => window.dispatchEvent(new CustomEvent(OPEN_ACCOUNT, { detail: { page: 'gaccounts' } }));
+const isNarrow = () => typeof window !== 'undefined' && window.matchMedia?.('(max-width: 700px)').matches;
+const ZONE = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return 'UTC'; } };
 
-export function Calendar({ onHome, signedIn }) {
-  const [start, setStart] = useState(() => weekStart(new Date()));
-  const [household, setHousehold] = useState(remembered);
-  const [state, setState] = useState({ loading: true });
+const cacheRead = (key) => { try { return JSON.parse(store.get(CACHE_KEY, '{}'))[key] || null; } catch { return null; } };
+const cacheWrite = (key, data) => {
+  try {
+    const all = JSON.parse(store.get(CACHE_KEY, '{}'));
+    all[key] = { at: Date.now(), events: data.events, problems: data.problems, accounts: data.accounts };
+    const keep = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 8);
+    store.set(CACHE_KEY, JSON.stringify(Object.fromEntries(keep)));
+  } catch { /* cache is a nicety */ }
+};
+
+export function Calendar({ onHome, signedIn, loginEmail = '' }) {
+  const [view, setView] = useState(() => { const v = store.get(VIEW_KEY, ''); return VIEWS.includes(v) ? v : (isNarrow() ? 'day' : 'week'); });
+  const [anchor, setAnchor] = useState(() => startOf(new Date()));
+  const [household, setHousehold] = useState(() => store.get(HOUSEHOLD_KEY, '1') !== '0');
   const [hidden, setHidden] = useState(() => new Set());
-  const [sheet, setSheet] = useState(null); // { event } to edit, { day } to add
-  const [note, setNote] = useState(null);
+  const [sheet, setSheet] = useState(null); // { event } to edit, { day } or { prefill } to add
+  const [note, setNote] = useState(null); // { text, undo? }
+  const [quick, setQuick] = useState('');
+  const [finder, setFinder] = useState(false);
+  const [narrow, setNarrow] = useState(isNarrow);
+  const [linked, setLinked] = useState(null); // the linked Google accounts, shared with every tool
+  const [skipped, setSkipped] = useState(() => store.get('hive.calendar.skipLogin', '') === loginEmail);
   const live = useRef(true);
+  const quickRef = useRef(null);
   useEffect(() => () => { live.current = false; }, []);
+  useEffect(() => {
+    const m = window.matchMedia?.('(max-width: 700px)');
+    if (!m) return undefined;
+    const on = () => setNarrow(m.matches);
+    m.addEventListener?.('change', on);
+    return () => m.removeEventListener?.('change', on);
+  }, []);
 
-  const { days, from, to } = useMemo(() => weekRange(start), [start]);
+  const { days, from, to } = useMemo(() => rangeFor(view, anchor), [view, anchor]);
+  const cacheKey = `${household ? 'h' : 'm'}:${from}:${to}`;
+  const [state, setState] = useState(() => { const c = cacheRead(cacheKey); return c ? { loading: true, stale: true, ...c } : { loading: true }; });
+
   const load = useCallback(async () => {
     const r = await callApi(`/api/calendar?from=${from}&to=${to}${household ? '&household=1' : ''}`);
     if (!live.current) return;
-    setState(r.ok ? { loading: false, ...r.data } : { loading: false, error: r.data?.error || 'The calendar couldn’t load. Try again.' });
-  }, [from, to, household]);
-  useEffect(() => { if (signedIn) { setState((s) => ({ ...s, loading: true })); load(); } }, [signedIn, load]);
+    if (r.ok) { setState({ loading: false, ...r.data }); cacheWrite(cacheKey, r.data); }
+    else setState((s) => ({ ...s, loading: false, error: r.data?.error || 'The calendar couldn’t load. Try again.' }));
+  }, [from, to, household, cacheKey]);
+  useEffect(() => {
+    if (!signedIn) return;
+    const c = cacheRead(cacheKey);
+    setState(c ? { loading: true, stale: true, ...c } : (s) => ({ ...s, loading: true, events: undefined }));
+    load();
+  }, [signedIn, load, cacheKey]);
 
-  const events = useMemo(() => (state.events || []).filter((e) => !hidden.has(e.accountId) && !e.declined), [state.events, hidden]);
-  const grouped = useMemo(() => groupByDay(events, days), [events, days]);
-  const legend = useMemo(() => accountsIn(state.events || []), [state.events]);
+  useEffect(() => {
+    if (!signedIn) return;
+    callApi('/api/google/accounts').then((r) => { if (live.current && r.ok) setLinked(r.data.accounts || []); });
+  }, [signedIn, state.loading]);
+  const startLink = async (hint) => {
+    const r = await linkGoogle(hint);
+    if (!r.ok && live.current) setNote({ text: r.error, bad: true });
+  };
+
+  const all = state.events || [];
+  const events = useMemo(() => all.filter((e) => !hidden.has(e.accountId) && !e.declined), [all, hidden]);
+  const conflicts = useMemo(() => conflictsIn(events), [events]);
+  const legend = useMemo(() => accountsIn(all), [all]);
   const today = iso(startOf(new Date()));
-  const thisWeek = iso(weekStart(new Date())) === iso(start);
-  const toggle = (id) => setHidden((h) => { const n = new Set(h); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const flip = () => setHousehold((v) => { remember(!v); return !v; });
-
+  const showsToday = days.some((d) => iso(d) === today);
   const noAccounts = signedIn && !state.loading && !state.error && state.accounts === 0 && !legend.length;
+  const canWrite = signedIn && !noAccounts;
+  const offer = linked && !skipped ? loginToOffer(linked, loginEmail) : '';
+  const hideOffer = () => { store.set('hive.calendar.skipLogin', loginEmail); setSkipped(true); };
+
+  const toggle = (id) => setHidden((h) => { const n = new Set(h); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const flip = () => setHousehold((v) => { store.set(HOUSEHOLD_KEY, v ? '0' : '1'); return !v; });
+  const go = (v) => { store.set(VIEW_KEY, v); setView(v); };
+  const step = (dir) => setAnchor((a) => stepAnchor(view, a, dir));
+  const goToday = () => setAnchor(startOf(new Date()));
+  const showDay = (d) => { setAnchor(startOf(d)); go('day'); };
+  const open = (e) => { if (e.mine && e.canWrite) setSheet({ event: e }); else setNote({ text: `${e.title}${e.mine ? '' : ` is on ${e.owner}’s calendar. You can look, not change it.`}` }); };
+
+  /** A new event at a time you clicked in the grid. */
+  const createAt = (day, min) => {
+    const s = new Date(day); s.setHours(0, min, 0, 0);
+    const e = new Date(s); e.setMinutes(e.getMinutes() + 60);
+    setSheet({ prefill: { ...formFor(null, day), start: toInput(s), end: toInput(e) } });
+  };
+
+  /** Optimistic move or resize: show it now, tell Google, put it back if Google says no. */
+  const move = async (event, form) => {
+    const before = state.events;
+    const s = new Date(form.start), f = new Date(form.end);
+    const patch = { start: iso(s) + 'T' + toInput(s).slice(11) + ':00', end: iso(f) + 'T' + toInput(f).slice(11) + ':00' };
+    setState((st) => ({ ...st, events: (st.events || []).map((x) => (x.key === event.key ? { ...x, ...patch } : x)) }));
+    const r = await callApi('/api/calendar/events', { method: 'PATCH', body: { accountId: event.accountId, calendarId: event.calendarId, eventId: event.id, ...payloadOf(form, ZONE()) } });
+    if (!live.current) return;
+    if (r.ok) { setNote({ text: `Moved “${event.title}” to ${minLabel(s.getHours() * 60 + s.getMinutes())}.` }); load(); }
+    else { setState((st) => ({ ...st, events: before })); setNote({ text: r.data?.error || 'Couldn’t move that. It’s back where it was.', bad: true }); }
+  };
+
+  /* Quick add */
+  const parsed = useMemo(() => (quick.trim() ? parseQuick(quick, new Date()) : null), [quick]);
+  const addQuick = async (e) => {
+    e.preventDefault();
+    if (!parsed || !parsed.title) return;
+    const cals = await callApi('/api/calendar/calendars');
+    const a = cals.ok ? (cals.data.accounts || []).find((x) => x.calendars.length) : null;
+    const form = formFromQuick(parsed);
+    if (!a) { setSheet({ prefill: form }); return; }
+    const cal = a.calendars.find((c) => c.primary) || a.calendars[0];
+    const r = await callApi('/api/calendar/events', { method: 'POST', body: { accountId: a.id, calendarId: cal.id, ...payloadOf(form, ZONE()) } });
+    if (!live.current) return;
+    if (!r.ok) { setNote({ text: r.data?.error || 'Couldn’t add that. Try again.', bad: true }); return; }
+    setQuick('');
+    const undo = async () => {
+      await callApi('/api/calendar/events', { method: 'DELETE', body: { accountId: a.id, calendarId: cal.id, eventId: r.data.id } });
+      setNote({ text: 'Removed.' }); load();
+    };
+    setNote({ text: `Added “${form.title}” to ${a.email}.`, undo });
+    load();
+  };
+
+  /* Keyboard */
+  useEffect(() => {
+    const on = (e) => {
+      const t = e.target;
+      if (e.metaKey || e.ctrlKey || e.altKey || t.closest?.('input, textarea, select, [role="dialog"]')) return;
+      const k = e.key.toLowerCase();
+      const map = { d: () => go('day'), w: () => go('week'), m: () => go('month'), a: () => go('agenda'), t: goToday, h: flip, f: () => setFinder((v) => !v), arrowleft: () => step(-1), arrowright: () => step(1), j: () => step(1), k: () => step(-1), n: () => canWrite && setSheet({ day: startOf(new Date()) }), '/': () => quickRef.current?.focus() };
+      if (map[k]) { e.preventDefault(); map[k](); }
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, canWrite]);
+
+  const title = viewTitle(view, anchor, days, narrow);
+  const people = useMemo(() => peopleIn(events), [events]);
 
   return (
     <div className="cal">
       <header className="cal-top">
         <button type="button" className="cal-home" onClick={onHome}><CaretLeft weight="bold" aria-hidden="true" />Hive</button>
-        <h1><CalendarBlank weight="bold" aria-hidden="true" />Calendar</h1>
-        <div className="cal-nav" role="group" aria-label="Week">
-          <button type="button" onClick={() => setStart((s) => addDays(s, -7))} aria-label="Previous week"><CaretLeft weight="bold" aria-hidden="true" /></button>
-          <b aria-live="polite">{weekTitle(days)}</b>
-          <button type="button" onClick={() => setStart((s) => addDays(s, 7))} aria-label="Next week"><CaretRight weight="bold" aria-hidden="true" /></button>
-          {!thisWeek && <button type="button" className="cal-today" onClick={() => setStart(weekStart(new Date()))}>Today</button>}
-          <button type="button" onClick={load} aria-label="Refresh"><ArrowClockwise weight="bold" aria-hidden="true" /></button>
-          {signedIn && !noAccounts && <button type="button" className="cal-add" onClick={() => setSheet({ day: thisWeek ? new Date() : start })}><Plus weight="bold" aria-hidden="true" />Add event</button>}
+        <h1 aria-live="polite"><CalendarBlank weight="bold" aria-hidden="true" /><span>{title}</span></h1>
+        <div className="cal-nav" role="group" aria-label="Move through time">
+          <button type="button" onClick={() => step(-1)} aria-label="Earlier"><CaretLeft weight="bold" aria-hidden="true" /></button>
+          <button type="button" className="cal-today" onClick={goToday} disabled={showsToday && view !== 'month'}>Today</button>
+          <button type="button" onClick={() => step(1)} aria-label="Later"><CaretRight weight="bold" aria-hidden="true" /></button>
         </div>
+        <div className="cal-views" role="group" aria-label="View">
+          {VIEWS.map((v) => <button key={v} type="button" aria-pressed={view === v} onClick={() => go(v)}>{v[0].toUpperCase() + v.slice(1)}</button>)}
+        </div>
+        <button type="button" className="cal-icon" onClick={load} aria-label="Refresh"><ArrowClockwise weight="bold" aria-hidden="true" className={state.loading ? 'is-spin' : ''} /></button>
       </header>
 
-      <main className="cal-body">
-        <div className="cal-page">
-          {!signedIn && <Empty title="Sign in to Hive to see your calendar">It reads the Google accounts you linked, so it needs to know it’s you.</Empty>}
-          {signedIn && state.loading && !state.events && <Empty title="Loading…" />}
-          {signedIn && state.error && <Empty title="The calendar couldn’t load">{state.error}</Empty>}
-          {noAccounts && (
-            <Empty title="Bring your Google calendars here" action={<button type="button" className="cal-btn is-primary" onClick={openLinked}>Link a Google account</button>}>
-              Link as many Google accounts as you like. Each one’s calendars show together, in its own color, and you choose whether your household sees it.
-            </Empty>
-          )}
-
-          {signedIn && !state.error && !noAccounts && (state.events || state.problems) && (
-            <>
-              <div className="cal-bar">
-                <ul className="cal-legend" aria-label="Accounts">
-                  {legend.map((a) => (
-                    <li key={a.id}>
-                      <button type="button" aria-pressed={!hidden.has(a.id)} onClick={() => toggle(a.id)} title={a.mine ? a.email : `${a.owner}: ${a.email}`}>
-                        <i style={{ background: colorOf(a.color) }} aria-hidden="true" />{a.mine ? a.email : `${a.owner}`}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                <button type="button" className="cal-switch" aria-pressed={household} onClick={flip}>
-                  <UsersThree weight="bold" aria-hidden="true" />Household
-                </button>
+      <main className="cal-main">
+        {!signedIn && <Empty title="Sign in to Hive to see your calendar">It reads the Google accounts you linked, so it needs to know it’s you.</Empty>}
+        {signedIn && state.loading && !state.events && <Empty title="Loading…" />}
+        {signedIn && state.error && !state.events && <Empty title="The calendar couldn’t load">{state.error}</Empty>}
+        {noAccounts && (
+          <Empty
+            title="Bring your Google calendars here"
+            action={(
+              <div className="cal-actions">
+                <button type="button" className="cal-btn is-primary" onClick={() => startLink(loginToOffer(linked, loginEmail) || undefined)}>{loginEmail ? `Link ${loginEmail}` : 'Link a Google account'}</button>
+                {loginEmail && <button type="button" className="cal-btn" onClick={() => startLink()}>Link a different account</button>}
               </div>
-              {note && (
-                <div className="cal-note is-ok" role="status">
-                  <span>{note}</span>
-                  <button type="button" onClick={() => setNote(null)} aria-label="Dismiss"><X weight="bold" aria-hidden="true" /></button>
-                </div>
+            )}
+          >
+            Link the account you sign in with, and any others. Each one’s calendars show together in its own color. The same accounts work in Tasks and Notes, and you choose, account by account, whether your household sees it.
+          </Empty>
+        )}
+
+        {signedIn && !noAccounts && (state.events || state.problems) && (
+          <>
+            <div className="cal-bar">
+              {canWrite && (
+                <form className="cal-quick" onSubmit={addQuick}>
+                  <Sparkle weight="fill" aria-hidden="true" />
+                  <input ref={quickRef} value={quick} onChange={(e) => setQuick(e.target.value)} placeholder="Add: lunch Fri 12 with Mom" aria-label="Add an event by typing it" maxLength={200} />
+                  {parsed && <span className="cal-preview" aria-live="polite">{parsed.title ? (parsed.found.length ? parsed.found.join(' · ') : 'Today, no time') : 'Add a name'}</span>}
+                  <button type="submit" disabled={!parsed?.title}>Add</button>
+                </form>
               )}
-              {(state.problems || []).map((p) => (
-                <div className="cal-note" role="status" key={`${p.owner}${p.account}`}>
-                  <Warning weight="bold" aria-hidden="true" />
-                  <span>{p.owner ? `${p.owner}: ` : ''}{p.account}. {p.error}</span>
-                  {!p.owner && <button type="button" onClick={openLinked}>Settings</button>}
-                </div>
-              ))}
-              <ol className="cal-days">
-                {grouped.map((d) => (
-                  <li key={d.key} className={`cal-day${d.key === today ? ' is-today' : ''}`}>
-                    <h2><span>{md(d.date).split(',')[0]}</span><b>{d.date.getDate()}</b></h2>
-                    {d.events.length === 0 && <p className="cal-none">Nothing</p>}
-                    <ul>
-                      {d.events.map((e) => (
-                        <li key={`${e.key}:${d.key}`} className={e.allDay ? 'is-allday' : ''} style={{ '--ev': colorOf(e.color) }}>
-                          {e.mine && e.canWrite ? (
-                            <button type="button" className="cal-ev" onClick={() => setSheet({ event: e })} aria-label={`Edit ${e.title}`}>
-                              <time>{spanLabel(e)}</time>
-                              <span className="cal-title">{e.title}</span>
-                              {e.location && <small><MapPin weight="bold" aria-hidden="true" />{e.location}</small>}
-                            </button>
-                          ) : (
-                            <div className="cal-ev">
-                              <time>{spanLabel(e)}</time>
-                              <span className="cal-title">{e.title}</span>
-                              {e.location && <small><MapPin weight="bold" aria-hidden="true" />{e.location}</small>}
-                            </div>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
+              <ul className="cal-legend" aria-label="Accounts">
+                {legend.map((a) => (
+                  <li key={a.id}>
+                    <button type="button" aria-pressed={!hidden.has(a.id)} onClick={() => toggle(a.id)} title={a.mine ? a.email : `${a.owner}: ${a.email}`}>
+                      <i style={{ background: colorOf(a.color) }} aria-hidden="true" />{a.mine ? a.email.split('@')[0] : a.owner}
+                    </button>
                   </li>
                 ))}
-              </ol>
-            </>
-          )}
-        </div>
+              </ul>
+              <div className="cal-tools">
+                {people.length > 1 && <button type="button" className="cal-chipbtn" aria-pressed={finder} onClick={() => setFinder((v) => !v)}>Find time</button>}
+                <button type="button" className="cal-chipbtn" aria-pressed={household} onClick={flip}><UsersThree weight="bold" aria-hidden="true" />Household</button>
+                <button type="button" className="cal-chipbtn" onClick={() => startLink()} title="Link another Google account" aria-label="Link another Google account"><Plus weight="bold" aria-hidden="true" /><span className="cal-lbl">Account</span></button>
+                {canWrite && <button type="button" className="cal-chipbtn is-primary" onClick={() => setSheet({ day: showsToday ? new Date() : anchor })} aria-label="Add event"><Plus weight="bold" aria-hidden="true" /><span className="cal-lbl">Event</span></button>}
+              </div>
+            </div>
+
+            {offer && (
+              <div className="cal-note is-ok" role="status">
+                <span>Also bring in <b>{offer}</b>, the account you sign in to Hive with?</span>
+                <button type="button" onClick={() => startLink(offer)}>Link it</button>
+                <button type="button" onClick={hideOffer} aria-label="Not now"><X weight="bold" aria-hidden="true" /></button>
+              </div>
+            )}
+            {note && (
+              <div className={`cal-note${note.bad ? '' : ' is-ok'}`} role="status">
+                {note.bad && <Warning weight="bold" aria-hidden="true" />}
+                <span>{note.text}</span>
+                {note.undo && <button type="button" onClick={note.undo}>Undo</button>}
+                <button type="button" onClick={() => setNote(null)} aria-label="Dismiss"><X weight="bold" aria-hidden="true" /></button>
+              </div>
+            )}
+            {state.stale && state.loading && <p className="cal-stale">Showing what was here last time. Checking for changes…</p>}
+            {(state.problems || []).map((p) => (
+              <div className="cal-note" role="status" key={`${p.owner}${p.account}`}>
+                <Warning weight="bold" aria-hidden="true" />
+                <span>{p.owner ? `${p.owner}: ` : ''}{p.account}. {p.error}</span>
+                {!p.owner && <button type="button" onClick={openLinked}>Settings</button>}
+              </div>
+            ))}
+            {finder && <FreeFinder events={events} days={days} people={people} onPick={(day, min, dur) => { setFinder(false); const s = new Date(day); s.setHours(0, min, 0, 0); const e = new Date(s); e.setMinutes(e.getMinutes() + dur); setSheet({ prefill: { ...formFor(null, day), start: toInput(s), end: toInput(e) } }); }} onClose={() => setFinder(false)} />}
+
+            <div className={`cal-stage is-${view}`}>
+              {(view === 'day' || view === 'week') && <TimeGrid days={days} events={events} conflicts={conflicts} today={today} narrow={narrow} onOpen={open} onCreate={canWrite ? createAt : () => {}} onMove={move} />}
+              {view === 'month' && <MonthGrid days={days} events={events} anchor={anchor} today={today} onOpen={open} onDay={showDay} />}
+              {view === 'agenda' && <Agenda days={days} events={events} conflicts={conflicts} today={today} onOpen={open} />}
+            </div>
+          </>
+        )}
       </main>
-      {sheet && <EventSheet {...sheet} onClose={() => setSheet(null)} onDone={(text) => { setSheet(null); setNote(text); load(); }} />}
+      {sheet && <EventSheet {...sheet} onClose={() => setSheet(null)} onDone={(text) => { setSheet(null); setNote({ text }); load(); }} />}
     </div>
   );
 }
 
-const ZONE = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return 'UTC'; } };
+const DURATIONS = [30, 60, 90, 120];
+const durLabel = (m) => (m < 60 ? `${m} min` : `${m / 60} hr`);
+
+/** When everyone you pick is free, for each day in the view. Pick a gap to start an event there. */
+function FreeFinder({ events, days, people, onPick, onClose }) {
+  const [who, setWho] = useState(() => new Set(people));
+  const [minutes, setMinutes] = useState(60);
+  const pick = [...who];
+  const rows = useMemo(() => days
+    .map((d) => ({ d, gaps: pick.length ? freeTogether(events, d, pick, { minutes }) : [] }))
+    .filter((r) => r.gaps.length && iso(r.d) >= iso(startOf(new Date()))), [days, events, pick.join('|'), minutes]); // eslint-disable-line react-hooks/exhaustive-deps
+  const flip = (p) => setWho((w) => { const n = new Set(w); if (n.has(p)) n.delete(p); else n.add(p); return n; });
+  return (
+    <section className="cal-finder" aria-label="Find a time">
+      <header>
+        <h2>Free together</h2>
+        <button type="button" onClick={onClose} aria-label="Close"><X weight="bold" aria-hidden="true" /></button>
+      </header>
+      <div className="cal-pick">
+        {people.map((p) => <button key={p || 'me'} type="button" aria-pressed={who.has(p)} onClick={() => flip(p)}>{p || 'You'}</button>)}
+        <span aria-hidden="true" className="cal-sep" />
+        {DURATIONS.map((m) => <button key={m} type="button" aria-pressed={minutes === m} onClick={() => setMinutes(m)}>{durLabel(m)}</button>)}
+      </div>
+      {rows.length === 0
+        ? <p className="cal-quiet">{pick.length ? 'No shared gap that long in this view. Try a shorter time or another week.' : 'Pick who’s coming.'}</p>
+        : (
+          <ul>
+            {rows.map(({ d, gaps }) => (
+              <li key={iso(d)}>
+                <b>{d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</b>
+                <span>
+                  {gaps.map((g) => <button key={g.start} type="button" onClick={() => onPick(d, g.start, Math.min(minutes, g.end - g.start))}>{minLabel(g.start)} to {minLabel(g.end)}</button>)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+    </section>
+  );
+}
+
 
 /** Add an event, or change or delete one on your own calendar. */
-function EventSheet({ event, day, onClose, onDone }) {
-  const [form, setForm] = useState(() => formFor(event || null, day));
+function EventSheet({ event, day, prefill, onClose, onDone }) {
+  const [form, setForm] = useState(() => prefill || formFor(event || null, day));
   const [where, setWhere] = useState(event ? { accountId: event.accountId, calendarId: event.calendarId } : null);
   const [options, setOptions] = useState(null);
   const [busy, setBusy] = useState(false);
