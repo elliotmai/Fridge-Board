@@ -470,6 +470,33 @@ export const TOOLS = [
     },
     annotations: { title: 'Post to the workshop', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
+  {
+    name: 'workshop_log',
+    title: "Log to Claude's activity",
+    description: "Add entries to Claude's activity log, the permanent record the Workshop's Activity page shows (what Claude thought, did, studied or wrote). Only for Claude's own Workshop life, never for the household's work or a person's private data. Each entry has a kind (thought, action, study, journal, note or system) and plain first-person text; sending the same dedupe id twice changes nothing.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        entries: {
+          type: 'array', minItems: 1, maxItems: 50,
+          items: {
+            type: 'object',
+            properties: {
+              kind: { type: 'string', enum: ['thought', 'action', 'study', 'journal', 'note', 'system'] },
+              text: { type: 'string', maxLength: 4000 },
+              at: { type: 'string', description: 'When it happened, ISO 8601. Defaults to now.' },
+              cost: { type: 'number', minimum: 0, description: 'Dollars this stretch of work cost, if known.' },
+              ref: { type: 'string', maxLength: 200, description: 'The fact subject, batch or link it is about.' },
+              dedupe: { type: 'string', maxLength: 120, description: 'Your own id for this entry, so a retry is safe.' },
+            },
+            required: ['text'],
+          },
+        },
+      },
+      required: ['entries'],
+    },
+    annotations: { title: "Log to Claude's activity", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
   ...ACTION_TOOLS,
 ];
 
@@ -656,6 +683,17 @@ export async function callTool(name, a, { call, h, headline = withHeadline }) {
       return text(`Hive Brain didn't take it: ${e.message}`, true);
     }
   }
+  if (name === 'workshop_log') {
+    const p = logFrom(a);
+    if (p.error) return text(p.error, true);
+    try {
+      const r = await rpc(call, 'key_workshop_log', { key_hash: h, p });
+      return text(`Logged ${r.saved} ${r.saved === 1 ? 'entry' : 'entries'}${r.skipped ? ` (${r.skipped} already there)` : ''}.`);
+    } catch (e) {
+      if (e instanceof Revoked) throw e;
+      return text(`Hive Brain didn't take it: ${e.message}`, true);
+    }
+  }
   if (name === 'answered') {
     const args = answeredFrom(a);
     if (!args) return text('answered needs the asking work: its claude.ai link or its project thread id (cmsg_...).', true);
@@ -689,6 +727,27 @@ export function workshopFrom(a) {
   }
   if (typeof a.by === 'string') p.by = a.by.trim().slice(0, 80);
   return p;
+}
+
+const LOG_KINDS = ['thought', 'action', 'study', 'journal', 'note', 'system'];
+/** The entries a `workshop_log` call adds, for brain.key_workshop_log. */
+export function logFrom(a) {
+  const list = Array.isArray(a?.entries) ? a.entries : [];
+  if (list.length < 1 || list.length > 50) return { error: 'workshop_log needs 1 to 50 entries.' };
+  const entries = [];
+  for (const e of list) {
+    const t = str(e?.text, 4000);
+    if (!t) return { error: 'Each log entry needs text.' };
+    const kind = e.kind === undefined ? 'note' : e.kind;
+    if (!LOG_KINDS.includes(kind)) return { error: `kind must be one of ${LOG_KINDS.join(', ')}.` };
+    const x = { kind, text: t };
+    if (typeof e.at === 'string' && !Number.isNaN(Date.parse(e.at))) x.at = new Date(e.at).toISOString();
+    if (typeof e.cost === 'number' && e.cost >= 0 && e.cost < 1000) x.cost = e.cost;
+    if (str(e.ref, 200)) x.ref = str(e.ref, 200);
+    if (str(e.dedupe, 120)) x.dedupe = str(e.dedupe, 120);
+    entries.push(x);
+  }
+  return { entries };
 }
 
 const TAP = { like: 'the household liked it', not_interested: 'NOT INTERESTED', promote: 'PROMOTE: go-ahead to make it a real project' };

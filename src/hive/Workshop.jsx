@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react';
 import { ArrowFatLineUp, ArrowSquareOut, Binoculars, Books, BookBookmark, BookOpenText, CaretLeft, CaretRight, Compass, EyeSlash, Hammer, Heart, Lightbulb, Notebook, Pause, Pulse, PauseCircle, Planet, Play, RocketLaunch, Sparkle, Warning } from '@phosphor-icons/react';
 import '@/styles/workshop.css';
 import { ago } from './brainModel';
-import { MY_STATUS, claudeNotes, sections } from './workshopModel';
-import { useWorkshop } from './workshopData';
+import { ACTIVITY_KINDS, MY_STATUS, activityDays, claudeNotes, sections } from './workshopModel';
+import { LOG_PAGE, loadEarlierLog, useWorkshop } from './workshopData';
 
 /**
  * My workshop: Claude's own space in Hive. The side projects and ideas I
@@ -214,23 +214,54 @@ function Activity({ stream, spend, paused, log }) {
   );
 }
 
-/** Everything I think and do, kept forever: days newest first, then hours, then each cycle. */
+const KIND_WORD = { thought: 'Thought', action: 'Action', study: 'Study', journal: 'Journal', system: 'System', note: 'Note' };
+
+/** Everything I think and do, kept forever: a filter, days newest first, each entry with its time and kind. */
 function History({ log }) {
+  const [kind, setKind] = useState('all');
+  const [more, setMore] = useState([]); // earlier pages, loaded on request
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const rows = useMemo(() => [...log, ...more], [log, more]);
+  const days = useMemo(() => activityDays(rows, kind), [rows, kind]);
+  const earlier = async () => {
+    setBusy(true); setErr('');
+    try {
+      const oldest = rows.reduce((m, r) => (r.at < m ? r.at : m), rows[0].at);
+      const next = await loadEarlierLog(oldest);
+      if (next.length < LOG_PAGE) setDone(true);
+      setMore((m) => [...m, ...next]);
+    } catch { setErr('Couldn’t load earlier entries. Try again.'); }
+    setBusy(false);
+  };
   return (
     <section className="wk-history" aria-label="Everything I think and do">
-      {log.map((d, i) => (
+      <div className="wk-filter" role="group" aria-label="Show">
+        {ACTIVITY_KINDS.map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={kind === id} onClick={() => setKind(id)}>{label}</button>
+        ))}
+      </div>
+      {days.length === 0 && <p className="wk-quiet">Nothing of that kind yet{done ? '' : ' in what’s loaded'}.</p>}
+      {days.map((d, i) => (
         <details key={d.date} open={i === 0}>
-          <summary><strong>{dayName(d.date)}</strong> <span>{d.count} {d.count === 1 ? 'entry' : 'entries'}</span></summary>
-          {d.hours.map((h) => (
-            <div key={h.hour} className="wk-hour">
-              <h3>{h.hour}:00</h3>
-              <ol className="wk-stream">
-                {h.lines.map((x, j) => <li key={j}><time>{x.time}</time><p>{x.text}</p></li>)}
-              </ol>
-            </div>
-          ))}
+          <summary><strong>{dayName(d.date)}</strong> <span>{d.items.length} {d.items.length === 1 ? 'entry' : 'entries'}</span></summary>
+          <ol className="wk-stream wk-act">
+            {d.items.map((x) => (
+              <li key={x.id} data-kind={x.kind}>
+                <time dateTime={x.at}>{new Date(x.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
+                <div>
+                  <span className="wk-kind">{KIND_WORD[x.kind] || 'Note'}</span>
+                  <p>{x.text}</p>
+                  {x.cost > 0 && <small>${x.cost.toFixed(3)}</small>}
+                </div>
+              </li>
+            ))}
+          </ol>
         </details>
       ))}
+      {err && <p className="wk-quiet" role="alert">{err}</p>}
+      {!done && rows.length >= LOG_PAGE && <button type="button" className="pill" onClick={earlier} disabled={busy}>{busy ? 'Loading…' : 'Load earlier'}</button>}
     </section>
   );
 }

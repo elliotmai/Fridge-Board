@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { hashKey } from './brain.mjs';
-import { answeredFrom, callerHash, chatKey, redirectAllowed, reportFrom, route, seal, unseal, workshopFrom, workshopText, TOOLS } from './brainMcp.mjs';
+import { answeredFrom, logFrom, callerHash, chatKey, redirectAllowed, reportFrom, route, seal, unseal, workshopFrom, workshopText, TOOLS } from './brainMcp.mjs';
 
 const SECRET = 'test-signing-key';
 const KEY = 'hb_' + 'c3'.repeat(24);
@@ -167,7 +167,7 @@ test('MCP: initialize, list tools, report, search, read, activity', async () => 
   assert.equal((await mcp(b, access_token, { jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
 
   const list = await (await mcp(b, access_token, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).json();
-  assert.deepEqual(list.result.tools.map((t) => t.name), ['report', 'search', 'read', 'activity', 'needs_you', 'inbox', 'message', 'decide', 'answered', 'workshop_list', 'workshop_post',
+  assert.deepEqual(list.result.tools.map((t) => t.name), ['report', 'search', 'read', 'activity', 'needs_you', 'inbox', 'message', 'decide', 'answered', 'workshop_list', 'workshop_post', 'workshop_log',
     'wander_trips', 'wander_trip', 'wander_trip_summary', 'wander_change', 'wander_add_travel', 'wander_add_stay', 'wander_add_event', 'wander_create_trip', 'wander_add_idea',
     'kitchen_read_recipe_page', 'kitchen_add_recipe', 'kitchen_add_shopping', 'kitchen_find_recipes',
     'kitchen_meal_plan', 'kitchen_plan_meal', 'kitchen_change_meal', 'kitchen_pantry', 'kitchen_add_inventory', 'kitchen_shopping_list', 'kitchen_tick_shopping',
@@ -292,4 +292,14 @@ test('workshop_list reads out the taps so a session knows what was promoted', ()
   const t = workshopText([{ key: 'tv-night', title: 'Night mode', status: 'prototyping', pitch: 'Dim at night', reaction: 'promote', link: 'https://claude.ai/x' }]);
   assert.match(t, /Night mode \[prototyping\] \(tv-night\)/);
   assert.match(t, /PROMOTE/);
+});
+
+test('workshop_log keeps only good entries and refuses bad ones', () => {
+  assert.deepEqual(logFrom({ entries: [{ text: ' Tides have two highs ', kind: 'thought', at: '2026-12-04T20:30:00Z', cost: 0.004, dedupe: 'a' }] }),
+    { entries: [{ kind: 'thought', text: 'Tides have two highs', at: '2026-12-04T20:30:00.000Z', cost: 0.004, dedupe: 'a' }] });
+  assert.equal(logFrom({ entries: [{ text: 'x' }] }).entries[0].kind, 'note');
+  assert.match(logFrom({ entries: [] }).error, /1 to 50/);
+  assert.match(logFrom({ entries: [{ text: '' }] }).error, /text/);
+  assert.match(logFrom({ entries: [{ text: 'x', kind: 'gossip' }] }).error, /kind/);
+  assert.equal(logFrom({ entries: [{ text: 'x', at: 'nope', cost: -1 }] }).entries[0].at, undefined);
 });
