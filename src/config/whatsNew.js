@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.04.5',
+    date: 'December 2026',
+    items: [
+      'TV: the notice bar now also shows what Claude is thinking about, and the "On my bench" card is gone from the sky, so the solar system has the whole space.',
+    ],
+  },
+  {
     version: '2026.12.04.4',
     date: 'December 2026',
     items: [

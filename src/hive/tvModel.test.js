@@ -87,11 +87,12 @@ test('pulse buckets the last hour', () => {
 test('ticker: weather first, then chores and the newest workshop idea (no waits, breeding or tickets)', () => {
   const t = ticker({
     weather: { days: [{ date: '2026-12-03', lo: 30, hi: 50, rain: 10 }, { date: '2026-12-04', lo: 40, rain: 80 }] },
-    choresLeft: 2, idea: 'Dim the TV at night',
+    choresLeft: 2, idea: 'Dim the TV at night', thinking: 'How small a robot can be',
     waiting: ['Pick a design'], breedDays: 8, tickets: { open: 3, items: [{ title: 'Sticky bars' }] },
   });
   assert.deepEqual(t.map((x) => x.text), [
     'Freeze tonight, low 30°', '80% chance of rain Friday', '2 farm chores left today', 'Latest idea: Dim the TV at night',
+    'Thinking about: How small a robot can be',
   ]);
   assert.equal(t[0].tone, 'alert');
   assert.match(ticker({ now: new Date(NOW) })[0].text, /^All quiet/);

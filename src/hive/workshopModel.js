@@ -53,18 +53,6 @@ export function counts(items) {
   return c;
 }
 
-/**
- * What the TV shows: ideas still moving (prototyping, then brainstorming),
- * promoted ones first, never ones the household turned down; at most `max`.
- * `more` is how many moving ideas didn't fit.
- */
-export function tvPanel(items, max = 4) {
-  const moving = (items || []).filter((x) => !declined(x) && (x.status === 'prototyping' || x.status === 'brainstorming'))
-    .sort((a, b) => rank(a) - rank(b) || STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || at(b) - at(a));
-  const c = counts(items);
-  return { rows: moving.slice(0, max), more: Math.max(0, moving.length - max), counts: c, any: (items || []).some((x) => !declined(x)) };
-}
-
 /** The newest idea the household hasn't turned down (by when it was added), or null. */
 export function latestIdea(items) {
   const born = (x) => Date.parse(x.created_at) || at(x);

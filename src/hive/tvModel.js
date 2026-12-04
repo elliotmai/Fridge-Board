@@ -366,7 +366,7 @@ const dayName = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US',
  * The notices along the bottom, most pressing first. Each is
  * `{ text, tone }` with tone 'alert' (coral) or 'info'.
  */
-export function ticker({ weather, choresLeft = 0, idea = null, now = new Date() } = {}) {
+export function ticker({ weather, choresLeft = 0, idea = null, thinking = '', now = new Date() } = {}) {
   const out = [];
   const days = weather?.days || [];
   const freeze = days.slice(0, 3).find((d) => d.lo != null && d.lo <= 32);
@@ -378,6 +378,7 @@ export function ticker({ weather, choresLeft = 0, idea = null, now = new Date() 
   if (storm) out.push({ text: `${storm.rain}% chance of rain ${days[0]?.date === storm.date ? 'today' : dayName(storm.date)}`, tone: 'info' });
   if (choresLeft > 0) out.push({ text: `${choresLeft} farm chore${choresLeft === 1 ? '' : 's'} left today`, tone: 'info' });
   if (idea) out.push({ text: `Latest idea: ${clip(idea, 70)}`, tone: 'info' });
+  if (thinking) out.push({ text: `Thinking about: ${clip(thinking, 90)}`, tone: 'info' });
   if (!out.length) out.push({ text: `All quiet. ${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}`, tone: 'info' });
   return out;
 }
