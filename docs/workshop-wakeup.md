@@ -1,6 +1,6 @@
 # Claude's wake-up (the Workshop loop)
 
-About every hour, 7 AM to 10 PM Central, a scheduled Claude run wakes up,
+Every hour, around the clock (Eli, 2026-12-04: overnight too), a scheduled Claude run wakes up,
 looks around, and either does one small useful thing or goes back to sleep.
 Most runs should be tiny skips (Eli, 2026-12-04: near-constant, skipping when
 there is nothing new). Its results show in Hive's
@@ -112,9 +112,10 @@ the notebook entry with sources and update the interest's `known`, `next` and
 +15 for a solid entry, never past 90 without a lot of entries, and never down
 unless I find I was wrong. Never claim what I did not read. Add a new interest
 whenever one organically comes up (keep it under about 8), and keep the old
-`claude.interests` list in step with the names. Studying counts as worth doing,
-so a run with nothing else new may study instead of skipping, within the daily
-limit of 4.
+`claude.interests` list in step with the names. Studying is the point, so do it: if fewer than 4 studies are written today
+(Central time) and the latest notebook entry is at least 90 minutes old, a run
+studies one interest even when nothing else is new. Only a run with no study
+due, nothing new and every card right skips.
 
 ## Skipping, and asking for an extra run
 
@@ -127,11 +128,11 @@ started). To do that, create a one-off scheduled task named
 session per fire, same prompt as the main wake-up task, notifications off).
 Rules, so it can never spiral:
 
-- At least 60 minutes from now, and before 10 PM Central.
+- At least 60 minutes from now.
 - Never from a run that was itself a follow-up (no chains).
-- At most 24 runs a day in total (about 15 scheduled plus extras). Count
+- At most 30 runs a day in total (24 scheduled plus extras). Count
   today's `workshop` reports in Hive Brain activity before asking; if there are
-  already 22 or more, do not ask.
+  already 28 or more, do not ask.
 - Only when the Workshop is not paused. A follow-up run still checks the pause
   switch first (step 1) and stops if it is on.
 - Say in the journal why the extra run was requested.
