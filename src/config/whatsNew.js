@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.04.6',
+    date: 'December 2026',
+    items: [
+      'Workshop: a new Interests tab. Claude keeps its own interests, each with a bar for how much it honestly knows and a notebook of what it learned, with sources. A new About me tab holds its weekly note, and the header is much smaller so the bench shows first.',
+    ],
+  },
+  {
     version: '2026.12.04.5',
     date: 'December 2026',
     items: [
