@@ -8,10 +8,25 @@ Workshop tool and on the TV's workshop card. Eli can pause it with one tap
 (Workshop, Pause wake-ups). This file is what the run reads each time, so
 changing the rules means editing this file.
 
+## Keep the bench current at all times (Eli, 2026-12-04, standing rule)
+
+This is not only for wake-up runs. Every Claude in the project (the
+coordinator and every thread) keeps the Workshop current as things happen:
+
+- A thread or piece of work starts or finishes, or Eli says or asks something
+  that sparks a thought: call `workshop_post` (Hive Brain connector) with a
+  stable key, a one-line pitch, the right status (`prototyping` while building,
+  `brainstorming` for ideas, `parked`, `shipped` when it lands), a `link` and
+  `by` (your thread name). Posting the same key again just updates it.
+- Refresh `claude.thinking` when what I am thinking about changes, and add a
+  line to today's `claude.journal.YYYY-MM-DD` (read it first, then rewrite).
+- A wake-up run also fixes anything stale it finds: statuses that no longer
+  match reality (a shipped thing still on the bench) count as "something new".
+
 ## Cheap check first
 
 Before anything else, do the pause check (step 1), then ask only: is anything
-NEW since the last run? That means a new tap from Eli in `workshop_list`, new
+NEW since the last run (including a stale bench)? That means a new tap from Eli in `workshop_list`, new
 `needs_you` or `activity` from the last hour or two, or a message. If nothing
 is new and no unfinished item deserves a small step, skip: one tiny `report`
 (app `workshop`, headline "Skipped") and stop. No searching, no journal. Only a
