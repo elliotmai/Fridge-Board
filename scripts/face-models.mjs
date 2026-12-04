@@ -6,10 +6,11 @@
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const from = join(dirname(require.resolve('@vladmandic/face-api/package.json')), 'model');
-const to = join(dirname(new URL(import.meta.url).pathname), '..', 'public', 'face-models');
+const to = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'face-models');
 mkdirSync(to, { recursive: true });
 for (const m of ['tiny_face_detector_model', 'face_landmark_68_tiny_model', 'face_recognition_model']) {
   for (const f of [`${m}-weights_manifest.json`, `${m}.bin`]) {
