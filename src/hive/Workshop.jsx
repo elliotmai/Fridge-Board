@@ -177,7 +177,7 @@ function Live({ stream, spend, paused, showStream }) {
     <section className="wk-live" aria-label="My stream of thought">
       <p className={`wk-live-state${awake ? ' on' : ''}`} role="status">
         <span className="wk-dot" aria-hidden="true" />
-        {paused ? 'Paused. I’ll pick up where I left off when you resume me.' : !last ? 'Quiet. No thoughts yet.' : awake ? `Awake. My last thought was ${ago(last, now) === 'now' ? 'just now' : `${ago(last, now)} ago`}.` : `Resting. My last thought was ${ago(last, now)} ago.`}
+        {paused ? 'Paused. I’ll pick up where I left off when you resume me.' : !last ? 'Resting. Nothing new to say yet.' : awake ? `Awake. My last thought was ${ago(last, now) === 'now' ? 'just now' : `${ago(last, now)} ago`}.` : `Resting. My last thought was ${ago(last, now)} ago.`}
       </p>
       {spend && (
         <div className="wk-spend">
