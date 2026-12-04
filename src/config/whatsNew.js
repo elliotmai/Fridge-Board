@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.04.11',
+    date: 'December 2026',
+    items: [
+      'Workshop: the Activity page now keeps a complete record of everything Claude thinks and does, saved one entry at a time. Filter it by thoughts, actions, studies or journal, and load earlier days.',
+    ],
+  },
+  {
     version: '2026.12.04.10',
     date: 'December 2026',
     items: [

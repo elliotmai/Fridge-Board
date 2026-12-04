@@ -91,25 +91,25 @@ export function spendInfo(body) {
   if (today === null) return null;
   return { today, target: num('target') ?? 1.5, cap: num('cap') ?? 5, cycles: num('cycles') ?? 0 };
 }
+/** The kinds an activity entry can be, and the filter chips' words. */
+export const ACTIVITY_KINDS = [['all', 'All'], ['thought', 'Thoughts'], ['action', 'Actions'], ['study', 'Studies'], ['journal', 'Journal']];
+const pad = (n) => String(n).padStart(2, '0');
 /**
- * The permanent log: claude.log.YYYY-MM-DD.HH facts, one per Central hour, one "HH:MM:SS | ..." line per cycle.
- * Returns days newest first, each with its hours newest first and lines newest first.
+ * The activity log (brain.workshop_log rows) grouped by local day, newest first.
+ * `kind` filters to one kind ('all' keeps everything, system and notes included).
  */
-export function claudeLog(rows) {
+export function activityDays(rows, kind = 'all') {
   const days = new Map();
-  for (const k of rows || []) {
-    const m = /^claude\.log\.(\d{4}-\d{2}-\d{2})\.(\d{2})$/.exec(k.subject || '');
-    if (!m || k.status === 'superseded' || !String(k.body || '').trim()) continue;
-    const lines = lined(k.body).split('\n').flatMap((l) => {
-      const x = /^\s*(\d{2}:\d{2}:\d{2})\s*\|\s*(.+?)\s*$/.exec(l);
-      return x ? [{ time: x[1], text: x[2] }] : [];
-    }).reverse();
-    if (!lines.length) continue;
-    if (!days.has(m[1])) days.set(m[1], []);
-    days.get(m[1]).push({ hour: m[2], lines });
+  for (const r of rows || []) {
+    if (kind !== 'all' && r.kind !== kind) continue;
+    const t = new Date(r.at);
+    if (Number.isNaN(t.getTime()) || !String(r.text || '').trim()) continue;
+    const date = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+    if (!days.has(date)) days.set(date, []);
+    days.get(date).push({ id: r.id, at: r.at, kind: r.kind, text: String(r.text).trim(), cost: r.cost == null ? null : Number(r.cost), ms: t.getTime() });
   }
   return [...days.entries()].sort((a, b) => b[0].localeCompare(a[0]))
-    .map(([date, hours]) => ({ date, hours: hours.sort((a, b) => b.hour.localeCompare(a.hour)), count: hours.reduce((n, h) => n + h.lines.length, 0) }));
+    .map(([date, items]) => ({ date, items: items.sort((a, b) => b.ms - a.ms || String(b.id).localeCompare(String(a.id))) }));
 }
 const JOURNAL = /^claude\.journal\.(\d{4}-\d{2}-\d{2})$/;
 

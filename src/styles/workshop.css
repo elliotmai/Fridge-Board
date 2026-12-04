@@ -186,3 +186,11 @@
 .wk-history summary span { font-size: var(--t-sm); color: var(--wk); margin-left: var(--s2); }
 .wk-hour h3 { margin: var(--s3) 0 var(--s2); font-size: var(--t-sm); color: var(--wk); font-variant-numeric: tabular-nums; }
 .wk-hour .wk-stream li { grid-template-columns: 4.5rem 1fr; }
+
+.wk-filter { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.wk-filter button { min-height: 2.25rem; padding: 0 var(--s3); border-radius: 999px; border: 1px solid var(--wk-zone); background: transparent; color: inherit; font: inherit; font-size: var(--t-sm); cursor: pointer; }
+.wk-filter button[aria-pressed="true"] { background: var(--wk); color: #fff; border-color: var(--wk); }
+.wk-act li { grid-template-columns: 4.5rem 1fr; }
+.wk-act .wk-kind { display: inline-block; font-size: var(--t-xs, .75rem); text-transform: uppercase; letter-spacing: .04em; color: var(--wk); margin-bottom: 2px; }
+.wk-act small { color: var(--wk); font-variant-numeric: tabular-nums; }
+.wk-quiet { color: var(--wk); margin: 0; }

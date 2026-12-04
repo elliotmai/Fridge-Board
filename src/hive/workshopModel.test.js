@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { claudeLog, counts, ideasToday, latestIdea, sections } from './workshopModel.js';
+import { activityDays, counts, ideasToday, latestIdea, sections } from './workshopModel.js';
 
 const w = (key, status, extra = {}) => ({ id: key, key, title: key, pitch: '', status, reaction: null, updated_at: '2026-12-03T10:00:00Z', ...extra });
 
@@ -81,16 +81,16 @@ test('the stream and the spend line read from my facts', () => {
   assert.deepEqual(n.spend, { today: 0.42, target: 1.5, cap: 5, cycles: 31 });
 });
 
-test('claudeLog groups hourly log facts by day, newest first', () => {
+test('activityDays groups the log by day, newest first, and filters by kind', () => {
   const rows = [
-    { subject: 'claude.log.2026-12-04.14', body: '14:01:00 | first\n\n14:09:00 | second', status: 'current' },
-    { subject: 'claude.log.2026-12-04.15', body: '15:00:00 | third', status: 'current' },
-    { subject: 'claude.log.2026-12-03.23', body: '23:59:00 | old', status: 'current' },
-    { subject: 'claude.journal.2026-12-04', body: 'x', status: 'current' },
+    { id: 1, at: '2026-12-04T15:00:00Z', kind: 'thought', text: 'first', cost: null },
+    { id: 2, at: '2026-12-04T15:05:00Z', kind: 'action', text: 'second', cost: '0.0040' },
+    { id: 3, at: '2026-12-02T15:00:00Z', kind: 'study', text: 'old', cost: null },
+    { id: 4, at: '2026-12-04T16:00:00Z', kind: 'journal', text: '  ', cost: null },
   ];
-  const log = claudeLog(rows);
-  assert.deepEqual(log.map((d) => d.date), ['2026-12-04', '2026-12-03']);
-  assert.deepEqual(log[0].hours.map((h) => h.hour), ['15', '14']);
-  assert.deepEqual(log[0].hours[1].lines.map((l) => l.text), ['second', 'first']);
-  assert.equal(log[0].count, 3);
+  const days = activityDays(rows);
+  assert.deepEqual(days.map((d) => d.items.map((x) => x.text)), [['second', 'first'], ['old']]);
+  assert.equal(days[0].items[0].cost, 0.004);
+  assert.deepEqual(activityDays(rows, 'thought').map((d) => d.items.map((x) => x.text)), [['first']]);
+  assert.deepEqual(activityDays([], 'all'), []);
 });

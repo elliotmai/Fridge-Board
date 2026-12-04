@@ -103,15 +103,17 @@ def t_write_fact(a):
     if a.get("append"):  # add to the end of what is stored, one entry per line block, nothing lost
         old = read_full(subj).rstrip()
         body = (old + "\n\n" + body.strip()) if old else body.strip()
-    return brain("report", {"summary": f"Updated {subj}", "app": "workshop", "event": "update",
-                            "knowledge": [{"subject": subj, "title": str(a.get("title", subj))[:200], "body": body[:20000]}]})
+    r = brain("report", {"summary": f"Updated {subj}", "app": "workshop", "event": "update",
+                         "knowledge": [{"subject": subj, "title": str(a.get("title", subj))[:200], "body": body[:20000]}]})
+    if subj.startswith("claude.journal.") and a.get("append"): log_entry("journal", str(a.get("body", "")), ref=subj)
+    return r
 CUR = {"s": None, "rest": None}  # the moment in progress: state, and how long I chose to rest
 
 def t_think(a):
     text = str(a.get("text", "")).strip()[:300]
     if not text: return "nothing to record"
     s = CUR["s"]; stream_write(s, text); s["carry"]["recent"] = (s["carry"]["recent"] + [text])[-12:]
-    log_line("thought | " + text)
+    log_entry("thought", text)
     return "recorded"
 
 def t_rest(a):
@@ -219,7 +221,7 @@ def submit_study(s, q):
         "model": DEEP, "max_tokens": 3000, "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}],
         "messages": [{"role": "user", "content": STUDY.format(q=q, interests=ints, today=today)}]}}]}, hdr, 60)
     s["batch"] = {"id": r["id"], "q": q, "at": time.time()}; s["last_study"] = time.time(); save(s)
-    log("study batch submitted:", r["id"], q); log_line(f"study handed to Sonnet batch | {q}")
+    log("study batch submitted:", r["id"], q); log_entry("study", f"Handed this question to my study job: {q}", ref=r["id"])
 
 def collect_study(s):
     """If the pending study batch has ended, write its notebook and interest. Returns a note for the next cycle."""
@@ -259,11 +261,26 @@ def collect_study(s):
 
 TRACE = []  # what the current cycle read and wrote, for the permanent log
 
-def log_line(text):
-    """Permanent log: every cycle and study event, appended to claude.log.<day>.<hour> (Central), never replaced."""
-    n = datetime.datetime.now(TZ)
-    try: t_write_fact({"subject": f"claude.log.{n:%Y-%m-%d.%H}", "title": f"Log {n:%Y-%m-%d %H}:00", "body": f"{n:%H:%M:%S} | {text}", "append": True})
-    except Exception as e: log("log write failed:", e)
+ACTIVITY_FILE = E("ACTIVITY_FILE", "/var/lib/claude-workshop/activity.jsonl")
+PENDING = []  # entries not yet accepted by Hive Brain; kept and retried, never dropped
+
+def log_entry(kind, text, cost=None, ref=None):
+    """The permanent record: one row per thing I thought or did. Written to a file on this box first (complete, local),
+    then sent to Hive Brain's workshop_log table. If Brain is unreachable the entry waits and goes with the next one."""
+    e = {"kind": kind, "text": str(text).strip()[:4000], "at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")}
+    if not e["text"]: return
+    if cost is not None: e["cost"] = round(float(cost), 4)
+    if ref: e["ref"] = str(ref)[:200]
+    e["dedupe"] = hashlib.sha1((e["at"] + e["kind"] + e["text"]).encode()).hexdigest()[:24]
+    try:
+        os.makedirs(os.path.dirname(ACTIVITY_FILE), exist_ok=True)
+        with open(ACTIVITY_FILE, "a") as f: f.write(json.dumps(e) + "\n")
+    except Exception as ex: log("activity file write failed:", ex)
+    PENDING.append(e)
+    try:
+        while PENDING:
+            brain("workshop_log", {"entries": PENDING[:50]}); del PENDING[:50]
+    except Exception as ex: log("activity log send failed, will retry:", ex)
 
 def t_write(subj, title, body):
     try: t_write_fact({"subject": subj, "title": title, "body": body})
@@ -325,24 +342,27 @@ def main():
     if not (API_KEY and BRAIN_KEY): sys.exit("ANTHROPIC_API_KEY and MUSTER_BRAIN_KEY are required")
     log("workshop loop up; target $%.2f/day, cap $%.2f, fast %s, study %s (batch)" % (TARGET, CAP, FAST, DEEP))
     new = ""
+    log_entry("system", "My always-on loop started (about $%.2f a day, hard cap $%.2f)." % (TARGET, CAP))
     while True:
         try:
             s = load()
             if paused(): time.sleep(30); continue
             if s["spend"] >= CAP:
-                write_spend(s, True); log("daily cap reached, resting until tomorrow"); time.sleep(min(600, seconds_left_today())); continue
+                write_spend(s, True); log("daily cap reached, resting until tomorrow")
+                if s.get("cap_logged") != s["day"]: s["cap_logged"] = s["day"]; save(s); log_entry("system", "I reached today's spending cap, so I am resting until tomorrow.")
+                time.sleep(min(600, seconds_left_today())); continue
             if not s["fp"]: s["fp"] = fingerprint()
             try: done = collect_study(s)
             except Exception as e: done = ""; log("batch check failed:", e)
             if done: new = (new + "; " if new else "") + done
             t0 = time.time(); before = s["spend"]; TRACE.clear(); CUR["s"] = s; CUR["rest"] = None
-            if done: log_line("study finished | " + done)
+            if done: log_entry("study", done)
             run(s, FAST, new)
             s["thoughts"] += 1
             write_spend(s); save(s)
             used = s["spend"] - before
-            did = [t for t in TRACE if t.split()[0] in ("write_fact", "workshop_post", "think", "study")]
-            if did: log_line(f"${used:.3f} (day ${s['spend']:.2f}) | " + "; ".join(TRACE) + (f" | new: {new}" if new else ""))
+            acts = [t for t in TRACE if t.split()[0] in ("write_fact", "workshop_post") and "claude.journal." not in t]
+            if acts: log_entry("action", "Updated " + "; ".join(t.split(" ", 1)[1] if " " in t else t for t in acts), cost=used)
             # I choose how long to rest. Money only sets a floor so I stay near the day's target, never a metronome.
             rate = max(0.0, TARGET - s["spend"]) / seconds_left_today()
             floor = MAX_PAUSE if rate <= 0 else used / rate - (time.time() - t0)

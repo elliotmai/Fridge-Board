@@ -84,3 +84,29 @@ reset role;
 set role service_role;
 select 1 / (case when brain.key_workshop_paused((select hash from whash where who = 'ana')) and not brain.key_workshop_paused((select hash from whash where who = 'cy')) then 1 else 0 end);
 reset role;
+
+-- The activity log: a key adds entries; the same dedupe id changes nothing; bad kinds are refused.
+set role service_role;
+create temp table l1 as select brain.key_workshop_log((select hash from whash where who = 'ana'),
+  '{"entries":[{"kind":"thought","text":"Tides have two highs","at":"2026-12-04T20:30:00Z","dedupe":"t1"},{"kind":"action","text":"Wrote a note\nwith two lines sk-ant-abcdefgh12345","cost":0.004}]}') as j;
+select 1 / (case when (select (j ->> 'saved')::int = 2 and (j ->> 'skipped')::int = 0 from l1) then 1 else 0 end);
+create temp table l2 as select brain.key_workshop_log((select hash from whash where who = 'ana'),
+  '{"entries":[{"kind":"thought","text":"Tides have two highs","dedupe":"t1"}]}') as j;
+select 1 / (case when (select (j ->> 'saved')::int = 0 and (j ->> 'skipped')::int = 1 from l2) then 1 else 0 end);
+select 1 / (case when (select count(*) = 2 and bool_or(text like E'Wrote a note\nwith two lines [redacted]') and bool_or(cost = 0.004) from brain.workshop_log) then 1 else 0 end);
+do $$ begin
+  perform brain.key_workshop_log((select hash from whash where who = 'ana'), '{"entries":[{"kind":"gossip","text":"x"}]}');
+  raise exception 'bad kind accepted';
+exception when invalid_parameter_value then null; end $$;
+do $$ begin
+  perform brain.key_workshop_log((select hash from whash where who = 'ana'), '{"entries":[]}');
+  raise exception 'empty list accepted';
+exception when invalid_parameter_value then null; end $$;
+reset role;
+-- The household reads it; another household does not.
+set role authenticated;
+select set_config('request.jwt.claim.sub', 'd0d0d0d0-0000-0000-0000-000000000002', false);
+select 1 / (case when (select count(*) = 2 from brain.workshop_log) then 1 else 0 end);
+select set_config('request.jwt.claim.sub', 'd0d0d0d0-0000-0000-0000-000000000003', false);
+select 1 / (case when (select count(*) = 0 from brain.workshop_log) then 1 else 0 end);
+reset role;
