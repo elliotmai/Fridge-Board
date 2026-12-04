@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { counts, sections, tvPanel } from './workshopModel.js';
+import { counts, ideasToday, latestIdea, sections, tvPanel } from './workshopModel.js';
 
 const w = (key, status, extra = {}) => ({ id: key, key, title: key, pitch: '', status, reaction: null, updated_at: '2026-12-03T10:00:00Z', ...extra });
 
@@ -45,4 +45,17 @@ test('Claude’s notes are read from claude.* facts, newest journal first, super
   assert.deepEqual(n.unfinished, ['journal page']);
   assert.deepEqual(n.journal.map((j) => j.date), ['2026-12-03', '2026-12-02']);
   assert.deepEqual(claudeNotes([]), { note: '', thinking: '', interests: [], unfinished: [], journal: [] });
+});
+
+test('latestIdea is the newest added one the household has not turned down; ideasToday counts since local midnight', () => {
+  const items = [
+    w('old', 'shipped', { created_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-03T11:00:00Z' }),
+    w('new', 'brainstorming', { created_at: '2026-12-03T09:00:00Z', updated_at: '2026-12-03T09:00:00Z' }),
+    w('no', 'brainstorming', { created_at: '2026-12-03T10:30:00Z', reaction: 'not_interested' }),
+  ];
+  assert.equal(latestIdea(items).key, 'new');
+  assert.equal(latestIdea([]), null);
+  const noon = new Date(2026, 11, 3, 12).getTime();
+  const at = (h) => new Date(2026, 11, 3, h).toISOString();
+  assert.equal(ideasToday([w('a', 'parked', { created_at: at(8) }), w('b', 'parked', { created_at: new Date(2026, 11, 2, 23).toISOString() })], noon), 1);
 });

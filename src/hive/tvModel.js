@@ -366,7 +366,7 @@ const dayName = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US',
  * The notices along the bottom, most pressing first. Each is
  * `{ text, tone }` with tone 'alert' (coral) or 'info'.
  */
-export function ticker({ weather, tickets = null, waiting = [], choresLeft = 0, breedDays = null, now = new Date() } = {}) {
+export function ticker({ weather, choresLeft = 0, idea = null, now = new Date() } = {}) {
   const out = [];
   const days = weather?.days || [];
   const freeze = days.slice(0, 3).find((d) => d.lo != null && d.lo <= 32);
@@ -376,16 +376,20 @@ export function ticker({ weather, tickets = null, waiting = [], choresLeft = 0, 
   }
   const storm = days.slice(0, 2).find((d) => d.rain != null && d.rain >= 70);
   if (storm) out.push({ text: `${storm.rain}% chance of rain ${days[0]?.date === storm.date ? 'today' : dayName(storm.date)}`, tone: 'info' });
-  for (const w of waiting.slice(0, 3)) out.push({ text: `Waiting on you: ${clip(w, 70)}`, tone: 'alert' });
   if (choresLeft > 0) out.push({ text: `${choresLeft} farm chore${choresLeft === 1 ? '' : 's'} left today`, tone: 'info' });
-  if (breedDays != null && breedDays >= 0 && breedDays <= 30) {
-    out.push({ text: breedDays === 0 ? 'Breeding group starts today' : `Breeding group in ${breedDays} day${breedDays === 1 ? '' : 's'}`, tone: 'info' });
-  }
-  if (tickets?.open) {
-    out.push({ text: `${tickets.open} open ticket${tickets.open === 1 ? '' : 's'}${tickets.items?.[0] ? `, newest: ${clip(tickets.items[0].title, 50)}` : ''}`, tone: 'info' });
-  }
+  if (idea) out.push({ text: `Latest idea: ${clip(idea, 70)}`, tone: 'info' });
   if (!out.length) out.push({ text: `All quiet. ${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}`, tone: 'info' });
   return out;
+}
+
+/** A count that stays short on a tile: 999, 1.2K, 12.3K, 999.9K, 1.2M. */
+export function compactCount(n) {
+  const v = Math.max(0, Math.round(Number(n) || 0));
+  if (v < 1000) return String(v);
+  const k = Math.round(v / 100) / 10; // thousands, one decimal
+  if (k < 1000) return `${k.toFixed(1)}K`;
+  const m = Math.round(v / 1e5) / 10; // millions, one decimal
+  return `${m.toFixed(1)}M`;
 }
 
 /** The TV clock: 10:19, no AM/PM (the room knows). */
