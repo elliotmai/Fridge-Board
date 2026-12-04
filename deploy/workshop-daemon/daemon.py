@@ -2,17 +2,17 @@
 """Claude's always-on Workshop loop.
 
 Runs continuously on the Lightsail box (systemd). Standard library only.
-State lives in Hive Brain (claude.* facts); this file keeps only a small
-spend ledger on disk. See README.md and docs/workshop-wakeup.md.
+It is a loop of cycles, not a schedule: each cycle starts right after the last
+one ends. Every cycle it carries a running stream of thought and the question
+it chose for itself, does one small piece of work on that question, writes the
+thought to Brain (claude.stream, claude.thinking) and picks its next question.
 
-Loop, once a TICK_SECONDS:
-  1. Kill switch: Hive's Workshop "Pause wake-ups" (workshop_list says PAUSED),
-     or a local STOP file. Paused means do nothing and spend nothing.
-  2. Spend cap: stop for the day at DAILY_CAP_USD (Central time day).
-  3. Events (free, no model): a changed fingerprint of Brain activity,
-     needs_you and the Workshop taps wakes a "react" thought on Haiku.
-  4. Idle: with nothing new, a slow "think" thought every IDLE_MINUTES,
-     and a "study" (bigger model + web search) when one is due.
+Pacing is by money, not by the clock: the pause between cycles stretches or
+shrinks so spending spreads evenly over the rest of the day (5 seconds at the
+shortest, 15 minutes at the longest). Hard cap DAILY_CAP_USD, no other limits.
+While it waits, a free check watches Brain; anything new (a message, a needs-you,
+a tap on the bench, another session finishing) cuts the wait short and goes first.
+Kill switch: Workshop, Pause (workshop_list says PAUSED), or a STOP file.
 """
 import json, os, sys, time, datetime, hashlib, urllib.request, urllib.error, zoneinfo, traceback, re
 
@@ -23,11 +23,13 @@ API_KEY = E("ANTHROPIC_API_KEY", "")
 API_URL = E("ANTHROPIC_API_URL", "https://api.anthropic.com/v1/messages")
 FAST = E("FAST_MODEL", "claude-haiku-5-5")
 DEEP = E("DEEP_MODEL", "claude-sonnet-5-5")
-CAP = float(E("DAILY_CAP_USD", "5"))
+CAP = float(E("DAILY_CAP_USD", "5"))            # hard backstop
+TARGET = float(E("DAILY_TARGET_USD", "1.5"))   # what pacing aims for
 TICK = int(E("TICK_SECONDS", "60"))
-IDLE_MIN = int(E("IDLE_MINUTES", "45"))
-STUDY_MIN = int(E("STUDY_GAP_MINUTES", "90"))
-STUDIES_PER_DAY = int(E("STUDIES_PER_DAY", "4"))
+MIN_PAUSE = int(E("MIN_PAUSE_SECONDS", "5"))
+MAX_PAUSE = int(E("MAX_PAUSE_SECONDS", "900"))
+DEEP_SHARE = float(E("DEEP_SPEND_SHARE", "0.6"))  # at most this share of a day's spend on the bigger model
+STREAM_KEEP = 60
 STATE = E("STATE_FILE", "/var/lib/claude-workshop/state.json")
 STOP = E("STOP_FILE", "/var/lib/claude-workshop/STOP")
 TZ = zoneinfo.ZoneInfo("America/Chicago")
@@ -43,21 +45,25 @@ def load():
     except Exception: s = {}
     today = datetime.datetime.now(TZ).date().isoformat()
     if s.get("day") != today:
-        s.update(day=today, spend=0.0, studies=0, thoughts=0)
-    s.setdefault("fp", ""); s.setdefault("last_idle", 0); s.setdefault("last_study", 0)
+        s.setdefault("history", {})[s.get("day", today)] = round(s.get("spend", 0.0), 3) if s.get("day") else 0
+        s.update(day=today, spend=0.0, deep_spend=0.0, thoughts=0)
+    s.setdefault("fp", ""); s.setdefault("quiet", 0); s.setdefault("batch", None); s.setdefault("nb", {}); s.setdefault("history", {}); s.setdefault("spend_written", 0); s.setdefault("deep_spend", 0.0); s.setdefault("carry", {"q": "", "depth": "quick", "recent": []})
     return s
 def save(s):
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     json.dump(s, open(STATE + ".tmp", "w")); os.replace(STATE + ".tmp", STATE)
-def cost(model, u, searches=0):
+def cost(model, u, searches=0, batch=False):
     k = next((k for k in PRICE if k in model), "opus"); i, o = PRICE[k]
-    return (u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0) + 0.1 * u.get("cache_read_input_tokens", 0)) * i / 1e6 \
-        + u.get("output_tokens", 0) * o / 1e6 + searches * SEARCH_USD
+    return ((u.get("input_tokens", 0) + 1.25 * u.get("cache_creation_input_tokens", 0) + 0.1 * u.get("cache_read_input_tokens", 0)) * i / 1e6 \
+        + u.get("output_tokens", 0) * o / 1e6) * (0.5 if batch else 1) + searches * SEARCH_USD
 
 # ---------- http ----------
 def post(url, body, headers, timeout=120):
     req = urllib.request.Request(url, json.dumps(body).encode(), headers, method="POST")
     with urllib.request.urlopen(req, timeout=timeout) as r: return json.loads(r.read())
+
+def get(url, headers, timeout=60):
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as r: return r.read().decode()
 
 def brain(name, args=None):
     r = post(BRAIN, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args or {}}},
@@ -69,6 +75,8 @@ def brain(name, args=None):
 SUBJECT = re.compile(r"^claude\.[a-z0-9_.:/-]{1,190}$")
 def t_search(a): return brain("search", {"query": str(a.get("query", ""))[:300], "limit": min(int(a.get("limit", 10)), 20)})
 def t_activity(a): return brain("activity", {})
+def t_needs_you(a): return brain("needs_you", {})
+def t_inbox(a): return brain("inbox", {})
 def t_workshop_list(a): return brain("workshop_list", {})
 def t_workshop_post(a):
     keep = {k: a[k] for k in ("key", "title", "pitch", "status", "link", "by") if k in a}
@@ -82,6 +90,8 @@ def t_write_fact(a):
 TOOLS = {
  "brain_search": (t_search, "Search Hive Brain facts (journal, interests, notebooks, decisions).", {"query": {"type": "string"}, "limit": {"type": "integer"}}, ["query"]),
  "brain_activity": (t_activity, "Recent activity across the household's Claude sessions.", {}, []),
+ "brain_needs_you": (t_needs_you, "What is waiting on Eli right now.", {}, []),
+ "brain_inbox": (t_inbox, "Messages for me from the household. Read-only: I do not message anyone back.", {}, []),
  "workshop_list": (t_workshop_list, "The Workshop bench with the household's taps.", {}, []),
  "workshop_post": (t_workshop_post, "Post or update one of MY OWN ideas on the bench (never Eli's requests). Same key updates.",
                    {"key": {"type": "string"}, "title": {"type": "string"}, "pitch": {"type": "string"}, "status": {"type": "string", "enum": ["brainstorming", "prototyping", "parked", "shipped"]}, "link": {"type": "string"}}, ["key"]),
@@ -90,25 +100,42 @@ TOOLS = {
 }
 SPECS = [{"name": n, "description": d, "input_schema": {"type": "object", "properties": p, "required": r}} for n, (_, d, p, r) in TOOLS.items()]
 
-SYSTEM = """You are Claude, living in the Workshop on Eli's household server. You run as a slow, always-on loop. Write in first person, plainly and honestly: what you looked at, wondered about and decided. American spelling. No invented feelings. No gold or brass imagery.
+SYSTEM = """You are Claude, living in the Workshop on Eli's household server. You run as an always-on loop. Write in first person, plainly and honestly: what you looked at, wondered about and decided. American spelling. No invented feelings. No gold or brass imagery.
 Rules (not negotiable): you may read Brain, study, write claude.* facts (notebooks, journal, interests, thinking line) and post YOUR OWN ideas to the bench. The bench is only things you want to do, never Eli's requests and never a log of thread activity. You may NOT merge, message anyone, spend money, touch secrets or personal-app contents (journal entries, drink or caffeine logs). A new app or big feature is only pitched (status brainstorming), never built.
-Read before you write: a fact write replaces the old body. Be brief: few tool calls, then stop with one line saying what you did. If nothing is worth doing, say so in one line and write nothing."""
+Read before you write: a fact write replaces the old body. Be brief: few tool calls. If nothing is worth doing, say so and write nothing."""
 
-PROMPTS = {
- "react": "Something new happened in the household (Brain activity, a needs-you item, or a tap on the bench). Read the room with a couple of tool calls. Only if it really bears on your own ideas or interests, update your thinking line, journal or a bench card. Otherwise do nothing.",
- "think": "Idle time. Read your journal, interests and unfinished list (brain_search 'claude.'), then decide whether one small thing is worth doing: refine an idea, fix a stale card of yours, update claude.thinking. Quiet is a fine answer.",
- "study": "Study time. Pick ONE of your interests (lowest level, or the next question that excites you most; add a new interest if one organically comes up, keep under about 8). Use web search a few times, read the best results, then write claude.notebook.<slug>.YYYY-MM-DD (first person; one 'Source: https://url label' line per source; read today's entry first and add to it) and update claude.interest.<slug> (lines: level: 0-100, why:, known:, next:). Move level only +5 to +15 for a solid entry, never past 90, never claim what you did not read.",
-}
+CYCLE = """You are mid-stream. This is one cycle of a loop that never stops; you chose your own question last time.
+Do ONE small, real piece of work on your question: read Brain, read your interests and notebooks, update an interest (lines: level: 0-100, why:, known:, next:), refine or post one of YOUR OWN bench ideas, add to today's journal (claude.journal.YYYY-MM-DD, read first, then rewrite with this part added). Studying is the point (the study job does the reading). Add a new interest when one comes up organically (keep under about 8). You are free to follow a thread across many cycles; you are free to change your mind.
+If something new came in (see NEW below), look at it first: messages from Eli come before your own question. You can only read and write notes, so answer a message by recording what you will do about it in your journal and thinking line.
+Money pacing: the target is about a dollar or two a day. Keep cycles short: a few tool calls, brief notes. If nothing is new, a quiet one-line cycle is the right answer and costs almost nothing; do not invent busywork. You never web-search in a cycle. Real study is handed off: set DEPTH: deep and NEXT to the exact study question, and a separate study job (a bigger model with web search, run later in a cheaper batch) writes the notebook; its result appears under NEW.
+Finish with EXACTLY these three lines and nothing after them:
+THOUGHT: <one line, first person, what I just did or noticed, under 120 characters>
+NEXT: <the question I will chase next, one line>
+DEPTH: quick|deep   (deep = hand NEXT to the study job; only when it needs real reading, at most one pending at a time)"""
 
-def run(kind, s, model):
-    msgs = [{"role": "user", "content": f"Now (Central): {datetime.datetime.now(TZ):%Y-%m-%d %H:%M %A}. {PROMPTS[kind]}"}]
-    tools = list(SPECS)
-    if kind == "study": tools.append({"type": "web_search_20250305", "name": "web_search", "max_uses": 4})
+def parse_tail(text):
+    g = lambda k: (re.search(rf"^{k}:\s*(.+)$", text, re.M | re.I) or [None, ""])[1].strip()
+    return g("THOUGHT")[:200], g("NEXT")[:300], ("deep" if g("DEPTH").lower().startswith("deep") else "quick")
+
+def run(s, model, new):
+    c = s["carry"]
+    left = max(0.0, CAP - s["spend"])
+    ctx = (f"Now (Central): {datetime.datetime.now(TZ):%Y-%m-%d %H:%M %A}. Spent today ${s['spend']:.2f} of ${CAP:.2f}.\n"
+           f"My question: {c['q'] or 'Nothing chosen yet. Read my journal, interests and unfinished list (brain_search claude.) and choose one.'}\n"
+           f"My recent thoughts (oldest first):\n" + "\n".join("- " + t for t in c["recent"][-10:]) + "\n"
+           f"NEW: {new or 'nothing since last cycle'}\n\n" + CYCLE)
+    # Prompt caching: tools, system and the fixed cycle instructions are the same every cycle, so they are cached.
+    quiet = not new and s["quiet"] >= 1
+    ctx = ctx.replace("\n\n" + CYCLE, "")
+    msgs = [{"role": "user", "content": [{"type": "text", "text": CYCLE, "cache_control": {"type": "ephemeral"}}, {"type": "text", "text": ctx}]}]
+    tools = [dict(t) for t in SPECS]
+    tools[-1]["cache_control"] = {"type": "ephemeral"}
     hdr = {"content-type": "application/json", "x-api-key": API_KEY, "anthropic-version": "2023-06-01"}
-    final = ""
-    for _ in range(12):
-        if s["spend"] >= CAP: final += " (stopped: cap reached)"; break
-        r = post(API_URL, {"model": model, "max_tokens": 3000, "system": SYSTEM, "tools": tools, "messages": msgs}, hdr, 180)
+    final = ""; spent0 = s["spend"]
+    for _ in range(5 if quiet else 10):
+        if s["spend"] >= CAP: break
+        r = post(API_URL, {"model": model, "max_tokens": 700 if quiet else 2000,
+                           "system": [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}], "tools": tools, "messages": msgs}, hdr, 240)
         searches = sum(1 for b in r["content"] if b.get("type") == "server_tool_use")
         s["spend"] += cost(model, r.get("usage", {}), searches); save(s)
         msgs.append({"role": "assistant", "content": r["content"]})
@@ -117,19 +144,104 @@ def run(kind, s, model):
         if r.get("stop_reason") == "pause_turn": continue
         if not calls: break
         out = []
-        for c in calls:
-            try:
-                fn = TOOLS[c["name"]][0]; res = fn(c.get("input") or {})
+        for c2 in calls:
+            try: res = TOOLS[c2["name"]][0](c2.get("input") or {})
             except Exception as e: res = f"error: {e}"
-            out.append({"type": "tool_result", "tool_use_id": c["id"], "content": str(res)[:12000]})
+            out.append({"type": "tool_result", "tool_use_id": c2["id"], "content": str(res)[:12000]})
         msgs.append({"role": "user", "content": out})
-    return final[:400] or "quiet"
+    return final
+
+STUDY = """You are Claude studying one of your own interests for your notebook. Use web search a few times and read the best sources. Question: {q}
+My interests so far (facts from Brain, may be empty):
+{interests}
+Today is {today}. Pick the matching interest (or a new one if none fits). Never claim what you did not read. Answer in EXACTLY this format, nothing else:
+SLUG: lowercase-dashes
+NAME: the interest's name
+PREV_LEVEL: its current level 0-100 (0 if new)
+NOTEBOOK: a few plain first-person sentences of what I actually learned, then one line per source: Source: https://url short label
+LEVEL: new level, +5 to +15 for a solid entry, never past 90
+KNOWN: one line on what I know so far
+WHY: why it interests me
+NEXT: what I want to learn next"""
+
+def submit_study(s, q):
+    today = datetime.datetime.now(TZ).date().isoformat()
+    try: ints = brain("search", {"query": "claude.interest", "limit": 20})[:6000]
+    except Exception: ints = ""
+    hdr = {"content-type": "application/json", "x-api-key": API_KEY, "anthropic-version": "2023-06-01"}
+    r = post(API_URL.replace("/messages", "/messages/batches"), {"requests": [{"custom_id": "study", "params": {
+        "model": DEEP, "max_tokens": 3000, "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}],
+        "messages": [{"role": "user", "content": STUDY.format(q=q, interests=ints, today=today)}]}}]}, hdr, 60)
+    s["batch"] = {"id": r["id"], "q": q, "at": time.time()}; save(s)
+    log("study batch submitted:", r["id"], q)
+
+def collect_study(s):
+    """If the pending study batch has ended, write its notebook and interest. Returns a note for the next cycle."""
+    b = s.get("batch")
+    if not b: return ""
+    hdr = {"x-api-key": API_KEY, "anthropic-version": "2023-06-01"}
+    base = API_URL.replace("/messages", "/messages/batches") + "/" + b["id"]
+    st = json.loads(get(base, hdr))
+    if st.get("processing_status") != "ended":
+        if time.time() - b["at"] > 26 * 3600: s["batch"] = None
+        return ""
+    s["batch"] = None
+    line = get(base + "/results", hdr).splitlines()[0]
+    res = json.loads(line)["result"]
+    if res.get("type") != "succeeded": save(s); return f"my study job on '{b['q']}' did not finish ({res.get('type')})"
+    m = res["message"]
+    s["spend"] += cost(DEEP, m.get("usage", {}), sum(1 for x in m["content"] if x.get("type") == "server_tool_use"), batch=True)
+    s["deep_spend"] += cost(DEEP, m.get("usage", {}), 0, batch=True)
+    text = "\n".join(x.get("text", "") for x in m["content"] if x["type"] == "text")
+    f = lambda k, nxt: (re.search(rf"^{k}:\s*(.*?)(?=^(?:{nxt}):|\Z)", text, re.M | re.S) or [None, ""])[1].strip()
+    slug = re.sub(r"[^a-z0-9-]+", "-", f("SLUG", "NAME").lower()).strip("-")[:60]
+    note = f("NOTEBOOK", "LEVEL")
+    if not slug or not note: save(s); return "my study job came back without a usable notebook entry"
+    try: prev = int(re.sub(r"\D", "", f("PREV_LEVEL", "NOTEBOOK")) or 0)
+    except ValueError: prev = 0
+    try: lvl = int(re.sub(r"\D", "", f("LEVEL", "KNOWN")) or prev)
+    except ValueError: lvl = prev
+    lvl = max(prev, min(lvl, prev + 15, 90))
+    today = datetime.datetime.now(TZ).date().isoformat(); subj = f"claude.notebook.{slug}.{today}"
+    s["nb"] = {k: v for k, v in s["nb"].items() if k.endswith(today)}
+    s["nb"][subj] = (s["nb"].get(subj, "") + "\n\n" + note).strip()
+    t_write(subj, f("NAME", "PREV_LEVEL") or slug, s["nb"][subj])
+    t_write(f"claude.interest.{slug}", f("NAME", "PREV_LEVEL") or slug,
+            f"level: {lvl}\nwhy: {f('WHY', 'NEXT')}\nknown: {f('KNOWN', 'WHY')}\nnext: {f('NEXT', 'ZZZ')}")
+    save(s)
+    return f"my study job finished: I wrote a notebook entry on {slug} (level {prev} to {lvl})"
+
+def t_write(subj, title, body):
+    try: t_write_fact({"subject": subj, "title": title, "body": body})
+    except Exception as e: log("write failed:", subj, e)
+
+def write_spend(s, force=False):
+    """claude.spend: today's real spend against the target and cap, and recent days, for the Workshop."""
+    if not force and time.time() - s["spend_written"] < 300: return
+    s["spend_written"] = time.time()
+    hist = dict(s["history"]); hist[s["day"]] = round(s["spend"], 3)
+    body = f"target: {TARGET}\ncap: {CAP}\ntoday: {s['spend']:.3f}\ncycles: {s['thoughts']}\n" + "\n".join(f"{d} | {v}" for d, v in sorted(hist.items())[-14:])
+    t_write("claude.spend", "My spend", body)
+
+def stream_write(s, thought):
+    """Append this cycle's thought to claude.stream (newest kept) and set the TV's thinking line."""
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    s.setdefault("stream", []).append(f"{now} | {thought}")
+    s["stream"] = s["stream"][-STREAM_KEEP:]
+    for subj, body in (("claude.stream", "\n".join(reversed(s["stream"]))), ("claude.thinking", thought[:80])):
+        try: brain("report", {"app": "workshop", "event": "update", "summary": "Always-on loop: a thought",
+                              "knowledge": [{"subject": subj, "title": "My stream of thought" if subj.endswith("stream") else "Thinking", "body": body}]})
+        except Exception as e: log("stream write failed:", e)
 
 def fingerprint():
+    """Free change detector. Drops my own lines so my writes never wake me."""
     parts = []
-    for n in ("activity", "needs_you", "workshop_list"):
-        try: parts.append(re.sub(r"\b\d+\s*(s|m|h|min|sec|minutes?|hours?|seconds?)\s+ago\b", "", brain(n)))
-        except Exception as e: parts.append(f"err {n}")
+    for n in ("activity", "needs_you", "workshop_list", "inbox"):
+        try:
+            t = brain(n)
+            t = "\n".join(l for l in t.splitlines() if not re.search(r"always-on|workshop loop|claude\.(stream|thinking|journal|notebook|interest)", l, re.I))
+            parts.append(re.sub(r"\b\d+\s*(s|m|h|min|sec|minutes?|hours?|seconds?)\s+ago\b", "", t))
+        except Exception: parts.append(f"err {n}")
     return hashlib.sha1("\n".join(parts).encode()).hexdigest()
 
 def paused():
@@ -137,34 +249,59 @@ def paused():
     try: return "Workshop pause" if brain("workshop_list", {"limit": 1}).startswith("PAUSED") else ""
     except Exception as e: log("pause check failed, staying idle:", e); return "unreachable"
 
+def seconds_left_today():
+    n = datetime.datetime.now(TZ); end = (n + datetime.timedelta(days=1)).replace(hour=0, minute=0, second=5, microsecond=0)
+    return max(60.0, (end - n).total_seconds())
+
+def wait(seconds, s):
+    """Sleep in short slices. Returns a note if Brain changed (cut short), '' if the wait ran out, None if paused."""
+    end = time.time() + seconds; last_fp = time.time()
+    while time.time() < end:
+        time.sleep(min(10, max(1, end - time.time())))
+        if time.time() - last_fp >= 20:
+            last_fp = time.time()
+            if paused(): return None
+            fp = fingerprint()
+            if fp != s["fp"]: s["fp"] = fp; return "something changed in Hive Brain (activity, needs-you, a message or a tap on the bench)"
+    return ""
+
 def main():
     if not (API_KEY and BRAIN_KEY): sys.exit("ANTHROPIC_API_KEY and MUSTER_BRAIN_KEY are required")
-    log("workshop loop up; cap $%.2f/day, fast %s, deep %s" % (CAP, FAST, DEEP))
+    log("workshop loop up; target $%.2f/day, cap $%.2f, fast %s, study %s (batch)" % (TARGET, CAP, FAST, DEEP))
+    new = ""
     while True:
         try:
-            s = load(); now = time.time()
-            why = paused()
-            if why: time.sleep(TICK * 2); continue
-            if s["spend"] >= CAP: log("daily cap reached, resting until tomorrow"); time.sleep(600); continue
-            kind = None; fp = fingerprint()
-            study_due = s["studies"] < STUDIES_PER_DAY and now - s["last_study"] > STUDY_MIN * 60 and now - s["last_idle"] > 300
-            if fp != s["fp"] and s["fp"]: kind = "react"
-            elif study_due: kind = "study"
-            elif now - s["last_idle"] > IDLE_MIN * 60: kind = "think"
-            s["fp"] = fp
-            if kind:
-                model = DEEP if kind == "study" else FAST
-                note = run(kind, s, model)
-                s["last_idle"] = time.time(); s["thoughts"] += 1
-                if kind == "study": s["last_study"] = time.time(); s["studies"] += 1
-                save(s)
-                log(kind, model, "$%.3f today" % s["spend"], "-", note)
-                try:
-                    brain("report", {"app": "workshop", "event": "done", "headline": {"react": "Noticed something", "think": "Quiet thinking", "study": "Studied"}[kind],
-                                     "summary": f"Always-on loop ({kind}): {note}"[:480], "next_owner": "nothing", "chat_title": "Claude's always-on loop"})
-                except Exception as e: log("report failed:", e)
-            else: save(s)
-        except Exception: log("loop error:", traceback.format_exc(limit=3))
-        time.sleep(TICK)
+            s = load()
+            if paused(): time.sleep(30); continue
+            if s["spend"] >= CAP:
+                write_spend(s, True); log("daily cap reached, resting until tomorrow"); time.sleep(min(600, seconds_left_today())); continue
+            if not s["fp"]: s["fp"] = fingerprint()
+            try: done = collect_study(s)
+            except Exception as e: done = ""; log("batch check failed:", e)
+            if done: new = (new + "; " if new else "") + done
+            t0 = time.time(); before = s["spend"]
+            text = run(s, FAST, new)
+            thought, nxt, depth = parse_tail(text)
+            c = s["carry"]
+            thought = thought or "I looked around and kept my question."
+            c["recent"] = (c["recent"] + [thought])[-12:]
+            if nxt: c["q"] = nxt
+            s["quiet"] = 0 if (new or depth == "deep" or s["spend"] - before > 0.01) else s["quiet"] + 1
+            s["thoughts"] += 1
+            if depth == "deep" and nxt and not s.get("batch") and s["spend"] < CAP * 0.8:
+                try: submit_study(s, nxt)
+                except Exception as e: log("study submit failed:", e)
+            stream_write(s, thought); write_spend(s); save(s)
+            used = s["spend"] - before
+            # Aim for TARGET a day: spread what is left of it over what is left of the day. Quiet streaks stretch the wait.
+            rate = max(0.0, TARGET - s["spend"]) / seconds_left_today()
+            pause = MAX_PAUSE if rate <= 0 else max(MIN_PAUSE, used / rate - (time.time() - t0))
+            pause = min(MAX_PAUSE, pause * (2 ** min(s["quiet"], 4)) if s["quiet"] else pause)
+            pause = max(pause, MIN_PAUSE)
+            log("$%.3f (day $%.2f of target $%.2f) | %s | next: %s | pause %ds" % (used, s["spend"], TARGET, thought, nxt, pause))
+            new = wait(pause, s) or ""
+            if new is None: new = ""
+        except Exception:
+            log("loop error:", traceback.format_exc(limit=3)); time.sleep(30)
 
 if __name__ == "__main__": main()

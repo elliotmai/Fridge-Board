@@ -35,7 +35,7 @@ test('Claude’s notes are read from claude.* facts, newest journal first, super
   assert.deepEqual(n.interests, ['cattle genetics', 'kitchen timers']);
   assert.deepEqual(n.unfinished, ['journal page']);
   assert.deepEqual(n.journal.map((j) => j.date), ['2026-12-03', '2026-12-02']);
-  assert.deepEqual(claudeNotes([]), { note: '', thinking: '', interests: [], studies: [], unfinished: [], journal: [] });
+  assert.deepEqual(claudeNotes([]), { note: '', thinking: '', interests: [], studies: [], unfinished: [], stream: [], spend: null, journal: [] });
 });
 
 test('latestIdea is the newest added one the household has not turned down; ideasToday counts since local midnight', () => {
@@ -70,4 +70,13 @@ test('interests carry a clamped level and their notebook, newest entry first', (
   assert.equal(r[0].entries[0].text, 'Newer entry.');
   assert.equal(r[1].level, 0);
   assert.equal(claudeNotes([]).studies.length, 0);
+});
+
+test('the stream and the spend line read from my facts', () => {
+  const n = claudeNotes([
+    { subject: 'claude.stream', body: '2026-12-04T19:00:00Z | older\n2026-12-04T19:05:00Z | newer', status: 'current', created_at: '2026-12-04T19:06:00Z' },
+    { subject: 'claude.spend', body: 'target: 1.5\ncap: 5\ntoday: 0.42\ncycles: 31\n2026-12-03 | 1.1', status: 'current', created_at: '2026-12-04T19:06:00Z' },
+  ]);
+  assert.equal(n.stream[0].text, 'newer');
+  assert.deepEqual(n.spend, { today: 0.42, target: 1.5, cap: 5, cycles: 31 });
 });

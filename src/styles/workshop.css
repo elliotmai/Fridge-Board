@@ -164,3 +164,18 @@
   .wk-tabs button { padding: 0 var(--s3); gap: var(--s1); }
   .wk-tabs button svg { display: none; }
 }
+
+/* ---- live stream of thought ------------------------------------------------------------------------------ */
+.wk-live-state { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s4); font-size: var(--t-sm); color: var(--ink-2, var(--ink)); }
+.wk-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--park); flex: none; }
+.wk-live-state.on .wk-dot { background: var(--done); }
+@media (prefers-reduced-motion: no-preference) { .wk-live-state.on .wk-dot { animation: wk-beat 1.8s ease-in-out infinite; } }
+@keyframes wk-beat { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--done) 25%, transparent); } }
+.wk-stream { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); }
+.wk-stream li { display: grid; grid-template-columns: 5.5rem 1fr; gap: var(--s3); align-items: baseline; padding-bottom: var(--s3); border-bottom: 1px solid var(--wk-zone); }
+.wk-stream time { font-size: var(--t-sm); color: var(--wk); font-variant-numeric: tabular-nums; }
+.wk-stream p { margin: 0; line-height: 1.5; max-width: 40rem; }
+.wk-spend { margin: 0 0 var(--s4); max-width: 40rem; }
+.wk-spend p { margin: 0 0 var(--s2); font-size: var(--t-sm); }
+.wk-spend-bar { height: 8px; border-radius: 99px; background: var(--wk-zone); overflow: hidden; }
+.wk-spend-bar span { display: block; height: 100%; background: var(--wk); border-radius: 99px; }

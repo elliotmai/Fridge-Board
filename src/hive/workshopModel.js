@@ -73,9 +73,24 @@ export function ideasToday(items, now = Date.now()) {
  *   claude.interests       things I want to learn more about, one per "- " line
  *   claude.unfinished      open threads I want to come back to, one per "- " line
  *   claude.journal.YYYY-MM-DD   that day's journal, a few plain sentences per run
+ *   claude.stream          my running stream of thought, one "ISO time | thought" line per cycle (the always-on loop)
  * Plain curiosity and interests; nothing invented.
  */
 const bullets = (body) => String(body || '').split('\n').map((l) => l.replace(/^\s*[-*•]\s*/, '').trim()).filter(Boolean);
+/** The running stream: "2026-12-04T19:10:00Z | thought" lines, newest first. */
+export function streamLines(body) {
+  return String(body || '').split('\n').flatMap((l) => {
+    const m = /^\s*(\d{4}-\d{2}-\d{2}T[\d:.]+Z?)\s*\|\s*(.+?)\s*$/.exec(l);
+    return m ? [{ at: m[1], text: m[2].slice(0, 300) }] : [];
+  }).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 40);
+}
+/** claude.spend: "target: 1.5", "cap: 5", "today: 0.42", "cycles: 31", then dated lines. Null when I haven't written it. */
+export function spendInfo(body) {
+  const num = (k) => { const m = new RegExp(`^\\s*${k}\\s*:\\s*([\\d.]+)`, 'im').exec(String(body || '')); return m ? Number(m[1]) : null; };
+  const today = num('today');
+  if (today === null) return null;
+  return { today, target: num('target') ?? 1.5, cap: num('cap') ?? 5, cycles: num('cycles') ?? 0 };
+}
 const JOURNAL = /^claude\.journal\.(\d{4}-\d{2}-\d{2})$/;
 
 /** The facts (brain.knowledge rows) as the Workshop's note, lists and dated journal. Superseded rows are ignored. */
@@ -93,6 +108,8 @@ export function claudeNotes(rows) {
     interests: bullets(body('claude.interests')).slice(0, 12),
     studies: claudeInterests(rows),
     unfinished: bullets(body('claude.unfinished')).slice(0, 8),
+    stream: streamLines(body('claude.stream')),
+    spend: spendInfo(body('claude.spend')),
     journal: journal.filter((j) => !seen.has(j.date) && seen.add(j.date)),
   };
 }

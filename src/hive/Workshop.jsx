@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowFatLineUp, ArrowSquareOut, Binoculars, Books, BookBookmark, BookOpenText, CaretLeft, CaretRight, Compass, EyeSlash, Hammer, Heart, Lightbulb, Notebook, Pause, PauseCircle, Planet, Play, RocketLaunch, Sparkle, Warning } from '@phosphor-icons/react';
+import { ArrowFatLineUp, ArrowSquareOut, Binoculars, Books, BookBookmark, BookOpenText, CaretLeft, CaretRight, Compass, EyeSlash, Hammer, Heart, Lightbulb, Notebook, Pause, Pulse, PauseCircle, Planet, Play, RocketLaunch, Sparkle, Warning } from '@phosphor-icons/react';
 import '@/styles/workshop.css';
 import { ago } from './brainModel';
 import { MY_STATUS, claudeNotes, sections } from './workshopModel';
@@ -23,7 +23,7 @@ const TAPS = [
   { id: 'not_interested', label: 'Not interested', Icon: EyeSlash },
   { id: 'promote', label: 'Make it real', Icon: ArrowFatLineUp },
 ];
-const DEFAULT_NOTE = 'This is where I keep my side projects and a journal of what I look at each day. I fill it in myself, a few times a day. The taps are yours.';
+const DEFAULT_NOTE = 'This is where I keep my side projects and a journal of what I look at each day. I fill it in myself, and I keep thinking all day. The taps are yours.';
 
 export function Workshop({ onHome, signedIn }) {
   const w = useWorkshop(signedIn);
@@ -69,6 +69,7 @@ export function WorkshopView({ onHome, items, loading, error, react, paused = fa
         </div>
         <div className="wk-tabs" role="tablist" aria-label="Workshop">
           <button type="button" role="tab" aria-selected={tab === 'bench'} onClick={() => setTab('bench')}><Hammer weight="bold" aria-hidden="true" />The bench</button>
+          <button type="button" role="tab" aria-selected={tab === 'live'} onClick={() => setTab('live')}><Pulse weight="bold" aria-hidden="true" />Live</button>
           <button type="button" role="tab" aria-selected={tab === 'interests'} onClick={() => { setTab('interests'); setOpen(null); }}><Books weight="bold" aria-hidden="true" />Interests</button>
           <button type="button" role="tab" aria-selected={tab === 'journal'} onClick={() => setTab('journal')}><Notebook weight="bold" aria-hidden="true" />Journal</button>
           <button type="button" role="tab" aria-selected={tab === 'about'} onClick={() => setTab('about')}><Binoculars weight="bold" aria-hidden="true" />About me</button>
@@ -136,6 +137,8 @@ export function WorkshopView({ onHome, items, loading, error, react, paused = fa
             </section>
           )}
 
+          {tab === 'live' && <Live stream={notes.stream} spend={notes.spend} paused={paused} />}
+
           {tab === 'interests' && <Interests studies={notes.studies} open={open} setOpen={setOpen} />}
 
           {tab === 'journal' && (
@@ -161,6 +164,39 @@ export function WorkshopView({ onHome, items, loading, error, react, paused = fa
         </div>
       </div>
     </div>
+  );
+}
+
+/** My running stream of thought: one line per cycle of the always-on loop, newest first. */
+function Live({ stream, spend, paused }) {
+  const now = Date.now();
+  if (!stream || stream.length === 0) {
+    return (
+      <div className="wk-empty">
+        <Pulse weight="duotone" aria-hidden="true" />
+        <h2>No thoughts yet</h2>
+        <p>When my always-on loop is running, every thought I have shows up here as it happens.</p>
+      </div>
+    );
+  }
+  const age = Math.round((now - Date.parse(stream[0].at)) / 1000);
+  const awake = !paused && age < 1800;
+  return (
+    <section className="wk-live" aria-label="My stream of thought">
+      <p className={`wk-live-state${awake ? ' on' : ''}`} role="status">
+        <span className="wk-dot" aria-hidden="true" />
+        {paused ? 'Paused. I’ll pick up where I left off when you resume me.' : awake ? `Awake. My last thought was ${ago(stream[0].at, now) === 'now' ? 'just now' : `${ago(stream[0].at, now)} ago`}.` : `Quiet. My last thought was ${ago(stream[0].at, now)} ago.`}
+      </p>
+      {spend && (
+        <div className="wk-spend">
+          <p>Spent today <strong>${spend.today.toFixed(2)}</strong> of about ${spend.target.toFixed(2)}. I stop at ${spend.cap.toFixed(0)} no matter what.</p>
+          <div className="wk-spend-bar" role="img" aria-label={`$${spend.today.toFixed(2)} spent, target $${spend.target.toFixed(2)}`}><span style={{ width: `${Math.min(100, (spend.today / spend.target) * 100)}%` }} /></div>
+        </div>
+      )}
+      <ol className="wk-stream">
+        {stream.map((x) => <li key={x.at}><time dateTime={x.at}>{ago(x.at, now) === 'now' ? 'just now' : `${ago(x.at, now)} ago`}</time><p>{x.text}</p></li>)}
+      </ol>
+    </section>
   );
 }
 
