@@ -65,6 +65,18 @@ export function tvPanel(items, max = 4) {
   return { rows: moving.slice(0, max), more: Math.max(0, moving.length - max), counts: c, any: (items || []).some((x) => !declined(x)) };
 }
 
+/** The newest idea the household hasn't turned down (by when it was added), or null. */
+export function latestIdea(items) {
+  const born = (x) => Date.parse(x.created_at) || at(x);
+  return (items || []).filter((x) => !declined(x)).sort((a, b) => born(b) - born(a))[0] || null;
+}
+
+/** How many ideas were added since local midnight on the day of `now`. */
+export function ideasToday(items, now = Date.now()) {
+  const d = new Date(now); d.setHours(0, 0, 0, 0);
+  return (items || []).filter((x) => (Date.parse(x.created_at) || at(x)) >= d.getTime()).length;
+}
+
 /*
  * Claude's own notes, kept in Hive Brain as facts with `claude.` subjects
  * (the wake-up run writes them, in first person, through `report` knowledge):

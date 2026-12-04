@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowFatLineUp, BatteryWarning, BeerStein, Binoculars, Brain, ChatsCircle, Cow, Cloud, CloudRain, CloudSun, Hammer, Heart, Lightbulb, Megaphone, Pulse, Sun, Ticket, Terminal, Television } from '@phosphor-icons/react';
+import { ArrowFatLineUp, BatteryWarning, BeerStein, Binoculars, Brain, ChatsCircle, Cow, Cloud, CloudRain, CloudSun, Hammer, Heart, Flask, Lightbulb, Megaphone, Pulse, Sun, Ticket, Terminal, Television } from '@phosphor-icons/react';
 import { callApi } from '@/data/api';
 import { demoMode } from '@/data/sources';
 import { useTick } from '@/hooks/useTick';
@@ -7,10 +7,10 @@ import { householdMessage, pairAsScreen, supabase, useHiveUser } from './account
 import { BRAIN_PING, useBrain } from './brainData';
 import { SAMPLE_TICKETS, SAMPLE_WORKSHOP, useDemoBrain } from './tvDemo';
 import { useWorkshop } from './workshopData';
-import { tvPanel } from './workshopModel';
+import { ideasToday, latestIdea, tvPanel } from './workshopModel';
 import { SolarCanvas } from './SolarCanvas';
 import { signals, useLiveBoard } from './widgets';
-import { askKeys, chimeFor, claudeLimit, crawlLine, crawls, drift, feed, fireFor, isNight, laneFor, lanes, planets, stats, tally, ticker, tvClock } from './tvModel';
+import { askKeys, chimeFor, claudeLimit, compactCount, crawlLine, crawls, drift, feed, fireFor, isNight, laneFor, lanes, planets, stats, tally, ticker, tvClock } from './tvModel';
 import { chime } from './tvChime';
 import '@/styles/tv.css';
 
@@ -136,10 +136,12 @@ function Dashboard({ scale, demo }) {
   const P = useMemo(() => planets(nodes, events, now, { edges: brain?.edges || [] }), [nodes, events, now, brain]);
   const S = useMemo(() => stats(nodes, events, brain?.knowledge || [], now), [nodes, events, brain, now]);
   const sig = useMemo(() => signals(board, date), [board, Math.floor(now / 60_000)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ideas = demo ? SAMPLE_WORKSHOP : shop.items;
+  const newestIdea = useMemo(() => latestIdea(ideas)?.title || null, [ideas]);
+  const ideaCount = useMemo(() => ideasToday(ideas, now), [ideas, Math.floor(now / 60_000)]); // eslint-disable-line react-hooks/exhaustive-deps
   const notices = useMemo(() => ticker({
-    weather: board?.weather, tickets, choresLeft: sig.choresLeft, breedDays: sig.breedDays, now: date,
-    waiting: L.filter((l) => l.owner === 'you').map((l) => l.step || l.title),
-  }), [board, tickets, sig, L]); // eslint-disable-line react-hooks/exhaustive-deps
+    weather: board?.weather, choresLeft: sig.choresLeft, idea: newestIdea, now: date,
+  }), [board, sig, newestIdea]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Something reported: fire its planet, light its lane.
   useEffect(() => {
@@ -206,12 +208,13 @@ function Dashboard({ scale, demo }) {
         {(bench.rows.length > 0 || bench.thinking) && <Bench bench={bench} />}
         {brain && (
           <div className="tv-chips" aria-label="Today">
-            <div className="tv-chip"><Terminal size={34} weight="duotone" /><b>{S.sessions}</b><span>sessions</span></div>
-            <div className="tv-chip"><ChatsCircle size={34} weight="duotone" /><b>{demo ? S.prompts : Math.max(extras.prompts ?? 0, S.prompts)}</b><span>prompts</span></div>
-            <div className="tv-chip"><Brain size={34} weight="duotone" /><b>{S.replies}</b><span>replies</span></div>
-            {tickets?.open != null && <div className="tv-chip"><Ticket size={34} weight="duotone" /><b>{tickets.open}</b><span>ticket{tickets.open === 1 ? '' : 's'} open</span></div>}
-            <div className="tv-chip"><Lightbulb size={34} weight="duotone" /><b>{S.facts}</b><span>learned</span></div>
-            {(drinks != null || me) && <div className="tv-chip drinks"><BeerStein size={34} weight="duotone" /><b>{drinks ?? '–'}</b><span>drink{drinks === 1 ? '' : 's'} today</span></div>}
+            <div className="tv-chip"><Terminal size={34} weight="duotone" /><b>{compactCount(S.sessions)}</b><span>sessions</span></div>
+            <div className="tv-chip"><ChatsCircle size={34} weight="duotone" /><b>{compactCount(demo ? S.prompts : Math.max(extras.prompts ?? 0, S.prompts))}</b><span>prompts</span></div>
+            <div className="tv-chip"><Brain size={34} weight="duotone" /><b>{compactCount(S.replies)}</b><span>replies</span></div>
+            {tickets?.open != null && <div className="tv-chip"><Ticket size={34} weight="duotone" /><b>{compactCount(tickets.open)}</b><span>ticket{tickets.open === 1 ? '' : 's'} open</span></div>}
+            <div className="tv-chip"><Lightbulb size={34} weight="duotone" /><b>{compactCount(S.facts)}</b><span>learned</span></div>
+            <div className="tv-chip"><Flask size={34} weight="duotone" /><b>{compactCount(ideaCount)}</b><span>new idea{ideaCount === 1 ? '' : 's'}</span></div>
+            {(drinks != null || me) && <div className="tv-chip drinks"><BeerStein size={34} weight="duotone" /><b>{drinks == null ? '–' : compactCount(drinks)}</b><span>drink{drinks === 1 ? '' : 's'} today</span></div>}
           </div>
         )}
       </div>

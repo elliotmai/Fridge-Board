@@ -6,10 +6,18 @@
  */
 export const WHATS_NEW = [
   {
-    version: '2026.12.04.3',
+    version: '2026.12.04.4',
     date: 'December 2026',
     items: [
       'New tool: Tasks. Type “buy hay tomorrow” to add one, tap the circle to finish it. Tasks on a linked Google account stay in step with Google Tasks both ways, and the household sees the ones on accounts you share. Add it from the app library.',
+    ],
+  },
+  {
+    version: '2026.12.04.3',
+    date: 'December 2026',
+    items: [
+      'TV: the notice bar now shows the weather, farm chores left and Claude’s latest Workshop idea. Waiting on you, the breeding countdown and open tickets are gone from it.',
+      'TV: a new "new ideas" number counts Workshop ideas added today, and every number shortens to 1.2K or 1.2M. All of them count just today, except tickets open, which is the total.',
     ],
   },
   {
