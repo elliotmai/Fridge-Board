@@ -46,7 +46,8 @@ export function Tasks({ onHome, signedIn, loginEmail = '' }) {
       store.set(CACHE_KEY, JSON.stringify({ tasks: r.data.tasks, accounts: r.data.accounts, problems: r.data.problems }));
     } else setState((s) => ({ ...s, loading: false, error: r.data?.error || 'Tasks couldn’t load. Try again.' }));
   }, [household]);
-  useEffect(() => { if (signedIn) load(true); }, [signedIn, load]);
+  // Show what Hive has right away; trade with Google in a second, slower pass.
+  useEffect(() => { if (signedIn) load(false).then(() => load(true)); }, [signedIn, load]);
   useEffect(() => {
     if (!signedIn) return;
     callApi('/api/google/accounts').then((r) => { if (live.current && r.ok) setLinked(r.data.accounts || []); });
