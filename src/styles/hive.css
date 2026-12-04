@@ -647,3 +647,8 @@ div.add-row:hover { background: none; }
 /* Household screen: who it sees, under the date (Home.jsx DayClock). */
 .day-greet { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--ink); animation: greet-in 0.3s ease-out; }
 .day-greet .who { margin: 0; min-width: 1.5em; height: 1.5em; border-radius: 50%; font-size: 0.75em; vertical-align: 0; }
+
+/* ---------- folder editing ---------- */
+.folder-actions { display: flex; gap: var(--s2); justify-content: space-between; margin-top: var(--s4); }
+.folder-add { max-height: 40vh; overflow-y: auto; margin-top: var(--s3); }
+.pill.danger { color: var(--danger, #b3261e); }

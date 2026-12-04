@@ -75,6 +75,27 @@ export const iconPx = (width, look) => ICON_PX[look.iconSize] + (width >= 1000 ?
 /** One grid row: the icon, its label (if shown, it grows with the icon), and the gap. Compact rows close the gap. */
 export const rowPx = (icon, look) => icon + (look.labels ? Math.round(icon * 0.3) + 4 : 8) + (look.density === 'compact' ? 0 : 8) + (look.density === 'compact' ? -Math.round(icon * 0.08) : 0);
 
+/**
+ * The home grid for a screen: columns, rows and icon size. Columns and rows
+ * depend only on the screen's size class (and the person's column choice),
+ * never on exact pixels, so the same layout lands on the same pages on every
+ * load, with or without a browser bar, a dock, or a keyboard. What changes
+ * with the pixels is only how big the icons are, shrunk until a row fits.
+ * A screen too short for its rows (a phone turned sideways) drops rows.
+ */
+export const MIN_ROW = 60;
+export function gridFor(width, height, look) {
+  const inner = Math.max(0, height - 16);
+  const cols = look.cols !== 'auto' && Number(look.cols) ? Number(look.cols) : width < 600 ? 4 : width < 900 ? 6 : 8;
+  const tall = height > width;
+  let rows = cols <= 4 ? 6 : cols <= 6 ? (tall ? 7 : 5) : 5;
+  rows = Math.max(1, Math.min(rows, Math.floor(inner / MIN_ROW) || 1));
+  const rowH = inner / rows;
+  let icon = iconPx(width, look);
+  while (icon > 36 && rowPx(icon, look) > rowH) icon -= 2;
+  return { cols, rows, icon };
+}
+
 /** The color Hive's chrome takes: from the wallpaper (or photo), or Hive's own honey. */
 export function accentFor(look, photo) {
   if (look.wallColor === false) return null;

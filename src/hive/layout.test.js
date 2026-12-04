@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addApp, addStack, stackWith, defaultLayout, DOCK_MAX, locate, merge, move, normalize, pack, placedApps, placedWidgets, remove, rename, setCustom, setPageBreak, setStack, setWidgetSize, takeOut, unstack } from './layout.js';
+import { addToFolder, createFolder, deleteFolder, addApp, addStack, stackWith, defaultLayout, DOCK_MAX, locate, merge, move, normalize, pack, placedApps, placedWidgets, remove, rename, setCustom, setPageBreak, setStack, setWidgetSize, takeOut, unstack } from './layout.js';
 
 const keys = (list) => list.map((i) => i.key);
 const base = () => ({
@@ -255,4 +255,18 @@ test('stackWith stacks a widget onto a widget or a stack', () => {
   assert.equal(stackWith(l2, l2.grid[0].key, 'trip'), l2);
   assert.equal(stackWith(start, 'w:chores', 'chores'), start);
   assert.equal(stackWith(start, 'a', 'trip'), start);
+});
+
+test('createFolder groups apps in the first one\'s spot; addToFolder and deleteFolder', () => {
+  let l = createFolder(base(), ['c', 'a'], ' Pets ');
+  assert.deepEqual(l.grid.map((i) => i.k === 'folder' ? `${i.name}:${i.apps}` : i.key), ['w:chores', 'Pets:c,a', 'b']);
+  assert.equal(createFolder(base(), ['a'], 'x').grid.length, 4); // one app is not a folder
+  const key = l.grid[1].key;
+  l = addToFolder(l, key, 'b');
+  assert.deepEqual(l.grid[1].apps, ['c', 'a', 'b']);
+  l = addToFolder(l, key, 'd'); // from the dock
+  assert.deepEqual(l.grid[1].apps, ['c', 'a', 'b', 'd']);
+  assert.equal(l.dock.length, 0);
+  l = deleteFolder(l, key);
+  assert.deepEqual(keys(l.grid), ['w:chores', 'c', 'a', 'b', 'd']);
 });
