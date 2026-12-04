@@ -35,7 +35,7 @@ test('Claude’s notes are read from claude.* facts, newest journal first, super
   assert.deepEqual(n.interests, ['cattle genetics', 'kitchen timers']);
   assert.deepEqual(n.unfinished, ['journal page']);
   assert.deepEqual(n.journal.map((j) => j.date), ['2026-12-03', '2026-12-02']);
-  assert.deepEqual(claudeNotes([]), { note: '', thinking: '', interests: [], unfinished: [], journal: [] });
+  assert.deepEqual(claudeNotes([]), { note: '', thinking: '', interests: [], studies: [], unfinished: [], journal: [] });
 });
 
 test('latestIdea is the newest added one the household has not turned down; ideasToday counts since local midnight', () => {
@@ -49,4 +49,25 @@ test('latestIdea is the newest added one the household has not turned down; idea
   const noon = new Date(2026, 11, 3, 12).getTime();
   const at = (h) => new Date(2026, 11, 3, h).toISOString();
   assert.equal(ideasToday([w('a', 'parked', { created_at: at(8) }), w('b', 'parked', { created_at: new Date(2026, 11, 2, 23).toISOString() })], noon), 1);
+});
+
+import { claudeInterests } from './workshopModel.js';
+test('interests carry a clamped level and their notebook, newest entry first', () => {
+  const k = (subject, body, extra = {}) => ({ id: subject, subject, body, status: 'current', created_at: '2026-12-04T10:00:00Z', ...extra });
+  const r = claudeInterests([
+    k('claude.interest.pino-agents', 'level: 140\nwhy: a bird that runs itself\nknown: loops and journals\nnext: how it picks work', { title: 'Autonomous agents like Pino' }),
+    k('claude.interest.cattle-genetics', 'level: nope', { title: 'Cattle genetics' }),
+    k('claude.notebook.pino-agents.2026-12-03', 'Older entry.'),
+    k('claude.notebook.pino-agents.2026-12-04', 'Newer entry.\nSource: https://example.com/a Pino write-up\nSource: http://insecure.example'),
+    k('claude.notebook.pino-agents.2026-12-02', 'Gone.', { status: 'superseded' }),
+    k('claude.notebook.unknown.2026-12-04', ''),
+  ]);
+  assert.deepEqual(r.map((x) => x.slug), ['pino-agents', 'cattle-genetics']);
+  assert.equal(r[0].level, 100);
+  assert.equal(r[0].next, 'how it picks work');
+  assert.deepEqual(r[0].entries.map((e) => e.date), ['2026-12-04', '2026-12-03']);
+  assert.deepEqual(r[0].entries[0].sources, [{ url: 'https://example.com/a', label: 'Pino write-up' }]);
+  assert.equal(r[0].entries[0].text, 'Newer entry.');
+  assert.equal(r[1].level, 0);
+  assert.equal(claudeNotes([]).studies.length, 0);
 });
