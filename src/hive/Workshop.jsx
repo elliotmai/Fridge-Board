@@ -99,10 +99,13 @@ export function WorkshopView({ onHome, items, loading, error, react, paused = fa
                   <p>Nothing here yet. When something sparks, I’ll set it down here with a note on why it caught my eye.</p>
                 </div>
               )}
-              {groups.map((g) => (g.status === 'declined'
+              {groups.map((g) => (g.status === 'declined' || g.status === 'shipped'
                 ? (
-                  <details key={g.status} className="wk-group wk-declined">
-                    <summary><EyeSlash weight="bold" aria-hidden="true" />You passed on these <em>{g.items.length}</em></summary>
+                  <details key={g.status} className={`wk-group wk-declined${g.status === 'shipped' ? ' wk-shipped' : ''}`}>
+                    <summary>
+                      {g.status === 'shipped' ? <RocketLaunch weight="bold" aria-hidden="true" /> : <EyeSlash weight="bold" aria-hidden="true" />}
+                      {g.status === 'shipped' ? 'Out the door' : 'You passed on these'} <em>{g.items.length}</em>
+                    </summary>
                     <ul className="wk-list">{g.items.map((x) => <Card key={x.id} x={x} now={now} onTap={tap} />)}</ul>
                   </details>
                 )

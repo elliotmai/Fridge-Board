@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.04.8',
+    date: 'December 2026',
+    items: [
+      'Workshop: the Out the door section is now folded away by default; tap it to see what has shipped.',
+    ],
+  },
+  {
     version: '2026.12.04.7',
     date: 'December 2026',
     items: [
