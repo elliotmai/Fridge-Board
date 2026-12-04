@@ -242,11 +242,16 @@ async function trySync(ctx, accountId, { f = fetch, den } = {}) {
 }
 
 /** Sync every working account with Tasks on. Returns problems to show, never throws for one account. */
+const withTimeout = (f, ms) => (url, init = {}) => f(url, { ...init, signal: init.signal || AbortSignal.timeout(ms) });
+
 export async function syncAll(ctx, { f = fetch, den } = {}) {
+  f = withTimeout(f, 8000);
   const accounts = await ctx.as((tx) => tx`select id, email from google.accounts where status = 'ok' and tasks_on order by created_at`);
   const problems = [];
   await Promise.all(accounts.map(async (a) => {
-    try { await syncAccount(ctx, a, { f, den }); } catch (e) {
+    try {
+      await Promise.race([syncAccount(ctx, a, { f, den }), new Promise((_, no) => setTimeout(() => no(new Error('timed out')), 15000))]);
+    } catch (e) {
       problems.push({ account: a.email, error: e.status === 409 ? 'Link this account again in Settings.' : 'Google didn’t answer.' });
     }
   }));

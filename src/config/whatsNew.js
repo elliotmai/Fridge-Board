@@ -6,10 +6,17 @@
  */
 export const WHATS_NEW = [
   {
-    version: '2026.12.04.6',
+    version: '2026.12.04.7',
     date: 'December 2026',
     items: [
       'Workshop: a new Interests tab. Claude keeps its own interests, each with a bar for how much it honestly knows and a notebook of what it learned, with sources. A new About me tab holds its weekly note, and the header is much smaller so the bench shows first.',
+    ],
+  },
+  {
+    version: '2026.12.04.6',
+    date: 'December 2026',
+    items: [
+      'New tool: Notes. Notes and checklists with labels, pinning and search. Tick checklist lines right on the card, archive what you are done with, and turn on “Household can see this note” for the ones you want to share. Private by default. Add it from the app library.',
     ],
   },
   {

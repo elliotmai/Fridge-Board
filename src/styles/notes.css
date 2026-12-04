@@ -1,0 +1,77 @@
+/* Notes (src/hive/Notes.jsx). Colors come from tokens.css, so it follows the light and dark themes.
+   One accent of its own, a deep green (--nts). No gold. */
+.notes-view { position: fixed; inset: 0; z-index: 30; background: var(--bg); color: var(--ink); overflow: hidden; }
+.nts { --nts: #2c7a54; --nts-soft: color-mix(in srgb, var(--nts) 9%, var(--surface)); height: 100%; display: flex; flex-direction: column; font-family: var(--font); }
+:root.dark .nts { --nts: #6fcf9c; --nts-soft: color-mix(in srgb, var(--nts) 13%, var(--surface)); }
+.nts button, .nts input, .nts textarea { font: inherit; color: inherit; }
+.nts button { cursor: pointer; }
+.nts :focus-visible { outline: 3px solid var(--nts); outline-offset: 2px; }
+
+.nts .nts-top { display: flex; align-items: center; gap: var(--s2); padding: calc(var(--s1) + env(safe-area-inset-top, 0px)) max(var(--s4), env(safe-area-inset-right, 0px)) var(--s1) max(var(--s4), env(safe-area-inset-left, 0px)); background: var(--surface); border-bottom: 1px solid var(--line); }
+.nts .nts-home { display: inline-flex; align-items: center; gap: 2px; background: none; border: 0; font-size: var(--t-md); padding: var(--s2); min-height: 44px; margin-left: calc(-1 * var(--s2)); }
+.nts .nts-top h1 { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--t-lg); margin: 0; flex: 1; letter-spacing: -.01em; }
+.nts .nts-top h1 svg { color: var(--nts); }
+.nts .nts-chip { display: inline-flex; align-items: center; gap: var(--s2); min-height: 40px; padding: 0 var(--s3); border-radius: 20px; border: 1px solid var(--line); background: var(--surface); font-size: var(--t-sm); font-weight: 600; }
+.nts .nts-chip[aria-pressed="true"] { background: var(--nts); border-color: var(--nts); color: var(--bg); }
+@media (max-width: 520px) { .nts .nts-top { gap: var(--s1); } .nts .nts-top .nts-chip { padding: 0 var(--s2); font-size: var(--t-xs); gap: 4px; } }
+
+.nts .nts-main { flex: 1; min-height: 0; overflow: auto; padding: var(--s3) max(var(--s3), env(safe-area-inset-right, 0px)) calc(var(--s7) + env(safe-area-inset-bottom, 0px)) max(var(--s3), env(safe-area-inset-left, 0px)); }
+.nts .nts-page { max-width: 72rem; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-content: start; }
+.nts .nts-quiet { color: var(--muted); }
+.nts .nts-bar { display: flex; gap: var(--s2); align-items: center; }
+.nts .nts-search { flex: 1; display: flex; align-items: center; gap: var(--s2); min-height: 48px; padding: 0 var(--s3); border-radius: 24px; background: var(--nts-soft); border: 1.5px solid color-mix(in srgb, var(--nts) 30%, var(--line)); }
+.nts .nts-search:focus-within { border-color: var(--nts); }
+.nts .nts-search svg { color: var(--nts); flex: none; }
+.nts .nts-search input { flex: 1; min-width: 0; height: 44px; border: 0; background: none; outline: none; }
+.nts .nts-search { min-width: 0; }
+.nts .nts-new { min-height: 48px; padding: 0 var(--s4); border: 0; border-radius: 24px; background: var(--nts); color: var(--bg); font-weight: 700; white-space: nowrap; }
+.nts .nts-labels { list-style: none; margin: 0; padding: 0; display: flex; gap: var(--s2); overflow-x: auto; scrollbar-width: none; }
+.nts .nts-labels button { min-height: 36px; padding: 0 var(--s3); border-radius: 18px; border: 1px solid var(--line); background: var(--surface); font-size: var(--t-sm); font-weight: 600; white-space: nowrap; }
+.nts .nts-labels button[aria-pressed="true"] { background: var(--nts); border-color: var(--nts); color: var(--bg); }
+.nts .nts-note { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--r-sm); background: var(--surface); border: 1px solid color-mix(in srgb, var(--nts) 40%, var(--line)); }
+.nts .nts-note span { flex: 1; }
+.nts .nts-note button { min-width: 40px; min-height: 40px; border: 0; background: none; display: grid; place-items: center; }
+.nts .nts-empty { max-width: 34rem; margin: 6vh 0 0; }
+.nts .nts-empty h2 { font-size: var(--t-xl); line-height: 1.15; margin: 0 0 var(--s3); letter-spacing: -.01em; }
+.nts .nts-empty p { color: var(--muted); line-height: 1.55; margin: 0; }
+
+.nts .nts-grid { list-style: none; margin: 0; padding: 0; columns: 16rem; column-gap: var(--s3); }
+.nts .nts-card { break-inside: avoid; margin: 0 0 var(--s3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3) var(--s4); }
+.nts .nts-card.is-pinned { border-color: color-mix(in srgb, var(--nts) 55%, var(--line)); }
+.nts .nts-card.is-theirs { background: color-mix(in srgb, var(--surface) 70%, var(--sunken)); }
+.nts .nts-open { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0; position: relative; }
+.nts .nts-open:disabled { cursor: default; }
+.nts .nts-open h2 { margin: 0 0 var(--s2); font-size: var(--t-md); line-height: 1.25; overflow-wrap: anywhere; padding-right: 22px; }
+.nts .nts-pin { position: absolute; right: 0; top: 0; color: var(--nts); }
+.nts .nts-body { display: grid; gap: 2px; font-size: var(--t-sm); line-height: 1.45; }
+.nts .nts-body p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.nts .nts-line { display: flex; align-items: flex-start; gap: var(--s2); min-height: 28px; overflow-wrap: anywhere; }
+.nts .nts-line input { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--nts); flex: none; }
+.nts .nts-line.is-done span { text-decoration: line-through; color: var(--muted); }
+.nts small { color: var(--muted); font-size: var(--t-xs); }
+.nts .nts-card footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s2); }
+.nts .nts-card footer:empty { display: none; }
+.nts .nts-tag { padding: 1px var(--s2); border-radius: 10px; background: var(--nts-soft); font-size: var(--t-xs); font-weight: 600; }
+.nts .nts-shared { color: var(--muted); margin-left: auto; }
+.nts .nts-by { margin-left: auto; }
+
+.nts .nts-scrim { position: fixed; inset: 0; z-index: 60; display: grid; place-items: end center; background: rgba(0, 0, 0, .45); }
+@media (min-width: 640px) { .nts .nts-scrim { place-items: center; } }
+.nts .nts-sheet { box-sizing: border-box; width: min(100%, 34rem); max-height: 94dvh; overflow: auto; display: grid; gap: var(--s3); padding: var(--s4) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-radius: var(--r-lg) var(--r-lg) 0 0; }
+@media (min-width: 640px) { .nts .nts-sheet { border-radius: var(--r-lg); } }
+.nts .nts-sheet header { display: flex; align-items: center; gap: var(--s1); }
+.nts .nts-sheet h2 { margin: 0; font-size: var(--t-lg); flex: 1; }
+.nts .nts-sheet header button { background: none; border: 0; min-width: 44px; min-height: 44px; display: grid; place-items: center; border-radius: var(--r-sm); }
+.nts .nts-sheet header button.is-on { color: var(--nts); }
+.nts .nts-sheet input:not([type="checkbox"]), .nts .nts-sheet textarea { min-height: 44px; padding: 0 var(--s3); border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--bg); color: var(--ink); width: 100%; box-sizing: border-box; }
+.nts .nts-sheet .nts-title { font-weight: 700; font-size: var(--t-md); }
+.nts .nts-sheet textarea { padding: var(--s3); resize: vertical; line-height: 1.5; }
+.nts .nts-sheet label { display: grid; gap: var(--s1); font-size: var(--t-sm); font-weight: 600; color: var(--muted); }
+.nts .nts-sheet .nts-check { display: flex; align-items: center; gap: var(--s3); min-height: 44px; color: var(--ink); }
+.nts .nts-sheet .nts-check input { width: 22px; height: 22px; }
+.nts .nts-err { margin: 0; color: var(--late); font-size: var(--t-sm); }
+.nts .nts-sheet footer { display: flex; justify-content: flex-end; gap: var(--s2); flex-wrap: wrap; }
+.nts .nts-btn { min-height: 44px; padding: 0 var(--s4); border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); font-weight: 600; display: inline-flex; align-items: center; gap: var(--s2); }
+.nts .nts-btn.is-primary { background: var(--nts); border-color: var(--nts); color: var(--bg); }
+.nts .nts-btn.is-danger { background: var(--late); border-color: var(--late); color: var(--bg); }
+.nts .nts-sheet footer .nts-btn:first-child:not(.is-primary) { margin-right: auto; }
