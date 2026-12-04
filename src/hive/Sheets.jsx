@@ -20,9 +20,10 @@ function useDialog(onClose) {
   return ref;
 }
 
-export function FolderView({ folder, origin, custom, badges = {}, editing, onOpen, onRename, onTakeOut, onClose }) {
+export function FolderView({ folder, origin, custom, badges = {}, editing, spare = [], onOpen, onRename, onTakeOut, onAddApp, onDelete, onClose }) {
   const ref = useDialog(onClose);
   const [name, setName] = useState(folder.name);
+  const [adding, setAdding] = useState(false);
   // Bloom out of the folder's icon: start at its spot and size, then grow.
   const from = origin ? { '--fx': `${origin.left + origin.width / 2 - window.innerWidth / 2}px`, '--fy': `${origin.top + origin.height / 2 - window.innerHeight / 2}px` } : {};
   return (
@@ -45,7 +46,56 @@ export function FolderView({ folder, origin, custom, badges = {}, editing, onOpe
             </div>
           ))}
         </div>
-        {editing && <p className="sheet-note">Tap the arrow to move an app back to the home screen.</p>}
+        {editing && (
+          <>
+            <p className="sheet-note">Tap the arrow to move an app back to the home screen.</p>
+            {adding && (
+              <div className="add-list folder-add" role="group" aria-label="Add an app to this folder">
+                {spare.length ? spare.map((id) => (
+                  <button key={id} className="add-row" onClick={() => onAddApp(id)}>
+                    <AppIcon id={id} custom={custom} size={40} /><span><b>{appLook(id, custom).name}</b></span><span className="add-plus" aria-hidden="true">+</span>
+                  </button>
+                )) : <p className="sheet-note">No other apps are on your home screen.</p>}
+              </div>
+            )}
+            <div className="folder-actions">
+              <button className="pill" onClick={() => setAdding((a) => !a)}>{adding ? 'Done adding' : 'Add apps'}</button>
+              <button className="pill danger" onClick={onDelete}>Delete folder</button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** New folder: name it and tick two or more apps from the home screen. */
+export function NewFolderSheet({ layout, custom = {}, onCreate, onClose }) {
+  const ref = useDialog(onClose);
+  const [name, setName] = useState('');
+  const [chosen, setChosen] = useState([]);
+  const apps = appIds.filter((id) => locate(layout, id)?.item.k === 'app');
+  const toggle = (id) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
+  return (
+    <div className="scrim hive-layer" onClick={onClose}>
+      <div className="sheet-panel" role="dialog" aria-modal="true" aria-label="New folder" ref={ref} onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-head"><h2>New folder</h2><button className="pill" onClick={onClose}>Cancel</button></div>
+        <input className="folder-name" value={name} placeholder="Folder name" aria-label="Folder name" onChange={(e) => setName(e.target.value)} />
+        <p className="sheet-note">Pick two or more apps.</p>
+        <div className="add-list">
+          {apps.map((id) => (
+            <label key={id} className="add-row">
+              <AppIcon id={id} custom={custom} size={40} />
+              <span><b>{appLook(id, custom).name}</b></span>
+              <input type="checkbox" className="switch-input" checked={chosen.includes(id)} onChange={() => toggle(id)} />
+            </label>
+          ))}
+        </div>
+        <div className="pick-foot">
+          <button className="pill strong" disabled={chosen.length < 2} onClick={() => onCreate(chosen, name)}>
+            {chosen.length < 2 ? 'Pick two or more' : `Make folder of ${chosen.length}`}
+          </button>
+        </div>
       </div>
     </div>
   );

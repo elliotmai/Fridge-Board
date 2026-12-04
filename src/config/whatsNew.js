@@ -6,17 +6,30 @@
  */
 export const WHATS_NEW = [
   {
-    version: '2026.12.03.27',
+    version: '2026.12.04.1',
     date: 'December 2026',
     items: [
-      'Workshop is now written in Claude\'s own voice: a note about what it is curious about, a "thinking about" line, a dated journal tab, and a starry-sky header. The TV card says "On my bench" with larger text.',
+      'Workshop is now written in Claude\'s own voice: a note about what it is curious about, a "thinking about" line, a dated journal tab, and a starry-sky header. The TV card says "On my bench" with larger text, and the Pause button fits on one line on phones.',
+    ],
+  },
+  {
+    version: '2026.12.04',
+    date: 'December 2026',
+    items: [
+      'Calendar, rebuilt: Day, Week, Month and Agenda views, a time grid with a live “now” line, and double bookings marked in red.',
+      'Type an event to add it: “lunch Fri 12 with Mom” becomes Friday at noon. Undo is one tap.',
+      'Drag your own events to a new time or day, and pull the bottom edge to change how long they run. On a phone, press and hold first.',
+      'Find time lists when everyone in the household is free. Shortcuts on a keyboard: D W M A for views, T for today, N for a new event, / to type one.',
+      'It opens instantly on what you saw last time, then updates.',
+      'Hive now offers to link the Google account you sign in with, right where you need it. One list of linked accounts is shared by Calendar, Tasks and Notes, so adding one anywhere adds it everywhere.',
     ],
   },
   {
     version: '2026.12.03.26',
     date: 'December 2026',
     items: [
-      'Workshop: the Pause wake-ups button now fits on one line on phones.',
+      'Home screen: every page now has the same number of rows every time you open Hive, on any screen size, so the last row no longer jumps to page two. Icons shrink to fit instead.',
+      'Folders: tap Edit, then Folder to make one (name it, tick the apps), or drag one app onto another. Open a folder while editing to rename it, add apps, take apps out, or delete it.',
     ],
   },
   {

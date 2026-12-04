@@ -27,9 +27,9 @@ import { AppearanceSheet, IconEditor } from './Customize';
 import { ClockScreen } from './ClockScreen';
 import { Home } from './Home';
 import { AppFades } from './Launch';
-import { addApp, addStack, addWidget, defaultLayout, locate, normalize, rename, stackWith, takeOut } from './layout';
+import { addApp, addStack, addToFolder, addWidget, createFolder, defaultLayout, deleteFolder, locate, normalize, rename, stackWith, takeOut } from './layout';
 import { DEFAULT_LOOK, WALLPAPERS, accentFor, fromSaved } from './look';
-import { AddSheet, AppFrame, FolderView, StackSheet, StackWithSheet } from './Sheets';
+import { AddSheet, AppFrame, FolderView, NewFolderSheet, StackSheet, StackWithSheet } from './Sheets';
 import { Spotlight } from './Spotlight';
 import { WidgetActions } from './live';
 import { WIDGETS, signals, useLiveBoard, widgetIds } from './widgets';
@@ -492,7 +492,7 @@ export function Hive() {
       {(view === 'calendar' || side === 'calendar') && (
         // data-private: usage tracking never names what's tapped in here (public/hive-track.js); event titles are personal.
         <div className={`hive-view calendar-view${paneOf('calendar') ? ` pane-${paneOf('calendar')}` : ''}`} data-app-view="calendar" data-private="">
-          <Suspense fallback={null}><Calendar onHome={toolHome('calendar')} signedIn={!!user} /></Suspense>
+          <Suspense fallback={null}><Calendar onHome={toolHome('calendar')} signedIn={!!user} loginEmail={user?.email || ''} /></Suspense>
         </div>
       )}
 
@@ -520,7 +520,7 @@ export function Hive() {
           onEditStack={setStackEdit} onStackWith={setStackOn} onClock={() => setResting(true)}
           editing={editing} setEditing={setEditing} onOpen={open}
           onOpenFolder={(key, el) => setFolder({ key, rect: el?.getBoundingClientRect?.() || null })}
-          onAdd={() => setSheet('add')} onCustomize={() => setSheet('look')} onSearch={() => setSheet('search')}
+          onAdd={() => setSheet('add')} onNewFolder={() => setSheet('folder')} onCustomize={() => setSheet('look')} onSearch={() => setSheet('search')}
           onEditIcon={setIconEdit} onAddToHome={(id) => setLayout(addApp(layout, id))}
           onSetExternal={(id, on) => setLook((l) => ({ ...l, external: { ...(l.external || {}), [id]: !!on } }))} account={account} />
         </WidgetActions.Provider>
@@ -530,7 +530,14 @@ export function Hive() {
         <FolderView key={folderItem.key} folder={folderItem} origin={folder.rect} custom={layout.custom} badges={look.badges ? badges : {}}
           editing={editing} onOpen={open} onClose={() => setFolder(null)}
           onRename={(n) => setLayout(rename(layout, folderItem.key, n))}
+          spare={appIds.filter((id) => !folderItem.apps.includes(id) && locate(layout, id)?.item.k === 'app')}
+          onAddApp={(id) => setLayout(addToFolder(layout, folderItem.key, id))}
+          onDelete={() => { setLayout(deleteFolder(layout, folderItem.key)); setFolder(null); }}
           onTakeOut={(id) => { const next = takeOut(layout, id); setLayout(next); if (!locate(next, folderItem.key)) setFolder(null); }} />
+      )}
+      {!view && sheet === 'folder' && (
+        <NewFolderSheet layout={layout} custom={layout.custom} onClose={() => setSheet(null)}
+          onCreate={(apps, name) => { setLayout(createFolder(layout, apps, name)); setSheet(null); }} />
       )}
       {(!view || desk) && sheet === 'search' && (
         <Spotlight data={data} now={now} custom={layout.custom} recent={recentApps.filter((id) => CATALOG[id])}
