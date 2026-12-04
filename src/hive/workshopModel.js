@@ -64,3 +64,42 @@ export function tvPanel(items, max = 4) {
   const c = counts(items);
   return { rows: moving.slice(0, max), more: Math.max(0, moving.length - max), counts: c, any: (items || []).some((x) => !declined(x)) };
 }
+
+/*
+ * Claude's own notes, kept in Hive Brain as facts with `claude.` subjects
+ * (the wake-up run writes them, in first person, through `report` knowledge):
+ *   claude.note            a short note for the top of the Workshop: what I'm curious about this week
+ *   claude.thinking        one short line: what I'm thinking about right now (also on the TV)
+ *   claude.interests       things I want to learn more about, one per "- " line
+ *   claude.unfinished      open threads I want to come back to, one per "- " line
+ *   claude.journal.YYYY-MM-DD   that day's journal, a few plain sentences per run
+ * Plain curiosity and interests; nothing invented.
+ */
+const bullets = (body) => String(body || '').split('\n').map((l) => l.replace(/^\s*[-*•]\s*/, '').trim()).filter(Boolean);
+const JOURNAL = /^claude\.journal\.(\d{4}-\d{2}-\d{2})$/;
+
+/** The facts (brain.knowledge rows) as the Workshop's note, lists and dated journal. Superseded rows are ignored. */
+export function claudeNotes(rows) {
+  const cur = (rows || []).filter((k) => k.status !== 'superseded');
+  const body = (subject) => cur.filter((k) => k.subject === subject).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]?.body || '';
+  const journal = cur.flatMap((k) => {
+    const m = JOURNAL.exec(k.subject || '');
+    return m && k.body ? [{ date: m[1], body: String(k.body).trim(), id: k.id }] : [];
+  }).sort((a, b) => b.date.localeCompare(a.date));
+  const seen = new Set();
+  return {
+    note: body('claude.note').trim(),
+    thinking: body('claude.thinking').split('\n')[0].trim().slice(0, 140),
+    interests: bullets(body('claude.interests')).slice(0, 12),
+    unfinished: bullets(body('claude.unfinished')).slice(0, 8),
+    journal: journal.filter((j) => !seen.has(j.date) && seen.add(j.date)),
+  };
+}
+
+/** My own words for each place an idea can be, and for the household's taps. */
+export const MY_STATUS = {
+  prototyping: { name: 'On my bench', line: 'Building something small to see if it works' },
+  brainstorming: { name: 'Turning over', line: 'Ideas I’m still shaping' },
+  parked: { name: 'Set aside for later', line: 'Not forgotten, just not now' },
+  shipped: { name: 'Out the door', line: 'Finished and live' },
+};

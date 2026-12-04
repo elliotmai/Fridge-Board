@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from './account';
 import { BRAIN_PING } from './brainData';
+import { claudeNotes } from './workshopModel';
 
 /**
  * Claude's workshop rows (brain.workshop), read as the signed-in person or
@@ -19,12 +20,14 @@ const POLL_MS = 20_000;
 export async function loadWorkshop() {
   const sb = await supabase();
   const b = sb.schema('brain');
-  const [rows, state] = await Promise.all([
+  const [rows, state, know] = await Promise.all([
     b.from('workshop').select(COLS).order('updated_at', { ascending: false }).limit(200),
     b.from('workshop_state').select('paused').limit(1),
+    // Claude's own notes and journal (facts with a claude. subject); the Workshop still works without them.
+    b.from('knowledge').select('id,subject,body,status,created_at').like('subject', 'claude.%').neq('status', 'superseded').order('created_at', { ascending: false }).limit(80),
   ]);
   if (rows.error) throw rows.error;
-  return { rows: rows.data, paused: state.data?.[0]?.paused === true };
+  return { rows: rows.data, paused: state.data?.[0]?.paused === true, notes: claudeNotes(know.data || []) };
 }
 
 /** Pause (true) or resume (false) Claude's daily wake-ups. */
@@ -47,6 +50,7 @@ export function useWorkshop(enabled = true) {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [paused, setPausedState] = useState(false);
+  const [notes, setNotes] = useState(() => claudeNotes([]));
   const pauseTap = useRef(null);
   const live = useRef(true);
   const taps = useRef(new Map()); // id → { answer, at }: a tap held over a refetch that left before it
@@ -61,9 +65,9 @@ export function useWorkshop(enabled = true) {
 
   const refresh = useCallback(async () => {
     try {
-      const { rows, paused: p } = await loadWorkshop();
+      const { rows, paused: p, notes: n } = await loadWorkshop();
       if (!live.current) return;
-      setItems(apply(rows)); setError(null);
+      setItems(apply(rows)); setNotes(n); setError(null);
       if (!pauseTap.current || Date.now() - pauseTap.current > 10_000) setPausedState(p);
     } catch (e) {
       if (live.current) setError(e);
@@ -112,5 +116,5 @@ export function useWorkshop(enabled = true) {
     try { await setPaused(on); } catch (e) { pauseTap.current = null; setPausedState(!on); throw e; }
   }, []);
 
-  return { items, loading, error, react, refresh, paused, pause };
+  return { items, loading, error, react, refresh, paused, pause, notes };
 }
