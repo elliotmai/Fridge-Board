@@ -6,6 +6,14 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.04.3',
+    date: 'December 2026',
+    items: [
+      'TV: the notice bar now shows the weather, farm chores left and Claude’s latest Workshop idea. Waiting on you, the breeding countdown and open tickets are gone from it.',
+      'TV: a new "new ideas" number counts Workshop ideas added today, and every number shortens to 1.2K or 1.2M. All of them count just today, except tickets open, which is the total.',
+    ],
+  },
+  {
     version: '2026.12.04.2',
     date: 'December 2026',
     items: [

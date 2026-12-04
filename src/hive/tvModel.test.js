@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as mod from './tvModel.js';
-import { askKeys, chimeFor, claudeLimit, crawlLine, crawls, drift, feed, fireFor, isNight, laneFor, lanes, planetFor, planets, pulse, stats, tally, ticker, tvClock } from './tvModel.js';
+import { askKeys, chimeFor, claudeLimit, compactCount, crawlLine, crawls, drift, feed, fireFor, isNight, laneFor, lanes, planetFor, planets, pulse, stats, tally, ticker, tvClock } from './tvModel.js';
 
 const NOW = Date.parse('2026-12-03T16:00:00Z');
 const at = (min) => new Date(NOW - min * 60_000).toISOString();
@@ -84,15 +84,14 @@ test('pulse buckets the last hour', () => {
   assert.equal(p[11], 1); assert.equal(p[0], 1); assert.equal(p.reduce((a, b) => a + b, 0), 2);
 });
 
-test('ticker: freeze and waits first, then the rest', () => {
+test('ticker: weather first, then chores and the newest workshop idea (no waits, breeding or tickets)', () => {
   const t = ticker({
     weather: { days: [{ date: '2026-12-03', lo: 30, hi: 50, rain: 10 }, { date: '2026-12-04', lo: 40, rain: 80 }] },
-    waiting: ['Pick a design'], choresLeft: 2, breedDays: 8,
-    tickets: { open: 3, items: [{ title: 'Sticky bars' }] },
+    choresLeft: 2, idea: 'Dim the TV at night',
+    waiting: ['Pick a design'], breedDays: 8, tickets: { open: 3, items: [{ title: 'Sticky bars' }] },
   });
   assert.deepEqual(t.map((x) => x.text), [
-    'Freeze tonight, low 30°', '80% chance of rain Friday', 'Waiting on you: Pick a design',
-    '2 farm chores left today', 'Breeding group in 8 days', '3 open tickets, newest: Sticky bars',
+    'Freeze tonight, low 30°', '80% chance of rain Friday', '2 farm chores left today', 'Latest idea: Dim the TV at night',
   ]);
   assert.equal(t[0].tone, 'alert');
   assert.match(ticker({ now: new Date(NOW) })[0].text, /^All quiet/);
@@ -275,4 +274,10 @@ test('crawlLine: read / total and rate, or why it is stopped', () => {
   assert.equal(crawlLine({ state: 'running', done: null, total: null, perMin: null, pct: 5 }), '5%');
   assert.equal(crawlLine({ state: 'blocked', blocked: 'Login needed' }), 'Blocked: Login needed');
   assert.equal(crawlLine({ state: 'stale' }), 'Stalled');
+});
+
+test('compactCount: short numbers, K then M', () => {
+  assert.deepEqual([0, 7, 999, 1000, 1234, 12345, 999949, 999950, 1234567, 12_345_678].map(compactCount),
+    ['0', '7', '999', '1.0K', '1.2K', '12.3K', '999.9K', '1.0M', '1.2M', '12.3M']);
+  assert.equal(compactCount(null), '0');
 });
