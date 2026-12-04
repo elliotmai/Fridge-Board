@@ -111,8 +111,10 @@ export function claudeNotes(rows) {
  */
 const INTEREST = /^claude\.interest\.([a-z0-9][a-z0-9-]{0,59})$/;
 const NOTEBOOK = /^claude\.notebook\.([a-z0-9][a-z0-9-]{0,59})\.(\d{4}-\d{2}-\d{2})$/;
+// A fact written with a literal backslash-n instead of a real line break still reads as lines.
+const lined = (body) => String(body || '').replace(/\\n/g, '\n');
 const field = (body, name) => {
-  const m = new RegExp(`^\\s*${name}\\s*:\\s*(.*)$`, 'im').exec(String(body || ''));
+  const m = new RegExp(`^\\s*${name}\\s*:\\s*(.*)$`, 'im').exec(lined(body));
   return m ? m[1].trim() : '';
 };
 
@@ -134,7 +136,7 @@ export function claudeInterests(rows) {
   for (const k of facts) {
     const m = NOTEBOOK.exec(k.subject);
     if (!m || !String(k.body || '').trim()) continue;
-    const lines = String(k.body).split('\n');
+    const lines = lined(k.body).split('\n');
     const sources = lines.flatMap((l) => {
       const s = /^\s*source\s*:\s*(https:\/\/\S+)(?:\s+(.*))?$/i.exec(l);
       return s ? [{ url: s[1], label: (s[2] || '').trim() }] : [];
