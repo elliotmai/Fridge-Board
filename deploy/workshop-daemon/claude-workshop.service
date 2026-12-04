@@ -1,0 +1,20 @@
+[Unit]
+Description=Claude's always-on Workshop loop
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/claude-workshop.env
+ExecStart=/usr/bin/python3 /opt/claude-workshop/deploy/workshop-daemon/daemon.py
+Restart=always
+RestartSec=20
+StateDirectory=claude-workshop
+User=claude-workshop
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/claude-workshop
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
