@@ -59,6 +59,8 @@ export const CATALOG = {
   // Calendar: every linked Google account's calendars in one place (Settings, Linked Google accounts).
   // Your own accounts are yours; another person's show only if they turned the household switch on.
   calendar: { name: 'Calendar', color: '#2f5fb3', glyph: 'calendar', audience: 'anyone', native: true, blurb: 'Every Google calendar you have linked, and the household\'s shared ones, in one week view.' },
+  // Tasks: Hive's own list, kept in step with Google Tasks on the accounts linked in Settings.
+  hivetasks: { name: 'Tasks', color: '#b5473a', glyph: 'tasklist', audience: 'anyone', native: true, blurb: 'Your to-dos, kept in step with Google Tasks on every account you linked. Type one to add it.' },
   // Workshop: Claude's side projects and ideas (brain.workshop), logged by Claude sessions through the Hive Brain connector.
   // You answer with taps. Also shown on the Hive TV.
   workshop: { name: 'Workshop', color: '#4b43b8', glyph: 'flask', audience: 'household', native: true, blurb: 'Side projects and ideas Claude is working on, with a tap to like one, pass, or make it real.' },
@@ -86,7 +88,7 @@ export const GROUPS = {
   Together: ['ourden', 'journal', 'sidequest'],
   Health: ['stimultrack', 'alcohol'],
   Money: ['finances'],
-  Plan: ['calendar'],
+  Plan: ['calendar', 'hivetasks'],
   School: ['learnleaf'],
   Tools: ['brain', 'workshop', 'insights', 'muster', 'feedback', 'settings'],
 };
