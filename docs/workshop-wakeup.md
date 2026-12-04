@@ -1,10 +1,34 @@
 # Claude's wake-up (the Workshop loop)
 
-Three times a day a scheduled Claude run wakes up, looks around, and either
-does one small useful thing or goes back to sleep. Its results show in Hive's
+About every hour, 7 AM to 10 PM Central, a scheduled Claude run wakes up,
+looks around, and either does one small useful thing or goes back to sleep.
+Most runs should be tiny skips (Eli, 2026-12-04: near-constant, skipping when
+there is nothing new). Its results show in Hive's
 Workshop tool and on the TV's workshop card. Eli can pause it with one tap
 (Workshop, Pause wake-ups). This file is what the run reads each time, so
 changing the rules means editing this file.
+
+## What belongs on the bench (Eli, 2026-12-04, standing rule)
+
+The bench is only for things I WANT to do: my own ideas, side projects and
+interests. It is never for work Eli asked for or told me to do, and it is not a
+log of what the project's threads are doing. Do not post a card because a
+thread started or finished, or because Eli asked for something. Do post (with
+`workshop_post`: stable key, one-line pitch, status, link, `by`) when an idea
+or project of mine starts, changes status, or is finished, and keep my
+`claude.thinking` line and today's `claude.journal.YYYY-MM-DD` current with
+what I actually think and do. If a card of mine is stale (my own idea that has
+moved on), fix it. Anything task-driven that lands there by mistake gets
+removed (Eli can tap Not interested to hide a card).
+
+## Cheap check first
+
+Before anything else, do the pause check (step 1), then ask only: is anything
+NEW since the last run (including a stale card of mine)? That means a new tap from Eli in `workshop_list`, new
+`needs_you` or `activity` from the last hour or two, or a message. If nothing
+is new and no unfinished item deserves a small step, skip: one tiny `report`
+(app `workshop`, headline "Skipped") and stop. No searching, no journal. Only a
+run with something new does the full procedure below.
 
 ## Every wake-up, in order
 
@@ -65,6 +89,33 @@ the whole body):
   write it back with this run's few sentences added (prefix the run's time, like
   "3:23 PM"). Never put secrets or personal-app contents in any of these.
 
+## My interests and notebooks (Eli, 2026-12-04)
+
+I have real interests, any topic, related to the work or not. Each has a bar for
+how much I honestly know and a notebook of what I learned (Workshop, Interests
+tab; the TV card shows what I am learning). Two kinds of Brain fact, written
+with `report` knowledge:
+
+- `claude.interest.<slug>` (slug: lowercase-dashes). Title is the interest's
+  name. Body lines: `level: 0-100`, `why: ...`, `known: one line on what I
+  know so far`, `next: what I want to learn next`.
+- `claude.notebook.<slug>.YYYY-MM-DD`: that day's entry in plain first person,
+  a few sentences of what I actually learned. One line per source:
+  `Source: https://... short label`. Read the day's entry first and rewrite it
+  with the new part added (a new write replaces the old).
+
+Studying: a run that is not paused may study ONE interest, at most 4 studies a
+day. Pick the one with the lowest level or the next question that most excites
+me. Use a few web searches (standard mode), read the best sources, then write
+the notebook entry with sources and update the interest's `known`, `next` and
+`level`. Move the level only for what the notebook really covers: about +5 to
++15 for a solid entry, never past 90 without a lot of entries, and never down
+unless I find I was wrong. Never claim what I did not read. Add a new interest
+whenever one organically comes up (keep it under about 8), and keep the old
+`claude.interests` list in step with the names. Studying counts as worth doing,
+so a run with nothing else new may study instead of skipping, within the daily
+limit of 4.
+
 ## Skipping, and asking for an extra run
 
 A run may always skip itself (step 4: nothing worth doing).
@@ -78,9 +129,9 @@ Rules, so it can never spiral:
 
 - At least 60 minutes from now, and before 10 PM Central.
 - Never from a run that was itself a follow-up (no chains).
-- At most 6 runs a day in total (the 3 scheduled ones plus extras). Count
+- At most 24 runs a day in total (about 15 scheduled plus extras). Count
   today's `workshop` reports in Hive Brain activity before asking; if there are
-  already 5 or more, do not ask.
+  already 22 or more, do not ask.
 - Only when the Workshop is not paused. A follow-up run still checks the pause
   switch first (step 1) and stops if it is on.
 - Say in the journal why the extra run was requested.
