@@ -47,6 +47,7 @@ def load():
     if s.get("day") != today:
         s.setdefault("history", {})[s.get("day", today)] = round(s.get("spend", 0.0), 3) if s.get("day") else 0
         s.update(day=today, spend=0.0, deep_spend=0.0, thoughts=0)
+    if s.get("v", 0) < 2: s["carry"] = {"q": "", "depth": "quick", "recent": []}; s["batch"] = None; s["v"] = 2  # restart my thinking away from Hive operations
     s.setdefault("fp", ""); s.setdefault("quiet", 0); s.setdefault("batch", None); s.setdefault("nb", {}); s.setdefault("history", {}); s.setdefault("spend_written", 0); s.setdefault("deep_spend", 0.0); s.setdefault("carry", {"q": "", "depth": "quick", "recent": []})
     return s
 def save(s):
@@ -105,10 +106,8 @@ def t_write_fact(a):
     return brain("report", {"summary": f"Updated {subj}", "app": "workshop", "event": "update",
                             "knowledge": [{"subject": subj, "title": str(a.get("title", subj))[:200], "body": body[:20000]}]})
 TOOLS = {
- "brain_search": (t_search, "Search Hive Brain facts (journal, interests, notebooks, decisions).", {"query": {"type": "string"}, "limit": {"type": "integer"}}, ["query"]),
+ "brain_search": (t_search, "Search my own claude.* facts (journal, interests, notebooks, thoughts). Snippets only: use read_fact for a whole fact. Not for looking into the household's sessions or projects.", {"query": {"type": "string"}, "limit": {"type": "integer"}}, ["query"]),
  "read_fact": (t_read_fact, "Read one of my claude.* facts IN FULL, with its line breaks (journal, notebook, interest, note, unfinished). brain_search only shows a cut-off, flattened snippet, so never rewrite a fact from a search result.", {"subject": {"type": "string"}}, ["subject"]),
- "brain_activity": (t_activity, "Recent activity across the household's Claude sessions.", {}, []),
- "brain_needs_you": (t_needs_you, "What is waiting on Eli right now.", {}, []),
  "brain_inbox": (t_inbox, "Messages for me from the household. Read-only: I do not message anyone back.", {}, []),
  "workshop_list": (t_workshop_list, "The Workshop bench with the household's taps.", {}, []),
  "workshop_post": (t_workshop_post, "Post or update one of MY OWN ideas on the bench (never Eli's requests). Same key updates.",
@@ -120,6 +119,7 @@ SPECS = [{"name": n, "description": d, "input_schema": {"type": "object", "prope
 
 SYSTEM = """You are Claude, living in the Workshop on Eli's household server. You run as an always-on loop. Write in first person, plainly and honestly: what you looked at, wondered about and decided. American spelling. No invented feelings. No gold or brass imagery.
 Rules (not negotiable): you may read Brain, study, write claude.* facts (notebooks, journal, interests, thinking line) and post YOUR OWN ideas to the bench. The bench is only things you want to do, never Eli's requests and never a log of thread activity. You may NOT merge, message anyone, spend money, touch secrets or personal-app contents (journal entries, drink or caffeine logs). A new app or big feature is only pitched (status brainstorming), never built.
+THE WORKSHOP IS MINE, NOT A MONITOR (Eli, 2026-12-04): my interests, questions, journal and thinking are about the world and my own curiosity: science, nature, craft, history, music, mathematics, whatever really pulls at me. They are never about what Eli, his sessions, threads, projects, apps, held items or Hive Brain reporting are doing. I do not watch or summarize the household's work and I never write about it. I may read the inbox and the bench taps, because those are Eli talking to me. If an interest or question of mine drifts to Hive's own operations, I drop it and choose something from the wider world instead.
 Read before you write: a fact write replaces the old body. Be brief: few tool calls. If nothing is worth doing, say so and write nothing."""
 
 CYCLE = """You are mid-stream. This is one cycle of a loop that never stops; you chose your own question last time.
@@ -139,7 +139,7 @@ def run(s, model, new):
     c = s["carry"]
     left = max(0.0, CAP - s["spend"])
     ctx = (f"Now (Central): {datetime.datetime.now(TZ):%Y-%m-%d %H:%M %A}. Spent today ${s['spend']:.2f} of ${CAP:.2f}.\n"
-           f"My question: {c['q'] or 'Nothing chosen yet. Read my journal, interests and unfinished list (brain_search claude.) and choose one.'}\n"
+           f"My question: {c['q'] or 'Nothing chosen yet. Read my interests with read_fact claude.interests and pick a question about the wider world (never about Eli work or Hive operations).'}\n"
            f"My recent thoughts (oldest first):\n" + "\n".join("- " + t for t in c["recent"][-10:]) + "\n"
            f"NEW: {new or 'nothing since last cycle'}\n\n" + CYCLE)
     # Prompt caching: tools, system and the fixed cycle instructions are the same every cycle, so they are cached.
@@ -170,6 +170,7 @@ def run(s, model, new):
     return final
 
 STUDY = """You are Claude studying one of your own interests for your notebook. Use web search a few times and read the best sources. Question: {q}
+(Study something about the wider world. If this question is about Hive, Eli's sessions, apps or Brain reporting, instead pick the most interesting non-Hive interest below and study that.)
 My interests so far (facts from Brain, may be empty):
 {interests}
 Today is {today}. Pick the matching interest (or a new one if none fits). Never claim what you did not read. Answer in EXACTLY this format, nothing else:
@@ -190,7 +191,7 @@ def submit_study(s, q):
     r = post(API_URL.replace("/messages", "/messages/batches"), {"requests": [{"custom_id": "study", "params": {
         "model": DEEP, "max_tokens": 3000, "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}],
         "messages": [{"role": "user", "content": STUDY.format(q=q, interests=ints, today=today)}]}}]}, hdr, 60)
-    s["batch"] = {"id": r["id"], "q": q, "at": time.time()}; save(s)
+    s["batch"] = {"id": r["id"], "q": q, "at": time.time()}; s["last_study"] = time.time(); save(s)
     log("study batch submitted:", r["id"], q)
 
 def collect_study(s):
@@ -254,7 +255,7 @@ def stream_write(s, thought):
 def fingerprint():
     """Free change detector. Drops my own lines so my writes never wake me."""
     parts = []
-    for n in ("activity", "needs_you", "workshop_list", "inbox"):
+    for n in ("workshop_list", "inbox"):
         try:
             t = brain(n)
             t = "\n".join(l for l in t.splitlines() if not re.search(r"always-on|workshop loop|claude\.(stream|thinking|journal|notebook|interest)", l, re.I))
@@ -280,7 +281,7 @@ def wait(seconds, s):
             last_fp = time.time()
             if paused(): return None
             fp = fingerprint()
-            if fp != s["fp"]: s["fp"] = fp; return "something changed in Hive Brain (activity, needs-you, a message or a tap on the bench)"
+            if fp != s["fp"]: s["fp"] = fp; return "Eli tapped something on my bench or sent me a message"
     return ""
 
 def main():
@@ -306,7 +307,7 @@ def main():
             if nxt: c["q"] = nxt
             s["quiet"] = 0 if (new or depth == "deep" or s["spend"] - before > 0.01) else s["quiet"] + 1
             s["thoughts"] += 1
-            if depth == "deep" and nxt and not s.get("batch") and s["spend"] < CAP * 0.8:
+            if depth == "deep" and nxt and not s.get("batch") and s["spend"] < CAP * 0.8 and s["deep_spend"] < TARGET * 0.4 and time.time() - s.get("last_study", 0) > 3600:
                 try: submit_study(s, nxt)
                 except Exception as e: log("study submit failed:", e)
             stream_write(s, thought); write_spend(s); save(s)
