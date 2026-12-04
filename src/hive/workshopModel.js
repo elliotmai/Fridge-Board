@@ -91,9 +91,70 @@ export function claudeNotes(rows) {
     note: body('claude.note').trim(),
     thinking: body('claude.thinking').split('\n')[0].trim().slice(0, 140),
     interests: bullets(body('claude.interests')).slice(0, 12),
+    studies: claudeInterests(rows),
     unfinished: bullets(body('claude.unfinished')).slice(0, 8),
     journal: journal.filter((j) => !seen.has(j.date) && seen.add(j.date)),
   };
+}
+
+/*
+ * My interests, each with a progress bar and a notebook (Eli, 2026-12-04).
+ * Two kinds of Brain fact, written by the wake-up run:
+ *   claude.interest.<slug>              title = the interest's name; body lines:
+ *                                         level: 0 to 100, how much I honestly know so far
+ *                                         why: why it caught my interest
+ *                                         known: one line on what I know so far
+ *                                         next: what I want to learn next
+ *   claude.notebook.<slug>.YYYY-MM-DD   that day's notebook entry for the interest; lines starting
+ *                                       "Source: https://..." are its sources, the rest is the entry
+ * The level moves only with what the notebook really covers.
+ */
+const INTEREST = /^claude\.interest\.([a-z0-9][a-z0-9-]{0,59})$/;
+const NOTEBOOK = /^claude\.notebook\.([a-z0-9][a-z0-9-]{0,59})\.(\d{4}-\d{2}-\d{2})$/;
+const field = (body, name) => {
+  const m = new RegExp(`^\\s*${name}\\s*:\\s*(.*)$`, 'im').exec(String(body || ''));
+  return m ? m[1].trim() : '';
+};
+
+/** Newest fact per subject, superseded ones dropped. */
+const latest = (rows) => {
+  const by = new Map();
+  for (const k of rows || []) {
+    if (k.status === 'superseded' || !k.subject) continue;
+    const old = by.get(k.subject);
+    if (!old || String(k.created_at) > String(old.created_at)) by.set(k.subject, k);
+  }
+  return [...by.values()];
+};
+
+/** The interests (with their notebook entries, newest first), most recently studied first. */
+export function claudeInterests(rows) {
+  const facts = latest(rows);
+  const entries = new Map();
+  for (const k of facts) {
+    const m = NOTEBOOK.exec(k.subject);
+    if (!m || !String(k.body || '').trim()) continue;
+    const lines = String(k.body).split('\n');
+    const sources = lines.flatMap((l) => {
+      const s = /^\s*source\s*:\s*(https:\/\/\S+)(?:\s+(.*))?$/i.exec(l);
+      return s ? [{ url: s[1], label: (s[2] || '').trim() }] : [];
+    });
+    const text = lines.filter((l) => !/^\s*source\s*:/i.test(l)).join('\n').trim();
+    if (!entries.has(m[1])) entries.set(m[1], []);
+    entries.get(m[1]).push({ date: m[2], text, sources, id: k.id });
+  }
+  return facts.flatMap((k) => {
+    const m = INTEREST.exec(k.subject);
+    if (!m) return [];
+    const lvl = Number.parseInt(field(k.body, 'level'), 10);
+    const list = (entries.get(m[1]) || []).sort((a, b) => b.date.localeCompare(a.date));
+    return [{
+      slug: m[1], name: String(k.title || m[1]).trim(),
+      level: Number.isFinite(lvl) ? Math.min(100, Math.max(0, lvl)) : 0,
+      why: field(k.body, 'why'), known: field(k.body, 'known'), next: field(k.body, 'next'),
+      entries: list, updated: list[0]?.date || String(k.created_at || '').slice(0, 10),
+    }];
+  }).sort((a, b) => b.updated.localeCompare(a.updated) || a.name.localeCompare(b.name));
 }
 
 /** My own words for each place an idea can be, and for the household's taps. */

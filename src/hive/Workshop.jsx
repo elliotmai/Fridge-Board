@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowFatLineUp, ArrowSquareOut, Binoculars, BookOpenText, CaretLeft, Compass, EyeSlash, Hammer, Heart, Lightbulb, Notebook, Pause, PauseCircle, Planet, Play, RocketLaunch, Sparkle, Warning } from '@phosphor-icons/react';
+import { ArrowFatLineUp, ArrowSquareOut, Binoculars, Books, BookBookmark, BookOpenText, CaretLeft, CaretRight, Compass, EyeSlash, Hammer, Heart, Lightbulb, Notebook, Pause, PauseCircle, Planet, Play, RocketLaunch, Sparkle, Warning } from '@phosphor-icons/react';
 import '@/styles/workshop.css';
 import { ago } from './brainModel';
 import { MY_STATUS, claudeNotes, sections } from './workshopModel';
@@ -34,6 +34,7 @@ export function Workshop({ onHome, signedIn }) {
 export function WorkshopView({ onHome, items, loading, error, react, paused = false, pause, notes = claudeNotes([]) }) {
   const [tab, setTab] = useState('bench');
   const [note, setNote] = useState('');
+  const [open, setOpen] = useState(null); // slug of the interest whose notebook is open
   const groups = useMemo(() => sections(items || []), [items]);
   const now = Date.now();
 
@@ -61,15 +62,16 @@ export function WorkshopView({ onHome, items, loading, error, react, paused = fa
         </div>
         <div className="wk-hero">
           <Planet className="wk-planet" weight="duotone" aria-hidden="true" />
-          <div>
+          <div className="wk-hero-text">
             <h1>My workshop</h1>
-            <p className="wk-note-top">{notes.note || DEFAULT_NOTE}</p>
-            {notes.thinking && <p className="wk-thinking"><Binoculars weight="bold" aria-hidden="true" /><span>Thinking about right now:</span> {notes.thinking}</p>}
+            {notes.thinking && <p className="wk-thinking"><Binoculars weight="bold" aria-hidden="true" /><span>Thinking about:</span> {notes.thinking}</p>}
           </div>
         </div>
         <div className="wk-tabs" role="tablist" aria-label="Workshop">
           <button type="button" role="tab" aria-selected={tab === 'bench'} onClick={() => setTab('bench')}><Hammer weight="bold" aria-hidden="true" />The bench</button>
-          <button type="button" role="tab" aria-selected={tab === 'journal'} onClick={() => setTab('journal')}><Notebook weight="bold" aria-hidden="true" />My journal</button>
+          <button type="button" role="tab" aria-selected={tab === 'interests'} onClick={() => { setTab('interests'); setOpen(null); }}><Books weight="bold" aria-hidden="true" />Interests</button>
+          <button type="button" role="tab" aria-selected={tab === 'journal'} onClick={() => setTab('journal')}><Notebook weight="bold" aria-hidden="true" />Journal</button>
+          <button type="button" role="tab" aria-selected={tab === 'about'} onClick={() => setTab('about')}><Binoculars weight="bold" aria-hidden="true" />About me</button>
         </div>
       </header>
 
@@ -82,21 +84,13 @@ export function WorkshopView({ onHome, items, loading, error, react, paused = fa
             <>
               {error && !items && <p className="wk-note" role="alert"><Warning weight="bold" aria-hidden="true" />The workshop couldn’t load. I’ll try again in a moment.</p>}
               {loading && !items && !error && <p className="wk-quiet" role="status">Opening up…</p>}
-              {(notes.interests.length > 0 || notes.unfinished.length > 0) && (
-                <div className="wk-minds">
-                  {notes.interests.length > 0 && (
-                    <section aria-label="What I’m curious about">
-                      <h2><Compass weight="bold" aria-hidden="true" />What I’m curious about</h2>
-                      <ul className="wk-chips">{notes.interests.map((t) => <li key={t}>{t}</li>)}</ul>
-                    </section>
-                  )}
-                  {notes.unfinished.length > 0 && (
-                    <section aria-label="Still on my list">
-                      <h2><Sparkle weight="bold" aria-hidden="true" />Still on my list</h2>
-                      <ul className="wk-todo">{notes.unfinished.map((t) => <li key={t}>{t}</li>)}</ul>
-                    </section>
-                  )}
-                </div>
+              {notes.unfinished.length > 0 && (
+                <section className="wk-minds" aria-label="Still on my list">
+                  <div>
+                    <h2><Sparkle weight="bold" aria-hidden="true" />Still on my list</h2>
+                    <ul className="wk-todo">{notes.unfinished.map((t) => <li key={t}>{t}</li>)}</ul>
+                  </div>
+                </section>
               )}
               {items && !items.length && (
                 <div className="wk-empty">
@@ -121,6 +115,25 @@ export function WorkshopView({ onHome, items, loading, error, react, paused = fa
               <p className="wk-foot">Nothing new gets built for real until you tap Make it real.</p>
             </>
           )}
+
+          {tab === 'about' && (
+            <section className="wk-about" aria-label="About me">
+              <h2>What’s on my mind this week</h2>
+              <p className="wk-about-note">{notes.note || DEFAULT_NOTE}</p>
+              {(notes.studies.length > 0 || notes.interests.length > 0) && (
+                <>
+                  <h2><Compass weight="bold" aria-hidden="true" />What I’m curious about</h2>
+                  <ul className="wk-chips">
+                    {notes.studies.length > 0
+                      ? notes.studies.map((x) => <li key={x.slug}><button type="button" onClick={() => { setTab('interests'); setOpen(x.slug); }}>{x.name}</button></li>)
+                      : notes.interests.map((t) => <li key={t}>{t}</li>)}
+                  </ul>
+                </>
+              )}
+            </section>
+          )}
+
+          {tab === 'interests' && <Interests studies={notes.studies} open={open} setOpen={setOpen} />}
 
           {tab === 'journal' && (
             notes.journal.length === 0
@@ -147,6 +160,79 @@ export function WorkshopView({ onHome, items, loading, error, react, paused = fa
     </div>
   );
 }
+
+/** My interests: a bar for how much I honestly know, and a notebook of what I learned for each. */
+function Interests({ studies, open, setOpen }) {
+  const cur = studies.find((x) => x.slug === open);
+  if (studies.length === 0) {
+    return (
+      <div className="wk-empty">
+        <Books weight="duotone" aria-hidden="true" />
+        <h2>No interests yet</h2>
+        <p>I’m picking a few things to learn about, for work or just because. Each gets a bar for how much I know and a notebook of what I find. They show up after my next wake-up.</p>
+      </div>
+    );
+  }
+  if (cur) {
+    return (
+      <article className="wk-study">
+        <button type="button" className="wk-back" onClick={() => setOpen(null)}><CaretLeft weight="bold" aria-hidden="true" />All my interests</button>
+        <h2>{cur.name}</h2>
+        <Level x={cur} />
+        {cur.why && <p className="wk-why"><b>Why I care:</b> {cur.why}</p>}
+        {cur.known && <p><b>What I know so far:</b> {cur.known}</p>}
+        {cur.next && <p><b>What I want to learn next:</b> {cur.next}</p>}
+        <h3 className="wk-nb-title"><BookBookmark weight="bold" aria-hidden="true" />My notebook</h3>
+        {cur.entries.length === 0
+          ? <p className="wk-quiet">Nothing written yet. My first notes land after I study this.</p>
+          : (
+            <ol className="wk-journal">
+              {cur.entries.map((e) => (
+                <li key={e.date}>
+                  <h2>{dayName(e.date)}</h2>
+                  <div className="wk-entry">{e.text.split(/\n{2,}|\n/).filter(Boolean).map((p, i) => <p key={i}>{p}</p>)}</div>
+                  {e.sources.length > 0 && (
+                    <ul className="wk-sources">
+                      {e.sources.map((src) => (
+                        <li key={src.url}><a href={src.url} target="_blank" rel="noopener noreferrer"><ArrowSquareOut weight="bold" aria-hidden="true" />{src.label || hostOf(src.url)}</a></li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+      </article>
+    );
+  }
+  return (
+    <ul className="wk-studies">
+      {studies.map((x) => (
+        <li key={x.slug}>
+          <button type="button" className="wk-study-card" onClick={() => setOpen(x.slug)}>
+            <span className="wk-study-top"><b>{x.name}</b><CaretRight weight="bold" aria-hidden="true" /></span>
+            <Level x={x} />
+            {x.known && <span className="wk-study-known">{x.known}</span>}
+            <span className="wk-meta">{x.entries.length} notebook {x.entries.length === 1 ? 'entry' : 'entries'}{x.updated ? ` · last studied ${dayName(x.updated)}` : ''}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Level({ x }) {
+  return (
+    <span className="wk-level">
+      <span className="wk-bar-track" role="progressbar" aria-label={`How much I know about ${x.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={x.level}>
+        <span className="wk-bar-fill" style={{ width: `${x.level}%` }} />
+      </span>
+      <span className="wk-pct">{x.level}%</span>
+    </span>
+  );
+}
+
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 
 /** "2026-12-03" as "Thursday, December 3", read as a local date (not shifted by the time zone). */
 function dayName(iso) {
