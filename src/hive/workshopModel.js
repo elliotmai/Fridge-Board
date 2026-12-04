@@ -91,6 +91,26 @@ export function spendInfo(body) {
   if (today === null) return null;
   return { today, target: num('target') ?? 1.5, cap: num('cap') ?? 5, cycles: num('cycles') ?? 0 };
 }
+/**
+ * The permanent log: claude.log.YYYY-MM-DD.HH facts, one per Central hour, one "HH:MM:SS | ..." line per cycle.
+ * Returns days newest first, each with its hours newest first and lines newest first.
+ */
+export function claudeLog(rows) {
+  const days = new Map();
+  for (const k of rows || []) {
+    const m = /^claude\.log\.(\d{4}-\d{2}-\d{2})\.(\d{2})$/.exec(k.subject || '');
+    if (!m || k.status === 'superseded' || !String(k.body || '').trim()) continue;
+    const lines = lined(k.body).split('\n').flatMap((l) => {
+      const x = /^\s*(\d{2}:\d{2}:\d{2})\s*\|\s*(.+?)\s*$/.exec(l);
+      return x ? [{ time: x[1], text: x[2] }] : [];
+    }).reverse();
+    if (!lines.length) continue;
+    if (!days.has(m[1])) days.set(m[1], []);
+    days.get(m[1]).push({ hour: m[2], lines });
+  }
+  return [...days.entries()].sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([date, hours]) => ({ date, hours: hours.sort((a, b) => b.hour.localeCompare(a.hour)), count: hours.reduce((n, h) => n + h.lines.length, 0) }));
+}
 const JOURNAL = /^claude\.journal\.(\d{4}-\d{2}-\d{2})$/;
 
 /** The facts (brain.knowledge rows) as the Workshop's note, lists and dated journal. Superseded rows are ignored. */

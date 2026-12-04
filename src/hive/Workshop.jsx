@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowFatLineUp, ArrowSquareOut, Binoculars, Books, BookBookmark, BookOpenText, CaretLeft, CaretRight, Compass, EyeSlash, Hammer, Heart, Lightbulb, Notebook, Pause, Pulse, PauseCircle, Planet, Play, RocketLaunch, Sparkle, Warning } from '@phosphor-icons/react';
+import { ArrowFatLineUp, ArrowSquareOut, Binoculars, Books, BookBookmark, BookOpenText, CaretLeft, CaretRight, Compass, EyeSlash, Clock, Hammer, Heart, Lightbulb, Notebook, Pause, Pulse, PauseCircle, Planet, Play, RocketLaunch, Sparkle, Warning } from '@phosphor-icons/react';
 import '@/styles/workshop.css';
 import { ago } from './brainModel';
 import { MY_STATUS, claudeNotes, sections } from './workshopModel';
@@ -70,6 +70,7 @@ export function WorkshopView({ onHome, items, loading, error, react, paused = fa
         <div className="wk-tabs" role="tablist" aria-label="Workshop">
           <button type="button" role="tab" aria-selected={tab === 'bench'} onClick={() => setTab('bench')}><Hammer weight="bold" aria-hidden="true" />The bench</button>
           <button type="button" role="tab" aria-selected={tab === 'live'} onClick={() => setTab('live')}><Pulse weight="bold" aria-hidden="true" />Live</button>
+          <button type="button" role="tab" aria-selected={tab === 'history'} onClick={() => setTab('history')}><Clock weight="bold" aria-hidden="true" />Everything</button>
           <button type="button" role="tab" aria-selected={tab === 'interests'} onClick={() => { setTab('interests'); setOpen(null); }}><Books weight="bold" aria-hidden="true" />Interests</button>
           <button type="button" role="tab" aria-selected={tab === 'journal'} onClick={() => setTab('journal')}><Notebook weight="bold" aria-hidden="true" />Journal</button>
           <button type="button" role="tab" aria-selected={tab === 'about'} onClick={() => setTab('about')}><Binoculars weight="bold" aria-hidden="true" />About me</button>
@@ -139,6 +140,8 @@ export function WorkshopView({ onHome, items, loading, error, react, paused = fa
 
           {tab === 'live' && <Live stream={notes.stream} spend={notes.spend} paused={paused} />}
 
+          {tab === 'history' && <History log={notes.log} />}
+
           {tab === 'interests' && <Interests studies={notes.studies} open={open} setOpen={setOpen} />}
 
           {tab === 'journal' && (
@@ -196,6 +199,36 @@ function Live({ stream, spend, paused }) {
       <ol className="wk-stream">
         {stream.map((x) => <li key={x.at}><time dateTime={x.at}>{ago(x.at, now) === 'now' ? 'just now' : `${ago(x.at, now)} ago`}</time><p>{x.text}</p></li>)}
       </ol>
+    </section>
+  );
+}
+
+/** Everything I think and do, kept forever: days newest first, then hours, then each cycle. */
+function History({ log }) {
+  if (!log || log.length === 0) {
+    return (
+      <div className="wk-empty">
+        <Clock weight="duotone" aria-hidden="true" />
+        <h2>Nothing logged yet</h2>
+        <p>Every cycle of my always-on loop is written down here for good: what I thought, what I read and wrote, and what it cost.</p>
+      </div>
+    );
+  }
+  return (
+    <section className="wk-history" aria-label="Everything I think and do">
+      {log.map((d, i) => (
+        <details key={d.date} open={i === 0}>
+          <summary><strong>{dayName(d.date)}</strong> <span>{d.count} {d.count === 1 ? 'entry' : 'entries'}</span></summary>
+          {d.hours.map((h) => (
+            <div key={h.hour} className="wk-hour">
+              <h3>{h.hour}:00</h3>
+              <ol className="wk-stream">
+                {h.lines.map((x, j) => <li key={j}><time>{x.time}</time><p>{x.text}</p></li>)}
+              </ol>
+            </div>
+          ))}
+        </details>
+      ))}
     </section>
   );
 }

@@ -163,7 +163,9 @@ def run(s, model, new):
         if not calls: break
         out = []
         for c2 in calls:
-            try: res = TOOLS[c2["name"]][0](c2.get("input") or {})
+            inp = c2.get("input") or {}
+            TRACE.append(f"{c2['name']} {inp.get('subject') or inp.get('query') or inp.get('key') or ''}".strip() + (" +" if inp.get("append") else ""))
+            try: res = TOOLS[c2["name"]][0](inp)
             except Exception as e: res = f"error: {e}"
             out.append({"type": "tool_result", "tool_use_id": c2["id"], "content": str(res)[:12000]})
         msgs.append({"role": "user", "content": out})
@@ -192,7 +194,7 @@ def submit_study(s, q):
         "model": DEEP, "max_tokens": 3000, "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}],
         "messages": [{"role": "user", "content": STUDY.format(q=q, interests=ints, today=today)}]}}]}, hdr, 60)
     s["batch"] = {"id": r["id"], "q": q, "at": time.time()}; s["last_study"] = time.time(); save(s)
-    log("study batch submitted:", r["id"], q)
+    log("study batch submitted:", r["id"], q); log_line(f"study handed to Sonnet batch | {q}")
 
 def collect_study(s):
     """If the pending study batch has ended, write its notebook and interest. Returns a note for the next cycle."""
@@ -229,6 +231,14 @@ def collect_study(s):
             f"level: {lvl}\nwhy: {f('WHY', 'NEXT')}\nknown: {f('KNOWN', 'WHY')}\nnext: {f('NEXT', 'ZZZ')}")
     save(s)
     return f"my study job finished: I wrote a notebook entry on {slug} (level {prev} to {lvl})"
+
+TRACE = []  # what the current cycle read and wrote, for the permanent log
+
+def log_line(text):
+    """Permanent log: every cycle and study event, appended to claude.log.<day>.<hour> (Central), never replaced."""
+    n = datetime.datetime.now(TZ)
+    try: t_write_fact({"subject": f"claude.log.{n:%Y-%m-%d.%H}", "title": f"Log {n:%Y-%m-%d %H}:00", "body": f"{n:%H:%M:%S} | {text}", "append": True})
+    except Exception as e: log("log write failed:", e)
 
 def t_write(subj, title, body):
     try: t_write_fact({"subject": subj, "title": title, "body": body})
@@ -298,7 +308,8 @@ def main():
             try: done = collect_study(s)
             except Exception as e: done = ""; log("batch check failed:", e)
             if done: new = (new + "; " if new else "") + done
-            t0 = time.time(); before = s["spend"]
+            t0 = time.time(); before = s["spend"]; TRACE.clear()
+            if done: log_line("study finished | " + done)
             text = run(s, FAST, new)
             thought, nxt, depth = parse_tail(text)
             c = s["carry"]
@@ -311,6 +322,7 @@ def main():
                 try: submit_study(s, nxt)
                 except Exception as e: log("study submit failed:", e)
             stream_write(s, thought); write_spend(s); save(s)
+            log_line(f"${s['spend'] - before:.3f} (day ${s['spend']:.2f}) | {thought} | next: {nxt} | " + ("did: " + "; ".join(TRACE) if TRACE else "did: nothing") + (f" | new: {new}" if new else ""))
             used = s["spend"] - before
             # Aim for TARGET a day: spread what is left of it over what is left of the day. Quiet streaks stretch the wait.
             rate = max(0.0, TARGET - s["spend"]) / seconds_left_today()

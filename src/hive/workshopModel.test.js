@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { counts, ideasToday, latestIdea, sections } from './workshopModel.js';
+import { claudeLog, counts, ideasToday, latestIdea, sections } from './workshopModel.js';
 
 const w = (key, status, extra = {}) => ({ id: key, key, title: key, pitch: '', status, reaction: null, updated_at: '2026-12-03T10:00:00Z', ...extra });
 
@@ -79,4 +79,18 @@ test('the stream and the spend line read from my facts', () => {
   ]);
   assert.equal(n.stream[0].text, 'newer');
   assert.deepEqual(n.spend, { today: 0.42, target: 1.5, cap: 5, cycles: 31 });
+});
+
+test('claudeLog groups hourly log facts by day, newest first', () => {
+  const rows = [
+    { subject: 'claude.log.2026-12-04.14', body: '14:01:00 | first\n\n14:09:00 | second', status: 'current' },
+    { subject: 'claude.log.2026-12-04.15', body: '15:00:00 | third', status: 'current' },
+    { subject: 'claude.log.2026-12-03.23', body: '23:59:00 | old', status: 'current' },
+    { subject: 'claude.journal.2026-12-04', body: 'x', status: 'current' },
+  ];
+  const log = claudeLog(rows);
+  assert.deepEqual(log.map((d) => d.date), ['2026-12-04', '2026-12-03']);
+  assert.deepEqual(log[0].hours.map((h) => h.hour), ['15', '14']);
+  assert.deepEqual(log[0].hours[1].lines.map((l) => l.text), ['second', 'first']);
+  assert.equal(log[0].count, 3);
 });

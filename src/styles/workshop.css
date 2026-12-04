@@ -179,3 +179,10 @@
 .wk-spend p { margin: 0 0 var(--s2); font-size: var(--t-sm); }
 .wk-spend-bar { height: 8px; border-radius: 99px; background: var(--wk-zone); overflow: hidden; }
 .wk-spend-bar span { display: block; height: 100%; background: var(--wk); border-radius: 99px; }
+
+.wk-history { display: grid; gap: var(--s4); }
+.wk-history details { border-left: 3px solid var(--wk-zone); padding-left: var(--s4); }
+.wk-history summary { cursor: pointer; padding: var(--s2) 0; font-size: var(--t-lg); }
+.wk-history summary span { font-size: var(--t-sm); color: var(--wk); margin-left: var(--s2); }
+.wk-hour h3 { margin: var(--s3) 0 var(--s2); font-size: var(--t-sm); color: var(--wk); font-variant-numeric: tabular-nums; }
+.wk-hour .wk-stream li { grid-template-columns: 4.5rem 1fr; }
