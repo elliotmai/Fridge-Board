@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.04.9',
+    date: 'December 2026',
+    items: [
+      'TV: the screen no longer changes at night. It looks the same all day and all night (it used to turn red and freeze the solar system). The chime still stays quiet from 10 PM to 6 AM.',
+    ],
+  },
+  {
     version: '2026.12.04.8',
     date: 'December 2026',
     items: [
