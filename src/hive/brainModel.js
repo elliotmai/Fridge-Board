@@ -345,6 +345,25 @@ export function combineAsks(items) {
 }
 
 /**
+ * The rows the Needs you count works from, kept between looks: a refresh adds
+ * what changed (`add`: { nodes, events }) instead of reading everything again.
+ * Rows merge by id, newest copy winning; events older than `recentDays` stay
+ * only if they carry a What's Next line, and none outlive `askDays`.
+ */
+export function foldWaiting(prev, add, now = Date.now(), { recentDays = 4, askDays = 60 } = {}) {
+  const nodes = new Map(prev?.nodes ?? []);
+  for (const n of add.nodes ?? []) nodes.set(n.id, { ...nodes.get(n.id), ...n });
+  const events = new Map(prev?.events ?? []);
+  for (const e of add.events ?? []) events.set(e.id, e);
+  const recent = new Date(now - recentDays * 86_400_000).toISOString();
+  const asks = new Date(now - askDays * 86_400_000).toISOString();
+  for (const [id, e] of events) {
+    if (String(e.at) < asks || (String(e.at) < recent && !e.next_owner)) events.delete(id);
+  }
+  return { nodes, events };
+}
+
+/**
  * How many things wait on this person: outstanding work plus messages sent
  * to them that they haven't read. The number on the Brain app and its tab.
  */

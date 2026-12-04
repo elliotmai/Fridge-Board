@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from './account';
 import { callApi } from '@/data/api';
+import { pages, eventPages } from './paging';
+
+export { pages, eventPages };
 
 /**
  * Hive Brain's rows, read as the signed-in person: row-level security means
@@ -26,27 +29,15 @@ export async function loadBrain() {
   const asks = new Date(Date.now() - ASK_DAYS * 86_400_000).toISOString();
   const [nodes, recent, owned, knowledge, edges] = await Promise.all([
     pages(() => b.from('nodes').select(NODE_COLS).order('last_seen_at', { ascending: false }), 3),
-    pages(() => b.from('events').select(EVENT_COLS).gte('at', since).order('at', { ascending: false }).order('id', { ascending: false }), 6),
+    eventPages(() => b.from('events').select(EVENT_COLS).gte('at', since), 6),
     // Every What's Next of the last two months, however busy the last two weeks were:
     // without its YOU line an ask can't be matched to the Done that cleared it.
-    pages(() => b.from('events').select(EVENT_COLS).not('next_owner', 'is', null).gte('at', asks).order('at', { ascending: false }).order('id', { ascending: false }), 3),
+    eventPages(() => b.from('events').select(EVENT_COLS).not('next_owner', 'is', null).gte('at', asks), 3),
     pages(() => b.from('knowledge').select(KNOW_COLS).order('created_at', { ascending: false }), 2),
     pages(() => b.from('edges').select('src,dst,rel'), 5),
   ]);
   const seen = new Set(recent.map((e) => e.id));
   return { nodes, events: [...recent, ...owned.filter((e) => !seen.has(e.id))].sort(newest('at')), knowledge, edges };
-}
-
-/* The server hands back at most PAGE rows a request: read on until a page comes back short. */
-const PAGE = 1000;
-export async function pages(make, max = 5) {
-  const out = [];
-  for (let i = 0; i < max; i++) {
-    const rows = must(await make().range(i * PAGE, i * PAGE + PAGE - 1));
-    out.push(...rows);
-    if (rows.length < PAGE) break;
-  }
-  return out;
 }
 
 /** Search what the brain knows (current facts first). */
@@ -72,6 +63,22 @@ export function mergeRows(list, rows, cmp) {
 const newest = (field) => (a, b) => String(b[field]).localeCompare(String(a[field]));
 const edgeKey = (e) => `${e.src}>${e.dst}>${e.rel}`;
 
+/**
+ * Nodes marked Done or put on hold since `since`: those change only attrs, so
+ * last_seen_at doesn't show them. One request for both stamps (every one scans
+ * and checks every node), or one each if the combined filter is refused.
+ * `narrow(query)` adds filters, e.g. to one person's work.
+ */
+export async function stampedNodes(b, cols, since, narrow = (q) => q) {
+  const base = () => narrow(b.from('nodes').select(cols));
+  try {
+    return must(await base().or(`attrs->>cleared_at.gte.${since},attrs->>hold_set_at.gte.${since}`).limit(500));
+  } catch {
+    const each = await Promise.all(['cleared_at', 'hold_set_at'].map((k) => base().gte(`attrs->>${k}`, since).limit(500).then(must).catch(() => [])));
+    return each.flat();
+  }
+}
+
 /** What changed since `since` (an ISO time): the catch-up after a gap in the live feed. */
 async function changesSince(since) {
   const sb = await supabase();
@@ -85,8 +92,8 @@ async function changesSince(since) {
   // Marking an item Done changes only attrs, not last_seen_at: fetch those too, so a
   // screen whose live feed missed the change (the TV, another phone) still drops it.
   // Putting one on hold or bringing it back is the same: stamped attrs.hold_set_at.
-  const [done, held] = await Promise.all(['cleared_at', 'hold_set_at'].map((k) => b.from('nodes').select(NODE_COLS).gte(`attrs->>${k}`, since).limit(500).then(must).catch(() => [])));
-  const extra = [...done, ...held].filter((n, i, all) => !nodes.some((x) => x.id === n.id) && all.findIndex((x) => x.id === n.id) === i);
+  const stamped = await stampedNodes(b, NODE_COLS, since);
+  const extra = stamped.filter((n, i, all) => !nodes.some((x) => x.id === n.id) && all.findIndex((x) => x.id === n.id) === i);
   return { nodes: [...nodes, ...extra], events, knowledge, edges };
 }
 
