@@ -176,14 +176,13 @@ function Dashboard({ scale, demo }) {
     return () => clearInterval(id);
   }, []);
 
-  const night = isNight(date);
   const { x, y } = drift(date);
   const wx = board?.weather;
   const today = wx?.days?.[0];
   const WxIcon = { sun: Sun, partly: CloudSun, cloud: Cloud, rain: CloudRain }[wx?.code] || Cloud;
 
   return (
-    <div className={`tv-mix${night ? ' night' : ''}`} style={{ '--dx': `${x}px`, '--dy': `${y}px` }}>
+    <div className="tv-mix" style={{ '--dx': `${x}px`, '--dy': `${y}px` }}>
       <header className="tv-head">
         <div className="tv-live"><i className={live ? 'on' : ''} />HIVE · LIVE</div>
         <div className="tv-tally">
@@ -196,7 +195,7 @@ function Dashboard({ scale, demo }) {
       </header>
 
       <div className="tv-sky">
-        <Solar planets={P} fireRef={solar} scale={scale} still={night} />
+        <Solar planets={P} fireRef={solar} scale={scale} />
         {!brain && <div className="tv-wait">Connecting to the brain…</div>}
         {out && (
           <div className="tv-limit" role="status">
@@ -392,6 +391,6 @@ function useExtras(on) {
 const W = 1280, H = 872;
 
 /* The solar system is SolarCanvas (shared with the Brain app). */
-function Solar({ planets, fireRef, scale, still }) {
-  return <SolarCanvas planets={planets} fireRef={fireRef} width={W} height={H} scale={scale} maxDpr={1} fps={20} still={still} />;
+function Solar({ planets, fireRef, scale }) {
+  return <SolarCanvas planets={planets} fireRef={fireRef} width={W} height={H} scale={scale} maxDpr={1} fps={20} />;
 }
