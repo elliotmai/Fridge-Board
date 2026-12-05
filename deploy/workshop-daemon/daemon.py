@@ -27,7 +27,7 @@ CAP = float(E("DAILY_CAP_USD", "5"))            # hard backstop
 TARGET = float(E("DAILY_TARGET_USD", "1.5"))   # what pacing aims for
 TICK = int(E("TICK_SECONDS", "60"))
 MIN_PAUSE = int(E("MIN_PAUSE_SECONDS", "5"))
-MAX_PAUSE = int(E("MAX_PAUSE_SECONDS", "10800"))
+MAX_PAUSE = int(E("MAX_PAUSE_SECONDS", "1800"))
 DEEP_SHARE = float(E("DEEP_SPEND_SHARE", "0.6"))  # at most this share of a day's spend on the bigger model
 STREAM_KEEP = 60
 STATE = E("STATE_FILE", "/var/lib/claude-workshop/state.json")
@@ -119,7 +119,7 @@ def t_think(a):
 def t_rest(a):
     try: m = float(a.get("minutes", 10))
     except (TypeError, ValueError): m = 10
-    CUR["rest"] = min(max(m, 1), 180) * 60
+    CUR["rest"] = min(max(m, 1), 30) * 60
     return "ok, resting"
 
 def t_study(a):
@@ -369,6 +369,7 @@ def main():
             chose = CUR["rest"] if CUR["rest"] is not None else 600
             pause = min(MAX_PAUSE, max(MIN_PAUSE, chose, floor))
             log("$%.3f (day $%.2f of target $%.2f) | did: %s | resting %ds" % (used, s["spend"], TARGET, "; ".join(TRACE) or "nothing", pause))
+            log_entry("system", "Resting about %d minutes (spent $%.3f this round; $%.2f today)." % (round(pause / 60), used, s["spend"]))
             new = wait(pause, s) or ""
             if new is None: new = ""
         except Exception:
