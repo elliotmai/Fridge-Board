@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Hive main for Workshop daemon updates
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target
