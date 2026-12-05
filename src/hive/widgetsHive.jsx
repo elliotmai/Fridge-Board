@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { callApi } from '@/data/api';
 import { useToast } from '@/context/ToastContext';
 import { UI } from './glyphs';
+import { mergeTodos } from '@/lib/agenda';
+import { useWidgetActions } from './live';
 import { notesFeed, tasksFeed, useCalendarFeed, useNotesFeed, useTasksFeed, useWorkbenchFeed } from './widgetFeeds';
 import { dueLabel, parseTaskLine, todayKey } from './tasksModel';
-import { focusTasks, nextEvent, notePreview, spendBar, todayAgenda, untilLabel, widgetNotes } from './widgetModel';
+import { combinedList, focusTasks, nextEvent, notePreview, spendBar, todayAgenda, untilLabel, widgetNotes } from './widgetModel';
 import { colorOf, timeLabel } from './calendarModel';
 
 /*
@@ -13,6 +15,21 @@ import { colorOf, timeLabel } from './calendarModel';
  * the board's, and the shared pieces (Scroll, Check, Empty) come in from
  * widgets.jsx as props so this file doesn't import that one back.
  */
+
+/** Tick or untick one of your Hive tasks: shows it at once, puts it back if it can't save, offers Undo. */
+function useTickTask() {
+  const { toast } = useToast();
+  const tick = async (t) => {
+    if (!t.mine) return;
+    const done = !t.done;
+    const set = (v) => tasksFeed.patch((s) => ({ ...s, tasks: s.tasks.map((x) => (x.id === t.id ? { ...x, done: v } : x)) }));
+    set(done);
+    const r = await callApi('/api/tasks', { method: 'PATCH', body: { id: t.id, done } });
+    if (!r.ok) { set(!done); toast(r.data?.error || `Couldn’t update ${t.title}`, { type: 'error', duration: 5000 }); }
+    else if (done) toast(`${t.title} done`, { duration: 5000, action: { label: 'Undo', onClick: () => tick({ ...t, done: true }) } });
+  };
+  return tick;
+}
 
 /** Shown instead of a body when the feed has nothing real: signed out, a shared screen, or an error. */
 function Gate({ feed, Empty, children }) {
@@ -87,16 +104,7 @@ export const makeTasks = ({ Scroll, Empty, Check }) => ({
     const { toast } = useToast();
     const [text, setText] = useState('');
     const today = todayKey();
-    const tick = async (t) => {
-      if (!t.mine) return;
-      const done = !t.done;
-      tasksFeed.patch((s) => ({ ...s, tasks: s.tasks.map((x) => (x.id === t.id ? { ...x, done } : x)) }));
-      const r = await callApi('/api/tasks', { method: 'PATCH', body: { id: t.id, done } });
-      if (!r.ok) {
-        tasksFeed.patch((s) => ({ ...s, tasks: s.tasks.map((x) => (x.id === t.id ? { ...x, done: !done } : x)) }));
-        toast(r.data?.error || `Couldn’t update ${t.title}`, { type: 'error', duration: 5000 });
-      } else if (done) toast(`${t.title} done`, { duration: 5000, action: { label: 'Undo', onClick: () => tick({ ...t, done: true }) } });
-    };
+    const tick = useTickTask();
     const add = async (e) => {
       e.preventDefault();
       const { title, due } = parseTaskLine(text, new Date());
@@ -134,6 +142,35 @@ export const makeTasks = ({ Scroll, Empty, Check }) => ({
           );
         })()}
       </Gate>
+    );
+  },
+  /** Hive tasks, farm chores and LearnLeaf work in one list; each tick goes to the app that owns it. */
+  Combined({ data, now, size }) {
+    const f = useTasksFeed();
+    const act = useWidgetActions();
+    const tick = useTickTask();
+    const rows = combinedList({
+      today: todayKey(now),
+      tasks: f.ready ? f.tasks : [],
+      chores: data?.chores || [],
+      school: mergeTodos({ learnleaf: data?.tasks, subjects: data?.subjects, google: [] }, now).filter((t) => t.source === 'learnleaf'),
+      schoolDone: data?.todosDone || [],
+    });
+    const toggle = (r) => (r.kind === 'chore' ? act.chore(r.item) : r.kind === 'school' ? act.todo(r.item, r.done) : tick(r.item));
+    const left = rows.filter((r) => !r.done), late = left.filter((r) => r.late).length;
+    if (!rows.length) return <Empty big="All clear" sub="No tasks, chores or schoolwork due" />;
+    return (
+      <>
+        <div className="w-count">{left.length ? <><b>{left.length}</b> to do{late > 0 && <span className="w-warn">, {late} late</span>}</> : <b>All done</b>}</div>
+        <Scroll label="Tasks, chores and schoolwork">
+          <ul className="w-list">
+            {rows.map((r) => (
+              <Check key={r.key} on={r.done} label={r.title} onToggle={() => toggle(r)} sub={size === 's' ? '' : r.sub} tone={r.late ? 'w-warn' : ''}>{r.title}</Check>
+            ))}
+          </ul>
+        </Scroll>
+        {f.error && !f.ready && <p className="w-note">Hive tasks aren’t showing: {f.error}</p>}
+      </>
     );
   },
   Due({ onOpen }) {

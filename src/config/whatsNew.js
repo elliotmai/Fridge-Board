@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.05.1',
+    date: 'December 2026',
+    items: [
+      'Home screen: a new "Everything due" widget puts your Hive tasks, farm chores and LearnLeaf work in one list, late first. Tick any row and it goes to the app that owns it. Buttons in the new widgets are also easier to tap.',
+    ],
+  },
+  {
     version: '2026.12.05',
     date: 'December 2026',
     items: [

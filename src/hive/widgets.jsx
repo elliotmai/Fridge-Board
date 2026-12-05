@@ -376,6 +376,7 @@ const CAL = makeCalendar(shared), TSK = makeTasks(shared), NTE = makeNotes(share
 Object.assign(WIDGETS, {
   agenda: { label: 'Today’s events', app: 'calendar', size: 'square', Body: CAL.Agenda, status: () => null },
   nextup: { label: 'Next event', app: 'calendar', size: 'square', Body: CAL.NextUp, status: () => null },
+  everything: { label: 'Everything due', app: 'hivetasks', size: 'square', Body: TSK.Combined, status: () => null },
   mytasks: { label: 'My tasks', app: 'hivetasks', size: 'square', Body: TSK.List, status: () => null },
   tasksdue: { label: 'Due today', app: 'hivetasks', size: 'square', Body: TSK.Due, status: () => null },
   pinned: { label: 'Pinned notes', app: 'notes', size: 'square', Body: NTE.Pinned, status: () => null },

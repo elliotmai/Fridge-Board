@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { focusTasks, nextEvent, notePreview, spendBar, todayAgenda, untilLabel, widgetNotes } from './widgetModel.js';
+import { combinedList, focusTasks, nextEvent, notePreview, spendBar, todayAgenda, untilLabel, widgetNotes } from './widgetModel.js';
 
 const NOW = new Date(2026, 11, 5, 10, 0);
 const at = (h, m = 0, d = 5) => new Date(2026, 11, d, h, m).toISOString();
@@ -54,4 +54,19 @@ test('spend bar', () => {
   const s = spendBar({ today: 0.75, target: 1.5, cap: 5 });
   assert.equal(s.pct, 50); assert.equal(s.label, '$0.75 of $1.50'); assert.equal(s.over, false);
   assert.equal(spendBar({ today: 2, target: 1.5, cap: 5 }).over, true);
+});
+
+test('combined list: late first, then today (chores, tasks, school), finished last', () => {
+  const rows = combinedList({
+    today: '2026-12-05',
+    tasks: [{ id: 1, title: 'Order hay', due: '2026-12-05' }, { id: 2, title: 'Vet call', due: '2026-12-03' }],
+    chores: [{ id: 'c1', title: 'Feed heifers', done: false }, { id: 'c2', title: 'Eggs', done: true }],
+    school: [{ key: 'k1', name: 'Essay draft', n: 0, time: '5 PM' }, { key: 'k2', name: 'Quiz', n: -1 }, { key: 'k3', name: 'Far off', n: 30 }, { key: 'k4', name: 'Done thing', n: 0 }],
+    schoolDone: ['k4'],
+  });
+  assert.deepEqual(rows.map((r) => r.title), ['Vet call', 'Quiz', 'Feed heifers', 'Order hay', 'Essay draft', 'Eggs', 'Done thing']);
+  assert.equal(rows[0].sub, 'Task, 2 days late');
+  assert.equal(rows[1].sub, 'School, yesterday');
+  assert.equal(rows[4].sub, 'School, 5 PM');
+  assert.equal(rows.find((r) => r.title === 'Far off'), undefined);
 });
