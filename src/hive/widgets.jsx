@@ -9,6 +9,7 @@ import { agendaDays, dedupeEvents, mergeTodos } from '@/lib/agenda';
 import { nextBreeding, tripState } from '@/lib/derive';
 import { UI } from './glyphs';
 import { useWidgetActions } from './live';
+import { makeCalendar, makeNotes, makeTasks, makeWorkbench } from './widgetsHive';
 
 export { useLiveBoard } from './live';
 
@@ -59,8 +60,8 @@ export const WIDGETS = {
   shopping: { label: 'Shopping', app: 'kitchenhub', path: APPS.kitchenhub.paths.shopping, size: 'square', Body: Shopping, status: (d) => d.status.shopping },
   trip: { label: 'Trips', app: 'wander', size: 'square', Body: Trip, status: (d) => d.status.trips },
   breeding: { label: 'Breeding', app: 'znt', size: 'square', Body: Breeding, status: (d) => d.status.breeding },
-  tasks: { label: 'To do', app: 'learnleaf', path: APPS.learnleaf.paths.tasks, size: 'square', Body: Tasks, status: (d) => [d.status.tasks, d.status.gtasks].find((x) => x?.status !== 'live') || d.status.tasks },
-  calendar: { label: 'Calendar', app: 'board', size: 'square', Body: Calendar, status: (d) => d.status.calendar },
+  tasks: { label: 'To do, all apps', app: 'learnleaf', path: APPS.learnleaf.paths.tasks, size: 'square', Body: Tasks, status: (d) => [d.status.tasks, d.status.gtasks].find((x) => x?.status !== 'live') || d.status.tasks },
+  calendar: { label: 'Two weeks ahead', app: 'board', size: 'square', Body: Calendar, status: (d) => d.status.calendar },
 };
 export const widgetIds = Object.keys(WIDGETS);
 
@@ -368,3 +369,18 @@ function Breeding({ data, now }) {
     </>
   );
 }
+
+/* Hive's own tools (Calendar, Tasks, Notes, Workshop) read their own feeds, not the board's: widgetsHive.jsx. */
+const shared = { Scroll, Empty, Check };
+const CAL = makeCalendar(shared), TSK = makeTasks(shared), NTE = makeNotes(shared), WBN = makeWorkbench(shared);
+Object.assign(WIDGETS, {
+  agenda: { label: 'Today’s events', app: 'calendar', size: 'square', Body: CAL.Agenda, status: () => null },
+  nextup: { label: 'Next event', app: 'calendar', size: 'square', Body: CAL.NextUp, status: () => null },
+  mytasks: { label: 'My tasks', app: 'hivetasks', size: 'square', Body: TSK.List, status: () => null },
+  tasksdue: { label: 'Due today', app: 'hivetasks', size: 'square', Body: TSK.Due, status: () => null },
+  pinned: { label: 'Pinned notes', app: 'notes', size: 'square', Body: NTE.Pinned, status: () => null },
+  quicknote: { label: 'Quick note', app: 'notes', size: 'square', Body: NTE.Quick, status: () => null },
+  thinking: { label: 'On the workbench', app: 'workshop', size: 'square', Body: WBN.Thinking, status: () => null },
+  spend: { label: 'Claude’s spend', app: 'workshop', size: 'square', Body: WBN.Spend, status: () => null },
+});
+widgetIds.splice(0, widgetIds.length, ...Object.keys(WIDGETS));
