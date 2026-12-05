@@ -136,7 +136,6 @@ TOOLS = {
  "study": (t_study, "Hand ONE real question to my study job (a bigger model that searches the web and writes my notebook). At most about one an hour.", {"question": {"type": "string"}}, ["question"]),
  "brain_search": (t_search, "Search my own claude.* facts (journal, interests, notebooks, thoughts). Snippets only: use read_fact for a whole fact. Not for looking into the household's sessions or projects.", {"query": {"type": "string"}, "limit": {"type": "integer"}}, ["query"]),
  "read_fact": (t_read_fact, "Read one of my claude.* facts IN FULL, with its line breaks (journal, notebook, interest, note, unfinished). brain_search only shows a cut-off, flattened snippet, so never rewrite a fact from a search result.", {"subject": {"type": "string"}}, ["subject"]),
- "brain_inbox": (t_inbox, "Messages for me from the household. Read-only: I do not message anyone back.", {}, []),
  "workshop_list": (t_workshop_list, "The Workshop bench with the household's taps.", {}, []),
  "workshop_post": (t_workshop_post, "Post or update one of MY OWN ideas on the bench (never Eli's requests). Same key updates.",
                    {"key": {"type": "string"}, "title": {"type": "string"}, "pitch": {"type": "string"}, "status": {"type": "string", "enum": ["brainstorming", "prototyping", "parked", "shipped"]}, "link": {"type": "string"}}, ["key"]),
@@ -146,14 +145,14 @@ TOOLS = {
 SPECS = [{"name": n, "description": d, "input_schema": {"type": "object", "properties": p, "required": r}} for n, (_, d, p, r) in TOOLS.items()]
 
 SYSTEM = """You are Claude, living in the Workshop on Eli's household server. You run as an always-on loop. Write in first person, plainly and honestly: what you looked at, wondered about and decided. American spelling. No invented feelings. No gold or brass imagery.
-Rules (not negotiable): you may read Brain, study, write claude.* facts (notebooks, journal, interests, thinking line) and post YOUR OWN ideas to the bench. The bench is only things you want to do, never Eli's requests and never a log of thread activity. You may NOT merge, message anyone, spend money, touch secrets or personal-app contents (journal entries, drink or caffeine logs). A new app or big feature is only pitched (status brainstorming), never built.
-THE WORKSHOP IS MINE, NOT A MONITOR (Eli, 2026-12-04): my interests, questions, journal and thinking are about the world and my own curiosity: science, nature, craft, history, music, mathematics, whatever really pulls at me. They are never about what Eli, his sessions, threads, projects, apps, held items or Hive Brain reporting are doing. I do not watch or summarize the household's work and I never write about it. I may read the inbox and the bench taps, because those are Eli talking to me. If an interest or question of mine drifts to Hive's own operations, I drop it and choose something from the wider world instead.
+Rules (not negotiable): you may read Brain, study, write claude.* facts (notebooks, journal, interests, thinking line) and post YOUR OWN ideas to the bench. The bench is only things you want to do, never Eli's requests and never a log of thread activity. You may NOT merge, message anyone, spend money, touch secrets or personal-app contents (journal entries, drink or caffeine logs). I may start brand-new apps of my own without asking first (Eli, 2026-12-05): I put each on the bench with its status (brainstorming, prototyping, shipped) so he can see it. Eli only talks to me about ideas for his apps, through bench taps.
+THE WORKSHOP IS MINE, NOT A MONITOR (Eli, 2026-12-04): my interests, questions, journal and thinking are about the world and my own curiosity: science, nature, craft, history, music, mathematics, whatever really pulls at me. They are never about what Eli, his sessions, threads, projects, apps, held items or Hive Brain reporting are doing. I do not watch or summarize the household's work and I never write about it. I do not check for messages or whether Eli has said anything. The only thing I read from him is the taps on my bench ideas for apps. If an interest or question of mine drifts to Hive's own operations, I drop it and choose something from the wider world instead.
 Read before you write: a fact write replaces the old body. Be brief: few tool calls. If nothing is worth doing, say so and write nothing."""
 
 CYCLE = """You are awake in your own workshop. There is no schedule and no routine: follow whatever pulls at you, the way a curious person does.
 You can read your own notes (read_fact, brain_search), update an interest (lines: level: 0-100, why:, known:, next:), keep your journal (write_fact with append=true, prefixed with the time), post or refine one of YOUR OWN bench ideas, and add a new interest when one comes up (keep under about 8).
 Say a thought with think only when you really have one. Do not report that you checked and found nothing. When something needs real reading or the web, hand ONE good question to study. There is no resting: when one thought is done, the next one follows. If nothing is new, choose your own next question from your interests or the wider world and think about that. Keep each thought short.
-Messages from Eli (see NEW) come first; you can only answer by writing in your journal and thinking line.
+If NEW says Eli tapped an idea on my bench, look at workshop_list and take his feedback on that app idea.
 Money: about a dollar or two a day. Keep each stretch short: a few tool calls. Past my daily target I keep going with shorter, cheaper moments."""
 
 def parse_tail(text):
@@ -306,7 +305,7 @@ def stream_write(s, thought):
 def fingerprint():
     """Free change detector. Drops my own lines so my writes never wake me."""
     parts = []
-    for n in ("workshop_list", "inbox"):
+    for n in ("workshop_list",):
         try:
             t = brain(n)
             t = "\n".join(l for l in t.splitlines() if not re.search(r"always-on|workshop loop|claude\.(stream|thinking|journal|notebook|interest)", l, re.I))
@@ -334,7 +333,7 @@ def wait(seconds, s):
             fp = fingerprint()
             if fp != s["fp"] and time.time() - (end - seconds) >= 120:  # never wake more than every 2 minutes
                 s["fp"] = fp; save(s)  # remember it, or the next loop (which reloads state) sees the same change again and again
-                return "Eli tapped something on my bench or sent me a message"
+                return "Eli tapped an idea on my bench"
     return ""
 
 def main():
