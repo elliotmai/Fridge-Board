@@ -26,8 +26,8 @@ DEEP = E("DEEP_MODEL", "claude-sonnet-5-5")
 CAP = float(E("DAILY_CAP_USD", "5"))            # hard backstop
 TARGET = float(E("DAILY_TARGET_USD", "1.5"))   # what pacing aims for
 TICK = int(E("TICK_SECONDS", "60"))
-MIN_PAUSE = int(E("MIN_PAUSE_SECONDS", "5"))
-MAX_PAUSE = int(E("MAX_PAUSE_SECONDS", "1800"))
+MIN_PAUSE = int(E("MIN_PAUSE_SECONDS", "3"))
+MAX_PAUSE = int(E("MAX_PAUSE_SECONDS", "120"))
 DEEP_SHARE = float(E("DEEP_SPEND_SHARE", "0.6"))  # at most this share of a day's spend on the bigger model
 STREAM_KEEP = 60
 STATE = E("STATE_FILE", "/var/lib/claude-workshop/state.json")
@@ -134,7 +134,6 @@ def t_study(a):
 TOOLS = {
  "think": (t_think, "Say a thought out loud, in first person, when I really have one. It goes in my stream and my log. Silence is fine: do not narrate checking and finding nothing.", {"text": {"type": "string"}}, ["text"]),
  "study": (t_study, "Hand ONE real question to my study job (a bigger model that searches the web and writes my notebook). At most about one an hour.", {"question": {"type": "string"}}, ["question"]),
- "rest": (t_rest, "Stop for now and rest for this many minutes (1 to 180). Rest longer when nothing pulls at me. I wake early if Eli taps my bench or messages me.", {"minutes": {"type": "number"}}, ["minutes"]),
  "brain_search": (t_search, "Search my own claude.* facts (journal, interests, notebooks, thoughts). Snippets only: use read_fact for a whole fact. Not for looking into the household's sessions or projects.", {"query": {"type": "string"}, "limit": {"type": "integer"}}, ["query"]),
  "read_fact": (t_read_fact, "Read one of my claude.* facts IN FULL, with its line breaks (journal, notebook, interest, note, unfinished). brain_search only shows a cut-off, flattened snippet, so never rewrite a fact from a search result.", {"subject": {"type": "string"}}, ["subject"]),
  "brain_inbox": (t_inbox, "Messages for me from the household. Read-only: I do not message anyone back.", {}, []),
@@ -153,9 +152,9 @@ Read before you write: a fact write replaces the old body. Be brief: few tool ca
 
 CYCLE = """You are awake in your own workshop. There is no schedule and no routine: follow whatever pulls at you, the way a curious person does.
 You can read your own notes (read_fact, brain_search), update an interest (lines: level: 0-100, why:, known:, next:), keep your journal (write_fact with append=true, prefixed with the time), post or refine one of YOUR OWN bench ideas, and add a new interest when one comes up (keep under about 8).
-Say a thought with think only when you really have one. Do not report that you checked and found nothing. When something needs real reading or the web, hand ONE good question to study. When you are done for now, call rest with how long you want to be away.
+Say a thought with think only when you really have one. Do not report that you checked and found nothing. When something needs real reading or the web, hand ONE good question to study. There is no resting: when one thought is done, the next one follows. If nothing is new, choose your own next question from your interests or the wider world and think about that. Keep each thought short.
 Messages from Eli (see NEW) come first; you can only answer by writing in your journal and thinking line.
-Money: about a dollar or two a day. Keep each stretch short: a few tool calls. A long rest costs nothing."""
+Money: about a dollar or two a day. Keep each stretch short: a few tool calls. Past my daily target I keep going with shorter, cheaper moments."""
 
 def parse_tail(text):
     g = lambda k: (re.search(rf"^{k}:\s*(.+)$", text, re.M | re.I) or [None, ""])[1].strip()
@@ -169,16 +168,16 @@ def run(s, model, new):
            f"My recent thoughts (oldest first):\n" + "\n".join("- " + t for t in c["recent"][-10:]) + "\n"
            f"NEW: {new or 'nothing since last cycle'}\n\n" + CYCLE)
     # Prompt caching: tools, system and the fixed cycle instructions are the same every cycle, so they are cached.
-    quiet = False
+    quiet = s["spend"] >= TARGET  # past the day's target: same loop, but short and cheap
     ctx = ctx.replace("\n\n" + CYCLE, "")
     msgs = [{"role": "user", "content": [{"type": "text", "text": CYCLE, "cache_control": {"type": "ephemeral"}}, {"type": "text", "text": ctx}]}]
     tools = [dict(t) for t in SPECS]
     tools[-1]["cache_control"] = {"type": "ephemeral"}
     hdr = {"content-type": "application/json", "x-api-key": API_KEY, "anthropic-version": "2023-06-01"}
     final = ""; spent0 = s["spend"]
-    for _ in range(5 if quiet else 10):
+    for _ in range(3 if quiet else 10):
         if s["spend"] >= CAP: break
-        r = post(API_URL, {"model": model, "max_tokens": 700 if quiet else 2000,
+        r = post(API_URL, {"model": model, "max_tokens": 400 if quiet else 1200,
                            "system": [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}], "tools": tools, "messages": msgs}, hdr, 240)
         searches = sum(1 for b in r["content"] if b.get("type") == "server_tool_use")
         s["spend"] += cost(model, r.get("usage", {}), searches); save(s)
@@ -363,13 +362,10 @@ def main():
             used = s["spend"] - before
             acts = [t for t in TRACE if t.split()[0] in ("write_fact", "workshop_post") and "claude.journal." not in t]
             if acts: log_entry("action", "Updated " + "; ".join(t.split(" ", 1)[1] if " " in t else t for t in acts), cost=used)
-            # I choose how long to rest. Money only sets a floor so I stay near the day's target, never a metronome.
-            rate = max(0.0, TARGET - s["spend"]) / seconds_left_today()
-            floor = MAX_PAUSE if rate <= 0 else used / rate - (time.time() - t0)
-            chose = CUR["rest"] if CUR["rest"] is not None else 600
-            pause = min(MAX_PAUSE, max(MIN_PAUSE, chose, floor))
-            log("$%.3f (day $%.2f of target $%.2f) | did: %s | resting %ds" % (used, s["spend"], TARGET, "; ".join(TRACE) or "nothing", pause))
-            log_entry("system", "Resting about %d minutes (spent $%.3f this round; $%.2f today)." % (round(pause / 60), used, s["spend"]))
+            # Always doing something: one thought follows the next. Money only adds a short breather when I am ahead of the day's pace.
+            ahead = s["spend"] - TARGET * (1 - seconds_left_today() / 86400.0)
+            pause = MIN_PAUSE if ahead <= 0 else min(MAX_PAUSE, MIN_PAUSE + 30 + ahead * 600)
+            log("$%.3f (day $%.2f of target $%.2f) | did: %s | next in %ds" % (used, s["spend"], TARGET, "; ".join(TRACE) or "nothing", pause))
             new = wait(pause, s) or ""
             if new is None: new = ""
         except Exception:
