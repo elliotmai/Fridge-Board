@@ -65,3 +65,29 @@ export function spendBar(spend) {
   const f = (n) => `$${n.toFixed(2)}`;
   return { label: `${f(spend.today)} of ${f(spend.target)}`, pct: Math.min(100, Math.round((spend.today / Math.max(0.01, spend.target)) * 100)), over: spend.today > spend.target, cap: f(spend.cap) };
 }
+
+const KIND_ORDER = { chore: 0, task: 1, school: 2 };
+const KIND_LABEL = { chore: 'Farm', task: 'Task', school: 'School' };
+
+/**
+ * One list of what is due: Hive tasks, farm chores and LearnLeaf work.
+ * Each row is { key, kind, title, sub, n, done, late, item }; `n` is days from
+ * today (negative: late). Open rows first, late ones on top, then by day, then
+ * chores, tasks, school; finished rows last.
+ */
+export function combinedList({ tasks = [], chores = [], school = [], schoolDone = [], today }) {
+  const rows = [];
+  for (const t of focusTasks(tasks, today).list) {
+    const n = Math.round((parseDate(t.due) - parseDate(today)) / 864e5);
+    rows.push({ key: `task:${t.id}`, kind: 'task', title: t.title, n, done: false, late: n < 0, item: t });
+  }
+  for (const c of chores) rows.push({ key: `chore:${c.id}`, kind: 'chore', title: c.title, n: 0, done: !!c.done, late: false, item: c });
+  for (const t of school) {
+    if (t.n == null || t.n > 7) continue;
+    const done = schoolDone.includes(t.key);
+    rows.push({ key: `school:${t.key}`, kind: 'school', title: t.name, n: t.n, done, late: t.n < 0 && !done, item: t, time: t.time });
+  }
+  const label = (r) => [KIND_LABEL[r.kind], r.late ? (r.n === -1 ? 'yesterday' : `${-r.n} days late`) : r.n === 0 ? null : r.n === 1 ? 'tomorrow' : `in ${r.n} days`, r.time].filter(Boolean).join(', ');
+  return rows.map((r) => ({ ...r, sub: label(r) }))
+    .sort((a, b) => Number(a.done) - Number(b.done) || a.n - b.n || KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.title.localeCompare(b.title));
+}
