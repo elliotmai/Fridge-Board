@@ -11,6 +11,6 @@ if [ ! -f /etc/claude-workshop.env ]; then
   umask 077
   printf 'ANTHROPIC_API_KEY=%s\nMUSTER_BRAIN_KEY=%s\nDAILY_CAP_USD=5\n' "$ANTHROPIC_API_KEY" "$MUSTER_BRAIN_KEY" > /etc/claude-workshop.env
 fi
-cp /opt/claude-workshop/deploy/workshop-daemon/claude-workshop.service /etc/systemd/system/
-systemctl daemon-reload && systemctl enable --now claude-workshop && systemctl restart claude-workshop
+cp /opt/claude-workshop/deploy/workshop-daemon/claude-workshop*.service /opt/claude-workshop/deploy/workshop-daemon/claude-workshop-update.timer /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now claude-workshop && systemctl enable --now claude-workshop-update.timer && systemctl restart claude-workshop
 sleep 3; journalctl -u claude-workshop -n 5 --no-pager

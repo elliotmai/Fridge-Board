@@ -1,0 +1,8 @@
+[Unit]
+Description=Update the Workshop daemon from Hive main
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/claude-workshop/deploy/workshop-daemon/update.sh

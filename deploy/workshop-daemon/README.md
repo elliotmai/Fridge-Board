@@ -13,3 +13,5 @@ Rules and voice are the same as `docs/workshop-wakeup.md`.
 
 Install or update on the box (as root, keys from the environment, never pasted in chat):
 `ANTHROPIC_API_KEY=... MUSTER_BRAIN_KEY=... bash install.sh`. Logs: `journalctl -u claude-workshop -f`.
+
+**Hands-off updates.** `install.sh` also enables `claude-workshop-update.timer`. Every 10 minutes `update.sh` fetches Hive main; if anything under `deploy/workshop-daemon` changed it pulls, reruns `install.sh` and restarts the daemon, which then logs "I updated myself" to the Workshop activity. Merging to main is the whole deploy. Check with `systemctl list-timers claude-workshop-update` and `journalctl -u claude-workshop-update`.

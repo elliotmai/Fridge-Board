@@ -384,6 +384,11 @@ def main():
     log("workshop loop up; target $%.2f/day, cap $%.2f, fast %s, study %s (batch)" % (TARGET, CAP, FAST, DEEP))
     new = ""
     log_entry("system", "My always-on loop started (about $%.2f a day, hard cap $%.2f)." % (TARGET, CAP))
+    try:  # update.sh leaves the new commit here after a hands-off self-update
+        up = os.path.join(os.path.dirname(STATE), "updated")
+        if os.path.exists(up):
+            log_entry("system", "I updated myself to the latest code (%s)." % open(up).read().strip()); os.remove(up)
+    except Exception as e: log("update note failed:", e)
     while True:
         try:
             s = load()
