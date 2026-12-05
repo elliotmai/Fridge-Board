@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CaretLeft, ArrowRight, HandTap, Warning, SignOut, Bug, ArrowUDownLeft, Devices, Hourglass } from '@phosphor-icons/react';
+import { CaretLeft, ArrowRight, HandTap, Warning, SignOut, Bug, ArrowUDownLeft, Devices, Hourglass, CheckCircle, WarningCircle, MinusCircle, Question } from '@phosphor-icons/react';
 import '@/styles/insights.css';
-import { CATALOG } from '@/config/catalog';
+import { TRACKED, appLabel, coverage } from '@/config/tracking';
 import { loadInsights } from './usage';
 
 /**
@@ -19,7 +19,7 @@ const FRICTION = {
   back: { name: 'Backed out within seconds', Icon: ArrowUDownLeft },
 };
 
-const appName = (id) => (id === 'hive' ? 'Hive' : CATALOG[id]?.name || id);
+const appName = appLabel;
 
 /** "app/kitchenhub" (Hive opening an app) reads as the app's name. */
 function screenName(app, screen) {
@@ -29,6 +29,8 @@ function screenName(app, screen) {
     if (screen.startsWith('app/')) return `Opened ${appName(screen.slice(4))}`;
     if (screen.startsWith('home/')) return `Home: ${screen.slice(5)}`;
   }
+  // A built-in app (Notes, Calendar...) is filed under its own name; its one screen is "app/<id>".
+  if (screen.startsWith('app/') && screen.slice(4) === app) return `${appName(app)} screen`;
   return screen;
 }
 
@@ -39,6 +41,7 @@ export function Insights({ onHome, signedIn }) {
   const [app, setApp] = useState('');
   const [person, setPerson] = useState('');
   const [state, setState] = useState({ loading: true });
+  const [allApps, setAllApps] = useState(null); // apps seen across everything, kept while one app is picked
 
   useEffect(() => {
     if (!signedIn) return undefined;
@@ -46,14 +49,16 @@ export function Insights({ onHome, signedIn }) {
     setState((s) => ({ ...s, loading: true }));
     loadInsights({ app, days, person }).then((r) => {
       if (!live) return;
-      if (r.ok) setState({ loading: false, ...r.data });
+      if (r.ok) { setState({ loading: false, ...r.data }); if (!app) setAllApps(r.data?.data?.apps || []); }
       else setState({ loading: false, error: r.data?.error || 'Hive couldn’t load insights. Try again in a moment.' });
     });
     return () => { live = false; };
   }, [signedIn, app, days, person]);
 
   const d = state.data;
-  const apps = useMemo(() => (d?.apps || []).map((a) => a.app), [d]);
+  // Every app Hive knows about (the catalog) plus any that sent data, so a new app shows up with no list to edit here.
+  const rows = useMemo(() => coverage(allApps || d?.apps || []), [allApps, d]);
+  const apps = useMemo(() => [...TRACKED.map((a) => a.id), ...rows.filter((r) => r.state === 'unknown').map((r) => r.id)], [rows]);
 
   return (
     <div className="ins">
@@ -88,8 +93,39 @@ export function Insights({ onHome, signedIn }) {
         {signedIn && state.reason && <Empty title="No household yet">{state.reason}</Empty>}
         {d && !d.totals?.events && <Empty title="Nothing recorded yet">Use Hive and its apps for a while, and what gets used, skipped and stuck on shows up here.</Empty>}
         {d && d.totals?.events > 0 && <Report d={d} days={days} owner={state.owner} people={state.people || []} person={person} busy={state.loading} />}
+        {d && <Coverage rows={rows} days={days} owner={state.owner} />}
       </main>
     </div>
+  );
+}
+
+const COVER = {
+  reporting: { Icon: CheckCircle, note: (r) => `${r.events.toLocaleString()} actions${r.people > 1 ? `, ${r.people} people` : ''}` },
+  quiet: { Icon: WarningCircle, note: (r, days) => (r.native || !r.hasUrl ? `Nothing in ${days} days` : `Nothing in ${days} days. Check its tracking snippet.`) },
+  'left-out': { Icon: MinusCircle, note: (r) => `Left out on purpose: ${r.noTrack}` },
+  unknown: { Icon: Question, note: (r) => `${r.events.toLocaleString()} actions, but it isn’t in Hive’s app list` },
+};
+
+/** Which apps report. Built from Hive's app list, so a newly added app appears here by itself. */
+function Coverage({ rows, days, owner }) {
+  const gaps = rows.filter((r) => r.state === 'quiet' || r.state === 'unknown').length;
+  const live = rows.filter((r) => r.state === 'reporting').length;
+  return (
+    <details className="ins-cover">
+      <summary><b>Coverage</b> <span className={gaps ? 'has-gaps' : undefined}>{live} of {rows.filter((r) => r.state !== 'left-out' && r.state !== 'unknown').length} apps reporting{gaps ? `, ${gaps} to check` : ''}</span></summary>
+      <ul>
+        {rows.map((r) => {
+          const c = COVER[r.state];
+          return (
+            <li key={r.id} className={`is-${r.state}`}>
+              <c.Icon weight="bold" aria-hidden="true" />
+              <span><b>{r.name}</b><small>{c.note(r, days)}</small></span>
+            </li>
+          );
+        })}
+      </ul>
+      {!owner && <p className="ins-quiet">You see only your own use, so an app can look quiet here when it is just you.</p>}
+    </details>
   );
 }
 

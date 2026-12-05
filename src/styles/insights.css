@@ -78,4 +78,18 @@
 .ins .ins-strip-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: var(--t-xs); margin-top: var(--s1); }
 .ins .ins-foot { display: flex; align-items: center; gap: var(--s2); color: var(--muted); font-size: var(--t-sm); margin-top: var(--s5); }
 
+/* Coverage: every app Hive lists, and whether it is reporting. Gaps are called out, not buried. */
+.ins .ins-cover { max-width: 1120px; margin: var(--s7) auto 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 0 var(--s4); }
+.ins .ins-cover summary { min-height: 48px; display: flex; align-items: center; gap: var(--s3); cursor: pointer; font-size: var(--t-md); }
+.ins .ins-cover summary span { color: var(--muted); font-size: var(--t-sm); }
+.ins .ins-cover summary span.has-gaps { color: var(--late); }
+.ins .ins-cover summary:focus-visible { outline: 3px solid var(--ahead); outline-offset: 2px; border-radius: var(--r-sm); }
+.ins .ins-cover small { font-variant-numeric: tabular-nums; }
+.ins .ins-cover ul { list-style: none; margin: 0 0 var(--s3); padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0 var(--s5); }
+.ins .ins-cover li { display: flex; align-items: flex-start; gap: var(--s2); padding: var(--s2) 0; border-top: 1px solid var(--line); }
+.ins .ins-cover li > svg { flex: none; margin-top: 2px; font-size: 1.15rem; color: var(--muted); }
+.ins .ins-cover li.is-reporting > svg { color: var(--ahead); }
+.ins .ins-cover li.is-quiet > svg, .ins .ins-cover li.is-unknown > svg { color: var(--late); }
+.ins .ins-cover .ins-quiet { margin: 0 0 var(--s3); font-size: var(--t-sm); }
+
 @media (prefers-reduced-motion: reduce) { .ins .ins-report { transition: none; } }

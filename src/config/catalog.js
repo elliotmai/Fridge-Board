@@ -14,6 +14,13 @@ import { APPS } from './apps.js';
  *   native    built into Hive itself instead of opened in a frame.
  *   shortcuts quick actions in the long-press menu: [{ label, path }], opened
  *             at that path inside the app.
+ *   personal  true = only data-track names are recorded for it, never labels (Insights:
+ *             journal, drinks, notes, anything holding someone's own content). The usage
+ *             server reads this, so a new personal app is one flag.
+ *   trackAs   this tile is another app's screen (Let's Eat is KitchenHub): Insights
+ *             counts it there.
+ *   noTrack   a reason this app deliberately has no tracking script. Insights shows
+ *             it as left out on purpose instead of as a gap.
  *   frame     false = always opens in its own tab: for an app that refuses
  *             to be shown inside another site. None do today; each app's
  *             frame-ancestors lists Hive (checked 2026-11-25).
@@ -34,20 +41,20 @@ export const CATALOG = {
   kitchenhub: { name: 'KitchenHub', url: APPS.kitchenhub.url, color: '#9c3a5c', glyph: 'pot', audience: 'anyone', blurb: 'What is in the fridge, meal plans and shopping.',
     shortcuts: [{ label: 'Shopping list', path: APPS.kitchenhub.paths.shopping }, { label: 'Meal plan', path: APPS.kitchenhub.paths.mealPlan }, { label: 'Events', path: APPS.kitchenhub.paths.events }, { label: 'What’s in the fridge', path: APPS.kitchenhub.paths.inventory }] },
   // Let's Eat is part of KitchenHub now: the tile opens KitchenHub's events.
-  letseat: { name: "Let's Eat", url: `${APPS.kitchenhub.url}${APPS.kitchenhub.paths.events}`, color: '#c2553a', glyph: 'fork', audience: 'anyone', blurb: 'Holiday meals and shopping by store, in KitchenHub.' },
+  letseat: { name: "Let's Eat", trackAs: 'kitchenhub', url: `${APPS.kitchenhub.url}${APPS.kitchenhub.paths.events}`, color: '#c2553a', glyph: 'fork', audience: 'anyone', blurb: 'Holiday meals and shopping by store, in KitchenHub.' },
   pool: { name: 'House Sensors', url: 'https://sensors.flyingdoublemranch.com', color: '#1f7fa6', glyph: 'thermo', audience: 'household', blurb: 'Live temperature and humidity from sensors around the house.' },
   // hive: existing Property Care accounts sign in with Hive (inside Hive and on its own address).
   property: { name: 'Property Care', url: 'https://landlord-property-maintenance.netlify.app', hive: true, color: '#56606b', glyph: 'wrench', audience: 'anyone', blurb: 'Work orders for landlords and residents.' },
-  ourden: { name: 'Our Den', url: 'https://den.flyingdoublemranch.com', color: '#4b3b78', glyph: 'moon', audience: 'invite', blurb: 'A private space for two, across the distance.' },
+  ourden: { name: 'Our Den', url: 'https://den.flyingdoublemranch.com', color: '#4b3b78', glyph: 'moon', audience: 'invite', personal: true, blurb: 'A private space for two, across the distance.' },
   wander: { name: 'Wander', url: APPS.wander.url, color: '#2c5e9e', glyph: 'plane', audience: 'anyone', blurb: 'Trips, itineraries and live flights.' },
   // hive: signs you in with your Hive account when opened inside Hive.
   aerologger: { name: 'AeroLogger', url: 'https://aero-logger.com', hive: true, color: '#3b6f8f', glyph: 'binoculars', audience: 'anyone', blurb: 'Log the aircraft you spot.' },
   // hive: signs you in with your Hive account when opened inside Hive.
   learnleaf: { name: 'LearnLeaf', url: APPS.learnleaf.url, hive: true, color: '#355147', glyph: 'leaf', audience: 'anyone', blurb: 'Tasks, subjects and projects for school and life.',
     shortcuts: [{ label: 'Tasks', path: APPS.learnleaf.paths.tasks }] },
-  journal: { name: 'Journal Together', url: 'https://journal.flyingdoublemranch.com', color: '#8a5a44', glyph: 'book', audience: 'anyone', blurb: 'A shared journal.' },
-  stimultrack: { name: 'StimulTrack', url: 'https://stimul.flyingdoublemranch.com', color: '#6b4226', glyph: 'cup', audience: 'anyone', blurb: 'How much caffeine is in you right now.' },
-  alcohol: { name: 'Drink Tracker', url: 'https://drinks.flyingdoublemranch.com', color: '#8e2f3c', glyph: 'glass', audience: 'anyone', blurb: 'Track drinks over time.' },
+  journal: { name: 'Journal Together', url: 'https://journal.flyingdoublemranch.com', color: '#8a5a44', glyph: 'book', audience: 'anyone', personal: true, blurb: 'A shared journal.' },
+  stimultrack: { name: 'StimulTrack', url: 'https://stimul.flyingdoublemranch.com', color: '#6b4226', glyph: 'cup', audience: 'anyone', personal: true, blurb: 'How much caffeine is in you right now.' },
+  alcohol: { name: 'Drink Tracker', url: 'https://drinks.flyingdoublemranch.com', color: '#8e2f3c', glyph: 'glass', audience: 'anyone', personal: true, blurb: 'Track drinks over time.' },
   sidequest: { name: 'Side Quest', url: 'https://sidequest.flyingdoublemranch.com', color: '#c27c0e', glyph: 'dice', audience: 'anyone', blurb: 'Points games for trips, game days and hangouts.' },
   // Hive Brain: every Claude session and agent the household's work reports, and what they've learned.
   brain: { name: 'Brain', color: '#2b2f5e', glyph: 'orbit', audience: 'household', native: true, blurb: 'Every Claude session and agent at work, what needs you, usage, and what the brain knows.' },
@@ -58,15 +65,15 @@ export const CATALOG = {
   finances: { name: 'Finances', color: '#0e5c55', glyph: 'wallet', audience: 'anyone', native: true, personal: true, blurb: 'Your subscriptions and recurring bills, found in your email, and where you could pay less.' },
   // Calendar: every linked Google account's calendars in one place (Settings, Linked Google accounts).
   // Your own accounts are yours; another person's show only if they turned the household switch on.
-  calendar: { name: 'Calendar', color: '#2f5fb3', glyph: 'calendar', audience: 'anyone', native: true, blurb: 'Every Google calendar you have linked, and the household\'s shared ones, in one week view.' },
+  calendar: { name: 'Calendar', color: '#2f5fb3', glyph: 'calendar', audience: 'anyone', personal: true, native: true, blurb: 'Every Google calendar you have linked, and the household\'s shared ones, in one week view.' },
   // Tasks: Hive's own list, kept in step with Google Tasks on the accounts linked in Settings.
-  hivetasks: { name: 'Tasks', color: '#b5473a', glyph: 'tasklist', audience: 'anyone', native: true, blurb: 'Your to-dos, kept in step with Google Tasks on every account you linked. Type one to add it.' },
+  hivetasks: { name: 'Tasks', color: '#b5473a', glyph: 'tasklist', audience: 'anyone', personal: true, native: true, blurb: 'Your to-dos, kept in step with Google Tasks on every account you linked. Type one to add it.' },
   // Notes: your own notes and checklists, private unless you share a note with the household.
-  notes: { name: 'Notes', color: '#2c7a54', glyph: 'note', audience: 'anyone', native: true, blurb: 'Notes and checklists with labels and search. Private until you share one with the household.' },
+  notes: { name: 'Notes', color: '#2c7a54', glyph: 'note', audience: 'anyone', personal: true, native: true, blurb: 'Notes and checklists with labels and search. Private until you share one with the household.' },
   // Workshop: Claude's side projects and ideas (brain.workshop), logged by Claude sessions through the Hive Brain connector.
   // You answer with taps. Also shown on the Hive TV.
   workshop: { name: 'Workshop', color: '#4b43b8', glyph: 'flask', audience: 'household', native: true, blurb: 'Side projects and ideas Claude is working on, with a tap to like one, pass, or make it real.' },
-  muster: { name: 'Muster', url: 'https://muster.flyingdoublemranch.com', color: '#24292f', glyph: 'pulse', audience: 'owner', blurb: 'Every project you have going, and what Claude is waiting on.' },
+  muster: { name: 'Muster', noTrack: 'its own test forbids outside scripts', url: 'https://muster.flyingdoublemranch.com', color: '#24292f', glyph: 'pulse', audience: 'owner', blurb: 'Every project you have going, and what Claude is waiting on.' },
   // Ticket Booth's form: report a bug or ask for a feature in any app. Each
   // ticket then shows in Hive Brain as a session (there is no admin page).
   feedback: { name: 'Feedback', url: 'https://tickets.flyingdoublemranch.com/', color: '#6b6f76', glyph: 'ticket', audience: 'owner', blurb: 'Report a bug or ask for a feature in any app. Follow it in Brain.' },

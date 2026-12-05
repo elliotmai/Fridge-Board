@@ -14,14 +14,16 @@
  *   ms       how long (time on screen, load time, time in a field)
  *   depth    how far down the screen they scrolled, as a percentage
  *
- * In PERSONAL apps (journal, drinks, caffeine, Our Den) only lowercase
+ * In PERSONAL apps (catalog `personal: true`: journal, drinks, caffeine, Our Den, Notes...) only lowercase
  * data-track names survive as targets, and screens are reduced to their route
  * shape, so nothing written there can slip through as a label.
  */
 import { admin } from './household.mjs';
+import { PERSONAL_APPS, nativeOfScreen } from '../../src/config/tracking.js';
 
 export const KINDS = new Set(['screen', 'tap', 'dead_tap', 'rage_tap', 'scroll', 'swipe', 'field', 'form', 'error', 'load', 'back']);
-export const PERSONAL = new Set(['journal', 'alcohol', 'stimultrack', 'ourden']);
+/** Personal apps come from the catalog (`personal: true`), so a new one is one flag there. */
+export const PERSONAL = PERSONAL_APPS;
 const DEVICES = new Set(['phone', 'tablet', 'desktop', 'screen']);
 const APP = /^[a-z0-9-]{1,32}$/;
 const SESSION = /^[A-Za-z0-9_-]{1,40}$/;
@@ -95,7 +97,14 @@ export function cleanBatch(body, who, now = Date.now()) {
   if (!Array.isArray(body.events)) throw new UsageError('events must be a list');
   const device = DEVICES.has(body.device) ? body.device : null;
   const base = { ...who, app, session, device, in_hive: body.in_hive === true };
-  return body.events.slice(0, MAX_EVENTS).map((e) => cleanEvent(e, { app, now })).filter(Boolean).map((e) => ({ ...base, ...e }));
+  return body.events.slice(0, MAX_EVENTS).map((e) => {
+    // Hive reports the apps built into it as screens of itself ("app/notes"). File each under its
+    // own name so Insights covers it like any other app, and so a personal one is cleaned as one.
+    const own = app === 'hive' && e && typeof e === 'object' ? nativeOfScreen(e.screen) : null;
+    const a = own || app;
+    const c = cleanEvent(e, { app: a, now });
+    return c && { ...base, app: a, ...c };
+  }).filter(Boolean);
 }
 
 /* -------------------------------------------------------------- store -- */
