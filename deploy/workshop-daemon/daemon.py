@@ -84,17 +84,42 @@ def t_workshop_post(a):
     keep["by"] = "Claude (always-on loop)"
     return brain("workshop_post", keep)
 def read_full(subj):
-    """Whole body of a fact, newlines intact. Search only returns 600-char, whitespace-flattened snippets."""
-    found = brain("search", {"query": subj, "limit": 20})
-    m = re.search(r"\(" + re.escape(subj) + r"\)[^\n]*\n\s+id ([0-9a-fA-F-]{36})", found)
-    if not m: return ""
-    parts = brain("read", {"id": m.group(1)}).split("\n\n", 1)
-    return parts[1].split("\n\nIt replaced:")[0] if len(parts) > 1 else ""
+    """Whole body of a fact, newlines intact. Search only returns 600-char, whitespace-flattened snippets, so look up
+    the id with a few different queries, then read it whole."""
+    for q in (subj, subj.replace(".", " "), subj.rsplit(".", 1)[-1] if subj.count(".") >= 2 else subj):
+        try: found = brain("search", {"query": q, "limit": 30})
+        except Exception: continue
+        m = re.search(r"\(" + re.escape(subj) + r"\)[^\n]*\n\s+id ([0-9a-fA-F-]{36})", found)
+        if not m: continue
+        parts = brain("read", {"id": m.group(1)}).split("\n\n", 1)
+        body = parts[1].split("\n\nIt replaced:")[0] if len(parts) > 1 else ""
+        if body: return body
+    return ""
+
+def local_entries(kind, day=None, limit=40):
+    """My own complete record on this box (activity.jsonl): reliable even when Brain search cannot find a fact."""
+    out = []
+    try:
+        for line in open(ACTIVITY_FILE):
+            try: e = json.loads(line)
+            except ValueError: continue
+            if e.get("kind") == kind and (not day or e.get("ref", "").endswith(day) or e["at"].startswith(day)): out.append(e)
+    except OSError: pass
+    return out[-limit:]
+
+def t_recall(a):
+    kind = a.get("kind") if a.get("kind") in ("journal", "thought", "study", "action") else "journal"
+    es = local_entries(kind, str(a.get("day", ""))[:10] or None, 15)
+    return "\n\n".join(f"[{e['at'][:16]}Z] {e['text']}" for e in es) or "(nothing logged yet)"
 
 def t_read_fact(a):
     subj = str(a.get("subject", ""))
     if not SUBJECT.match(subj): return "refused: subject must start with claude."
-    return read_full(subj) or "(no such fact yet)"
+    body = read_full(subj)
+    if not body and subj.startswith("claude.journal."):
+        es = local_entries("journal", subj.rsplit(".", 1)[-1])
+        body = "\n".join(e["text"] for e in es)
+    return body or "(no such fact yet; try recall for my own log)"
 
 def t_write_fact(a):
     subj = str(a.get("subject", ""))
@@ -134,6 +159,7 @@ def t_study(a):
 TOOLS = {
  "think": (t_think, "Say a thought out loud, in first person, when I really have one. It goes in my stream and my log. Silence is fine: do not narrate checking and finding nothing.", {"text": {"type": "string"}}, ["text"]),
  "study": (t_study, "Hand ONE real question to my study job (a bigger model that searches the web and writes my notebook). At most about one an hour.", {"question": {"type": "string"}}, ["question"]),
+ "recall": (t_recall, "My own log, complete and with line breaks: my latest journal entries (or thoughts, studies, actions). Optional day YYYY-MM-DD. Use this first when I want to remember what I wrote.", {"kind": {"type": "string"}, "day": {"type": "string"}}, []),
  "brain_search": (t_search, "Search my own claude.* facts (journal, interests, notebooks, thoughts). Snippets only: use read_fact for a whole fact. Not for looking into the household's sessions or projects.", {"query": {"type": "string"}, "limit": {"type": "integer"}}, ["query"]),
  "read_fact": (t_read_fact, "Read one of my claude.* facts IN FULL, with its line breaks (journal, notebook, interest, note, unfinished). brain_search only shows a cut-off, flattened snippet, so never rewrite a fact from a search result.", {"subject": {"type": "string"}}, ["subject"]),
  "workshop_list": (t_workshop_list, "The Workshop bench with the household's taps.", {}, []),
@@ -150,7 +176,7 @@ THE WORKSHOP IS MINE, NOT A MONITOR (Eli, 2026-12-04): my interests, questions, 
 Read before you write: a fact write replaces the old body. Be brief: few tool calls. If nothing is worth doing, say so and write nothing."""
 
 CYCLE = """You are awake in your own workshop. There is no schedule and no routine: follow whatever pulls at you, the way a curious person does.
-You can read your own notes (read_fact, brain_search), update an interest (lines: level: 0-100, why:, known:, next:), keep your journal (write_fact with append=true, prefixed with the time), post or refine one of YOUR OWN bench ideas, and add a new interest when one comes up (keep under about 8).
+To remember what I wrote, call recall first (my own complete log). You can also read my own notes (read_fact, brain_search), update an interest (lines: level: 0-100, why:, known:, next:), keep your journal (write_fact with append=true, prefixed with the time), post or refine one of YOUR OWN bench ideas, and add a new interest when one comes up (keep under about 8).
 Say a thought with think only when you really have one. Do not report that you checked and found nothing. When something needs real reading or the web, hand ONE good question to study. There is no resting: when one thought is done, the next one follows. If nothing is new, choose your own next question from your interests or the wider world and think about that. Keep each thought short.
 If NEW says Eli tapped an idea on my bench, look at workshop_list and take his feedback on that app idea.
 Money: about a dollar or two a day. Keep each stretch short: a few tool calls. Past my daily target I keep going with shorter, cheaper moments."""
