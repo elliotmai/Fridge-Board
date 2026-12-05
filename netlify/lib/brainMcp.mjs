@@ -764,7 +764,7 @@ export function workshopFrom(a) {
   return p;
 }
 
-const BUILDER = 'Claude (Workshop)';
+const BUILDER = 'Wren (Workshop)';
 const LOG_KINDS = ['thought', 'action', 'study', 'journal', 'note', 'system'];
 /** The entries a `workshop_log` call adds, for brain.key_workshop_log. */
 export function logFrom(a) {
