@@ -20,6 +20,7 @@ import { admin } from './household.mjs';
 export const APPS = [
   ['brain', 'Brain messages'],
   ['briefing', 'Morning briefing'],
+  ['reminders', 'Event reminders'],
   ['drafts', 'Drafts from your email'],
   ['finances', 'Finances'],
   ['wander', 'Wander'],

@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.05.2',
+    date: 'December 2026',
+    items: [
+      'Phone alerts: Hive now tells you about 15 minutes before a calendar event starts (title, time and place). The 9:10 morning note also lists your tasks that are late or due today, and includes events from the calendars linked in Hive. Turn event reminders off under Phone notifications.',
+    ],
+  },
+  {
     version: '2026.12.05.1',
     date: 'December 2026',
     items: [
