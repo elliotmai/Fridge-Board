@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { callApi } from '@/data/api';
 import { useToast } from '@/context/ToastContext';
 import { UI } from './glyphs';
 import { mergeTodos } from '@/lib/agenda';
 import { useWidgetActions } from './live';
-import { notesFeed, tasksFeed, useCalendarFeed, useNotesFeed, useTasksFeed, useWorkbenchFeed } from './widgetFeeds';
+import { getAsks, subscribeAsks } from './brainBadge';
+import { ago as askAge } from './brainModel';
+import { notesFeed, tasksFeed, useSensorsFeed, useCalendarFeed, useNotesFeed, useTasksFeed, useWorkbenchFeed } from './widgetFeeds';
 import { dueLabel, parseTaskLine, todayKey } from './tasksModel';
 import { combinedList, focusTasks, nextEvent, notePreview, spendBar, todayAgenda, untilLabel, widgetNotes } from './widgetModel';
 import { colorOf, timeLabel } from './calendarModel';
@@ -301,3 +303,69 @@ function ago(at, now) {
   const m = Math.max(0, Math.round((now - new Date(at)) / 60000));
   return m < 1 ? 'Now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
 }
+
+/* ---------- Needs you (Brain) ---------- */
+
+export const makeNeeds = ({ Scroll, Empty }) => ({
+  Asks({ onOpen, now, size }) {
+    // The look Hive already makes for the Brain icon; nothing more is asked of Brain.
+    const a = useSyncExternalStore(subscribeAsks, getAsks, getAsks);
+    if (!a) return <Empty big="Not available" sub="Sign in to Hive to see this." />;
+    const n = a.items.length + a.messages;
+    if (!n) return <Empty big="Nothing waiting" sub="Claude has what it needs from you" />;
+    return (
+      <>
+        <div className="w-count"><b>{n}</b> waiting on you</div>
+        <Scroll label="Waiting on you">
+          <ul className="w-list w-asks">
+            {a.items.map((i) => (
+              <li key={i.id}>
+                <button className="w-act w-link" onClick={() => onOpen()}>
+                  <span className="w-text"><b>{i.title}</b>{size !== 's' && i.line && <small>{i.line}</small>}<small className={i.stale ? 'w-warn' : ''}>{askAge(i.at, now.getTime()) === 'now' ? 'Just now' : `${askAge(i.at, now.getTime())} ago`}{i.stale ? ', old' : ''}</small></span>
+                </button>
+              </li>
+            ))}
+            {a.messages > 0 && (
+              <li><button className="w-act w-link" onClick={() => onOpen()}><span className="w-text"><b>{a.messages === 1 ? '1 message' : `${a.messages} messages`}</b><small>Unread in Brain</small></span></button></li>
+            )}
+          </ul>
+        </Scroll>
+      </>
+    );
+  },
+});
+
+/* ---------- House Sensors ---------- */
+
+export const makeSensors = ({ Scroll, Empty }) => ({
+  Temps({ onOpen, size }) {
+    const f = useSensorsFeed();
+    return (
+      <Gate feed={f} Empty={Empty}>
+        {(() => {
+          const { rows, quiet, mins } = f.sensors || { rows: [], quiet: true, mins: null }; // children run before Gate decides
+          if (!rows.length) return <Empty big="No readings" sub="House Sensors hasn’t reported" />;
+          const shown = size === 's' ? rows.slice(0, 3) : rows;
+          return (
+            <>
+              <div className="w-count">{quiet ? <span className="w-warn">{mins == null ? 'No recent reading' : `Quiet for ${mins >= 120 ? `${Math.round(mins / 60)} hr` : `${mins} min`}`}</span> : <>{rows.length} {rows.length === 1 ? 'sensor' : 'sensors'}, {mins < 2 ? 'just now' : `${mins} min ago`}</>}</div>
+              <Scroll label="Sensor temperatures">
+                <ul className="w-list w-sensors">
+                  {shown.map((r) => (
+                    <li key={r.id}>
+                      <button className="w-act w-link" onClick={() => onOpen()}>
+                        <span className="w-dot" style={{ background: r.color || undefined }} aria-hidden="true" />
+                        <span className="w-text">{r.name}</span>
+                        <span className={`w-temp ${quiet ? 'is-quiet' : ''}`}>{r.f}°</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </Scroll>
+            </>
+          );
+        })()}
+      </Gate>
+    );
+  },
+});

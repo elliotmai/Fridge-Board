@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from './account';
 import { BRAIN_CLEARED, pages, eventPages, stampedNodes } from './brainData';
-import { waitingCount, foldWaiting, MOON } from './brainModel';
+import { waitingCount, foldWaiting, needsYou, readableTitles, MOON } from './brainModel';
 
 /**
  * The number on the Brain app's icon: the work waiting on this person plus
@@ -18,6 +18,17 @@ const SLACK_MS = 120_000;    // each look reaches this far back past the last, f
 const COLS = 'id,node_id,at,type,next_owner,next_line';
 const NODE_COLS = 'id,kind,parent_id,owner_id,status,attrs,last_seen_at';
 const must = ({ data, error }) => { if (error) throw error; return data; };
+
+/**
+ * What the last look found, for the home screen's Needs you widget: { count, items }
+ * where items are the asks waiting on this person (newest first). Published
+ * here so the widget reads the look Hive already makes and asks nothing more.
+ */
+let asksNow = null;
+const askListeners = new Set();
+export const getAsks = () => asksNow;
+export const subscribeAsks = (f) => { askListeners.add(f); return () => askListeners.delete(f); };
+const publishAsks = (v) => { asksNow = v; askListeners.forEach((f) => f()); };
 
 /** What the last look held, per person: { nodes, events, at }. */
 let held = null;
@@ -64,13 +75,18 @@ async function count(me) {
     if (add) held = { ...held, ...foldWaiting(held, add, started), at: started };
     else held = { me, ...foldWaiting(null, await readAll(b, me), started), at: started, full: started };
   } catch { held = null; return null; }
-  return waitingCount([...held.nodes.values()], [...held.events.values()], (await unread).data ?? [], me);
+  const nodes = [...held.nodes.values()], events = [...held.events.values()], messages = (await unread).data ?? [];
+  try {
+    const items = needsYou(readableTitles(nodes, events), events, me).map((i) => ({ id: i.node.id, title: i.node.title || 'Claude session', line: i.line, at: i.at, stale: i.stale }));
+    publishAsks({ items, messages: messages.length });
+  } catch { /* the count still works */ }
+  return waitingCount(nodes, events, messages, me);
 }
 
 export function useBrainBadge(me) {
   const [n, setN] = useState(0);
   useEffect(() => {
-    if (!me) { setN(0); return undefined; }
+    if (!me) { setN(0); publishAsks(null); return undefined; }
     let alive = true;
     let sbRef = null;
     let channel = null;

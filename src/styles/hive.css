@@ -676,3 +676,8 @@ div.add-row:hover { background: none; }
 /* Touch targets in the new widgets: 44px (the older add-row buttons stay 36). */
 .w-add button, .w-add input { min-height: 44px; }
 .w-add button { min-width: 44px; }
+.w-asks .w-text b { font-weight: 700; }
+.w-sensors .w-link { align-items: center; }
+.w-sensors .w-dot { margin-top: 0; }
+.w-temp { flex: none; font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: var(--t-lg, 20px); font-weight: 800; letter-spacing: -.02em; }
+.w-temp.is-quiet { color: var(--muted); font-weight: 600; }

@@ -9,7 +9,7 @@ import { agendaDays, dedupeEvents, mergeTodos } from '@/lib/agenda';
 import { nextBreeding, tripState } from '@/lib/derive';
 import { UI } from './glyphs';
 import { useWidgetActions } from './live';
-import { makeCalendar, makeNotes, makeTasks, makeWorkbench } from './widgetsHive';
+import { makeCalendar, makeNeeds, makeNotes, makeSensors, makeTasks, makeWorkbench } from './widgetsHive';
 
 export { useLiveBoard } from './live';
 
@@ -372,7 +372,7 @@ function Breeding({ data, now }) {
 
 /* Hive's own tools (Calendar, Tasks, Notes, Workshop) read their own feeds, not the board's: widgetsHive.jsx. */
 const shared = { Scroll, Empty, Check };
-const CAL = makeCalendar(shared), TSK = makeTasks(shared), NTE = makeNotes(shared), WBN = makeWorkbench(shared);
+const CAL = makeCalendar(shared), TSK = makeTasks(shared), NTE = makeNotes(shared), WBN = makeWorkbench(shared), NEED = makeNeeds(shared), SNS = makeSensors(shared);
 Object.assign(WIDGETS, {
   agenda: { label: 'Today’s events', app: 'calendar', size: 'square', Body: CAL.Agenda, status: () => null },
   nextup: { label: 'Next event', app: 'calendar', size: 'square', Body: CAL.NextUp, status: () => null },
@@ -382,6 +382,8 @@ Object.assign(WIDGETS, {
   pinned: { label: 'Pinned notes', app: 'notes', size: 'square', Body: NTE.Pinned, status: () => null },
   quicknote: { label: 'Quick note', app: 'notes', size: 'square', Body: NTE.Quick, status: () => null },
   thinking: { label: 'On the workbench', app: 'workshop', size: 'square', Body: WBN.Thinking, status: () => null },
+  needsyou: { label: 'Needs you', app: 'brain', size: 'square', Body: NEED.Asks, status: () => null },
+  sensors: { label: 'House temps', app: 'pool', size: 'square', Body: SNS.Temps, status: () => null },
   spend: { label: 'Claude’s spend', app: 'workshop', size: 'square', Body: WBN.Spend, status: () => null },
 });
 widgetIds.splice(0, widgetIds.length, ...Object.keys(WIDGETS));

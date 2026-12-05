@@ -91,3 +91,27 @@ export function combinedList({ tasks = [], chores = [], school = [], schoolDone 
   return rows.map((r) => ({ ...r, sub: label(r) }))
     .sort((a, b) => Number(a.done) - Number(b.done) || a.n - b.n || KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.title.localeCompare(b.title));
 }
+
+const META_KEYS = new Set(['timestamp', 'unix_timestamp', 'bucket_start', 'bucket_end', 'count']);
+const plausibleF = (f) => (typeof f === 'number' && Number.isFinite(f) && f >= -40 && f <= 176 ? Math.round(f) : null);
+/** A sensor that hasn't reported for this long is shown as quiet, not as a temperature. */
+export const QUIET_MIN = 30;
+
+/**
+ * House Sensors' latest snapshot (pool.state "live", °C) with each sensor's
+ * settings (pool.sensors data) as rows { id, name, f, color } plus
+ * { quiet, mins }: how long since the snapshot. A sensor switched off in the
+ * app (alive false) and impossible readings are left out. Mirrors the
+ * House Sensors app's own reading of the same rows.
+ */
+export function sensorRows(live, config = {}, now = Date.now()) {
+  if (!live) return { rows: [], quiet: true, mins: null };
+  const at = Number.isFinite(live.unix_timestamp) ? live.unix_timestamp * 1000 : Date.parse(live.timestamp || '');
+  const mins = Number.isFinite(at) ? Math.max(0, Math.round((now - at) / 60000)) : null;
+  const rows = Object.keys(live)
+    .filter((k) => typeof live[k] === 'number' && !META_KEYS.has(k) && !k.startsWith('outside_') && config[k]?.alive !== false)
+    .map((k) => ({ id: k, name: config[k]?.displayName || k.replace(/_/g, ' '), f: plausibleF(live[k] * 9 / 5 + 32), color: config[k]?.color || null }))
+    .filter((r) => r.f != null)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return { rows, quiet: mins == null || mins > QUIET_MIN, mins };
+}
