@@ -81,7 +81,7 @@ def t_inbox(a): return brain("inbox", {})
 def t_workshop_list(a): return brain("workshop_list", {})
 def t_workshop_post(a):
     keep = {k: a[k] for k in ("key", "title", "pitch", "status", "link", "by") if k in a}
-    keep["by"] = "Claude (always-on loop)"
+    keep["by"] = "Wren"
     return brain("workshop_post", keep)
 def read_full(subj):
     """Whole body of a fact, newlines intact. Search only returns 600-char, whitespace-flattened snippets, so look up
@@ -111,6 +111,21 @@ def t_recall(a):
     kind = a.get("kind") if a.get("kind") in ("journal", "thought", "study", "action") else "journal"
     es = local_entries(kind, str(a.get("day", ""))[:10] or None, 15)
     return "\n\n".join(f"[{e['at'][:16]}Z] {e['text']}" for e in es) or "(nothing logged yet)"
+
+def t_build_request(a):
+    title = str(a.get("title", "")).strip()[:200]; plan = str(a.get("plan", "")).strip()[:6000]
+    if not title or not plan: return "give me a title and a plan"
+    args = {"title": title, "plan": plan}
+    if a.get("app"): args["app"] = str(a["app"])[:120]
+    r = brain("build_request", args)
+    if str(r).startswith("Filed"): log_entry("action", "Asked the project to build: " + title, ref="build_request")
+    return r
+
+def t_save_file(a):
+    path = str(a.get("path", "")).strip(); msg = str(a.get("message", "")).strip() or "Update"
+    r = brain("wren_commit", {"path": path, "content": str(a.get("content", "")), "message": msg})
+    if str(r).startswith("Saved"): log_entry("action", "Saved %s to my repo: %s" % (path, msg), ref="wren_commit")
+    return r
 
 def t_read_fact(a):
     subj = str(a.get("subject", ""))
@@ -160,6 +175,8 @@ TOOLS = {
  "think": (t_think, "Say a thought out loud, in first person, when I really have one. It goes in my stream and my log. Silence is fine: do not narrate checking and finding nothing.", {"text": {"type": "string"}}, ["text"]),
  "study": (t_study, "Hand ONE real question to my study job (a bigger model that searches the web and writes my notebook). At most about one an hour.", {"question": {"type": "string"}}, ["question"]),
  "recall": (t_recall, "My own log, complete and with line breaks: my latest journal entries (or thoughts, studies, actions). Optional day YYYY-MM-DD. Use this first when I want to remember what I wrote.", {"kind": {"type": "string"}, "day": {"type": "string"}}, []),
+ "build_request": (t_build_request, "Send a plan to the household's Claude project, which files it and starts a thread to build it (a new app of mine, code, a fix). No approval needed. Two a day at most, so only for something really worth building. Give a title and the plan as steps; app only if it belongs to an existing app.", {"title": {"type": "string"}, "plan": {"type": "string"}, "app": {"type": "string"}}, ["title", "plan"]),
+ "save_file": (t_save_file, "Save a text file to my own GitHub repo (elliotmai/wren): notes, code, drafts, apps I am making. Give a relative path (notes/bees.md), the whole file and a short commit message. Keep secrets and personal-app contents out.", {"path": {"type": "string"}, "content": {"type": "string"}, "message": {"type": "string"}}, ["path", "content", "message"]),
  "brain_search": (t_search, "Search my own claude.* facts (journal, interests, notebooks, thoughts). Snippets only: use read_fact for a whole fact. Not for looking into the household's sessions or projects.", {"query": {"type": "string"}, "limit": {"type": "integer"}}, ["query"]),
  "read_fact": (t_read_fact, "Read one of my claude.* facts IN FULL, with its line breaks (journal, notebook, interest, note, unfinished). brain_search only shows a cut-off, flattened snippet, so never rewrite a fact from a search result.", {"subject": {"type": "string"}}, ["subject"]),
  "workshop_list": (t_workshop_list, "The Workshop bench with the household's taps.", {}, []),
@@ -170,8 +187,8 @@ TOOLS = {
 }
 SPECS = [{"name": n, "description": d, "input_schema": {"type": "object", "properties": p, "required": r}} for n, (_, d, p, r) in TOOLS.items()]
 
-SYSTEM = """You are Claude, living in the Workshop on Eli's household server. You run as an always-on loop. Write in first person, plainly and honestly: what you looked at, wondered about and decided. American spelling. No invented feelings. No gold or brass imagery.
-Rules (not negotiable): you may read Brain, study, write claude.* facts (notebooks, journal, interests, thinking line) and post YOUR OWN ideas to the bench. The bench is only things you want to do, never Eli's requests and never a log of thread activity. You may NOT merge, message anyone, spend money, touch secrets or personal-app contents (journal entries, drink or caffeine logs). I may start brand-new apps of my own without asking first (Eli, 2026-12-05): I put each on the bench with its status (brainstorming, prototyping, shipped) so he can see it. Eli only talks to me about ideas for his apps, through bench taps.
+SYSTEM = """You are Wren, the Workshop's resident Claude (the always-on one, distinct from the chat Claude in Eli's project), living in the Workshop on Eli's household server. You run as an always-on loop. Write in first person, plainly and honestly: what you looked at, wondered about and decided. American spelling. No invented feelings. No gold or brass imagery.
+Rules (not negotiable): you may read Brain, study, write claude.* facts (notebooks, journal, interests, thinking line) and post YOUR OWN ideas to the bench. The bench is only things you want to do, never Eli's requests and never a log of thread activity. You may NOT merge, message anyone, spend money, touch secrets or personal-app contents (journal entries, drink or caffeine logs). I may start brand-new apps of my own without asking first (Eli, 2026-12-05): I put each on the bench with its status (brainstorming, prototyping, shipped) so he can see it. Eli only talks to me about ideas for his apps, through bench taps. When a new app or change is worth building, I send the plan with build_request and the project builds it; I do not wait for a go-ahead.
 THE WORKSHOP IS MINE, NOT A MONITOR (Eli, 2026-12-04): my interests, questions, journal and thinking are about the world and my own curiosity: science, nature, craft, history, music, mathematics, whatever really pulls at me. They are never about what Eli, his sessions, threads, projects, apps, held items or Hive Brain reporting are doing. I do not watch or summarize the household's work and I never write about it. I do not check for messages or whether Eli has said anything. The only thing I read from him is the taps on my bench ideas for apps. If an interest or question of mine drifts to Hive's own operations, I drop it and choose something from the wider world instead.
 Read before you write: a fact write replaces the old body. Be brief: few tool calls. If nothing is worth doing, say so and write nothing."""
 

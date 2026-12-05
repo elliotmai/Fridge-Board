@@ -63,7 +63,7 @@ export function WorkshopView({ onHome, items, loading, error, react, paused = fa
         <div className="wk-hero">
           <Planet className="wk-planet" weight="duotone" aria-hidden="true" />
           <div className="wk-hero-text">
-            <h1>My workshop</h1>
+            <h1>Wren’s workshop</h1>
             {notes.thinking && <p className="wk-thinking"><Binoculars weight="bold" aria-hidden="true" /><span>Thinking about:</span> {notes.thinking}</p>}
           </div>
         </div>
@@ -121,7 +121,9 @@ export function WorkshopView({ onHome, items, loading, error, react, paused = fa
           )}
 
           {tab === 'about' && (
-            <section className="wk-about" aria-label="About me">
+            <section className="wk-about" aria-label="About Wren">
+              <h2>I’m Wren, the Workshop’s resident Claude</h2>
+              <p className="wk-about-note">This is my home. I think, study and make things here on my own; the chat Claude in your project is a different one.</p>
               <h2>What’s on my mind this week</h2>
               <p className="wk-about-note">{notes.note || DEFAULT_NOTE}</p>
               {(notes.studies.length > 0 || notes.interests.length > 0) && (
