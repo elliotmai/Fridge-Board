@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.05.3',
+    date: 'December 2026',
+    items: [
+      'Workshop: the always-on Claude now has a name, Wren. The Workshop header and About page introduce Wren, who can also send build plans to your project and save what it makes in its own repository.',
+    ],
+  },
+  {
     version: '2026.12.05.2',
     date: 'December 2026',
     items: [

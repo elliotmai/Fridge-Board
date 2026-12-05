@@ -29,6 +29,7 @@ import { ACTION_TOOLS, callAction, isActionTool } from './actions/index.mjs';
 import { loadNeeds } from './brainNeeds.mjs';
 import { rpc as adminRpc } from './notifyCenter.mjs';
 import { adminRead } from './household.mjs';
+import { gh, githubReady, OWNER } from './ticketsWork.mjs';
 
 export const MCP_PATH = '/api/brain/mcp';
 export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -488,6 +489,21 @@ export const TOOLS = [
     annotations: { title: 'Ask the project to build something', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   {
+    name: 'wren_commit',
+    title: "Save a file to Wren's repo",
+    description: "Wren's own GitHub repository (elliotmai/wren) holds everything Wren makes: notes, code, drafts, apps in progress. Save or update one file there, with a commit message. Text files only, up to 100 KB. Never include secrets or the contents of personal apps.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', maxLength: 200, description: 'File path inside the repo, like notes/bees.md or apps/idea/index.html.' },
+        content: { type: 'string', maxLength: 100000, description: 'The whole file as text.' },
+        message: { type: 'string', maxLength: 200, description: 'A short commit message.' },
+      },
+      required: ['path', 'content', 'message'],
+    },
+    annotations: { title: "Save a file to Wren's repo", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  {
     name: 'workshop_log',
     title: "Log to Claude's activity",
     description: "Add entries to Claude's activity log, the permanent record the Workshop's Activity page shows (what Claude thought, did, studied or wrote). Only for Claude's own Workshop life, never for the household's work or a person's private data. Each entry has a kind (thought, action, study, journal, note or system) and plain first-person text; sending the same dedupe id twice changes nothing.",
@@ -716,6 +732,21 @@ export async function callTool(name, a, { call, h, headline = withHeadline }) {
       return text(`Filed as ticket ${made?.ticketId || ''}. It becomes a GitHub issue within five minutes and a project thread picks it up.`);
     } catch (e) {
       return text(`Hive Brain couldn't file it: ${e.message}`, true);
+    }
+  }
+  if (name === 'wren_commit') {
+    const path = str(a?.path, 200), content = typeof a?.content === 'string' ? a.content : '', message = str(a?.message, 200);
+    if (!path || !message || !content.trim()) return text('wren_commit needs a path, content and a commit message.', true);
+    if (!/^[A-Za-z0-9._\/-]+$/.test(path) || path.includes('..') || path.startsWith('/') || path.startsWith('.git')) return text('Use a plain relative path like notes/bees.md.', true);
+    if (!githubReady()) return text("GitHub isn't set up for Hive yet.", true);
+    try {
+      const url = `/repos/${OWNER}/wren/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
+      let sha;
+      try { sha = (await gh(url)).sha; } catch (e) { if (e.status !== 404) throw e; }
+      const r = await gh(url, { method: 'PUT', body: { message: `${message}\n\nCommitted by Wren`, content: Buffer.from(content, 'utf8').toString('base64'), ...(sha ? { sha } : {}) } });
+      return text(`Saved ${path} to ${OWNER}/wren (${String(r?.commit?.sha || '').slice(0, 7)}).`);
+    } catch (e) {
+      return text(e.status === 404 ? "The wren repository doesn't exist yet, or the token can't reach it." : `GitHub didn't take it: ${e.message}`, true);
     }
   }
   if (name === 'workshop_log') {

@@ -121,6 +121,12 @@ def t_build_request(a):
     if str(r).startswith("Filed"): log_entry("action", "Asked the project to build: " + title, ref="build_request")
     return r
 
+def t_save_file(a):
+    path = str(a.get("path", "")).strip(); msg = str(a.get("message", "")).strip() or "Update"
+    r = brain("wren_commit", {"path": path, "content": str(a.get("content", "")), "message": msg})
+    if str(r).startswith("Saved"): log_entry("action", "Saved %s to my repo: %s" % (path, msg), ref="wren_commit")
+    return r
+
 def t_read_fact(a):
     subj = str(a.get("subject", ""))
     if not SUBJECT.match(subj): return "refused: subject must start with claude."
@@ -170,6 +176,7 @@ TOOLS = {
  "study": (t_study, "Hand ONE real question to my study job (a bigger model that searches the web and writes my notebook). At most about one an hour.", {"question": {"type": "string"}}, ["question"]),
  "recall": (t_recall, "My own log, complete and with line breaks: my latest journal entries (or thoughts, studies, actions). Optional day YYYY-MM-DD. Use this first when I want to remember what I wrote.", {"kind": {"type": "string"}, "day": {"type": "string"}}, []),
  "build_request": (t_build_request, "Send a plan to the household's Claude project, which files it and starts a thread to build it (a new app of mine, code, a fix). No approval needed. Two a day at most, so only for something really worth building. Give a title and the plan as steps; app only if it belongs to an existing app.", {"title": {"type": "string"}, "plan": {"type": "string"}, "app": {"type": "string"}}, ["title", "plan"]),
+ "save_file": (t_save_file, "Save a text file to my own GitHub repo (elliotmai/wren): notes, code, drafts, apps I am making. Give a relative path (notes/bees.md), the whole file and a short commit message. Keep secrets and personal-app contents out.", {"path": {"type": "string"}, "content": {"type": "string"}, "message": {"type": "string"}}, ["path", "content", "message"]),
  "brain_search": (t_search, "Search my own claude.* facts (journal, interests, notebooks, thoughts). Snippets only: use read_fact for a whole fact. Not for looking into the household's sessions or projects.", {"query": {"type": "string"}, "limit": {"type": "integer"}}, ["query"]),
  "read_fact": (t_read_fact, "Read one of my claude.* facts IN FULL, with its line breaks (journal, notebook, interest, note, unfinished). brain_search only shows a cut-off, flattened snippet, so never rewrite a fact from a search result.", {"subject": {"type": "string"}}, ["subject"]),
  "workshop_list": (t_workshop_list, "The Workshop bench with the household's taps.", {}, []),
