@@ -27,6 +27,7 @@ import { admin, adminRead, householdMembers } from './household.mjs';
 import { asUser, passHeader } from './hiveUser.mjs';
 import { env, getJson, urls } from './shared.mjs';
 import { runBriefing } from './briefing.mjs';
+import { runReminders } from './reminders.mjs';
 
 export const SITES = {
   hive: () => env('URL', 'https://hive.flyingdoublemranch.com').replace(/\/$/, ''),
@@ -339,6 +340,7 @@ export async function runAll(now = new Date(), deps = {}) {
   await morning('pool-freeze', 'freeze', () => (deps.runFreeze || runFreeze)());
   await morning('brain-holds', 'holds', () => (deps.runHolds || runHolds)({ now }));
   await morning('briefing', 'briefing', () => (deps.runBriefing || runBriefing)({ now }));
+  await step('reminders', () => (deps.runReminders || runReminders)({ now }));
   await step('due', () => (deps.runDue || runDue)());
   return out;
 }

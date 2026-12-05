@@ -5,6 +5,7 @@ import { BRAIN_PING } from './brainData';
 import { iso, startOf } from '@/lib/dates';
 import { addDays } from './calendarModel';
 import { claudeNotes } from './workshopModel';
+import { sensorRows } from './widgetModel';
 
 /*
  * The data behind the Calendar, Tasks, Notes and Workbench widgets.
@@ -81,6 +82,25 @@ export const workbenchFeed = makeFeed(async () => {
   } catch { return { ok: false, error: 'Sign in to Hive to see this.', signedIn: false }; }
 }, { every: 60_000, pings: [BRAIN_PING] });
 
+/** House Sensors: the latest snapshot and each sensor's settings, read as the signed-in person (row security shows members the house). */
+export const sensorsFeed = makeFeed(async () => {
+  try {
+    const sb = await supabase();
+    const pool = sb.schema('pool');
+    const site = await pool.from('sites').select('household_id').limit(1).maybeSingle();
+    if (site.error || !site.data) return { ok: false, error: 'House Sensors isn’t set up for you.', signedIn: true };
+    const hid = site.data.household_id;
+    const [live, cfg] = await Promise.all([
+      pool.from('state').select('data').eq('household_id', hid).eq('key', 'live').maybeSingle(),
+      pool.from('sensors').select('id,data').eq('household_id', hid),
+    ]);
+    if (live.error || cfg.error) throw live.error || cfg.error;
+    const config = Object.fromEntries((cfg.data || []).map((r) => [r.id, r.data || {}]));
+    return { ok: true, data: { sensors: sensorRows(live.data?.data ?? null, config) } };
+  } catch { return { ok: false, error: 'Sign in to Hive to see this.', signedIn: false }; }
+}, { every: 60_000 });
+
+export const useSensorsFeed = sensorsFeed.use;
 export const useTasksFeed = tasksFeed.use;
 export const useNotesFeed = notesFeed.use;
 export const useCalendarFeed = calendarFeed.use;

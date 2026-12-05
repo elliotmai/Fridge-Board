@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { combinedList, focusTasks, nextEvent, notePreview, spendBar, todayAgenda, untilLabel, widgetNotes } from './widgetModel.js';
+import { sensorRows, combinedList, focusTasks, nextEvent, notePreview, spendBar, todayAgenda, untilLabel, widgetNotes } from './widgetModel.js';
 
 const NOW = new Date(2026, 11, 5, 10, 0);
 const at = (h, m = 0, d = 5) => new Date(2026, 11, d, h, m).toISOString();
@@ -69,4 +69,15 @@ test('combined list: late first, then today (chores, tasks, school), finished la
   assert.equal(rows[1].sub, 'School, yesterday');
   assert.equal(rows[4].sub, 'School, 5 PM');
   assert.equal(rows.find((r) => r.title === 'Far off'), undefined);
+});
+
+test('house sensors: Fahrenheit, switched-off and impossible readings left out, quiet when stale', () => {
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  const live = { unix_timestamp: now / 1000 - 5 * 60, timestamp: 'x', pool_temp: 25, attic: -200, off_one: 20, outside_temp: 5, count: 3 };
+  const cfg = { pool_temp: { displayName: 'Pool' }, off_one: { alive: false } };
+  const r = sensorRows(live, cfg, now);
+  assert.deepEqual(r.rows.map((x) => [x.name, x.f]), [['Pool', 77]]);
+  assert.equal(r.quiet, false); assert.equal(r.mins, 5);
+  assert.equal(sensorRows({ ...live, unix_timestamp: now / 1000 - 3 * 3600 }, cfg, now).quiet, true);
+  assert.deepEqual(sensorRows(null), { rows: [], quiet: true, mins: null });
 });

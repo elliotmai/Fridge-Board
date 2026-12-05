@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { briefingFor, briefingNote, calendarLine, choresLine, mealLine, runBriefing } from './briefing.mjs';
+import { briefingFor, briefingNote, calendarLine, choresLine, mealLine, mergeEvents, runBriefing, tasksLine } from './briefing.mjs';
 
 const TZ = 'America/Chicago';
 
@@ -67,4 +67,29 @@ test('runBriefing sends one per person who has something, and survives one faili
   });
   assert.deepEqual(got, [['a', 'Good morning'], ['b', 'Good morning']]);
   assert.deepEqual(out, { people: 3, sent: 2 });
+});
+
+test('tasks line: late and due today, yours only, done and future ones left out', () => {
+  const t = [
+    { title: 'Order hay', due: '2026-12-05' }, { title: 'Vet call', due: '2026-12-03' }, { title: 'Later', due: '2026-12-09' },
+    { title: 'Done', due: '2026-12-05', done: true }, { title: 'Dad task', due: '2026-12-05', mine: false }, { title: 'No date', due: null },
+  ];
+  assert.equal(tasksLine(t, '2026-12-05'), 'Tasks: 1 late, 1 due today (Vet call and Order hay)');
+  assert.equal(tasksLine([], '2026-12-05'), null);
+  assert.equal(tasksLine(Array.from({ length: 5 }, (_, i) => ({ title: `t${i}`, due: '2026-12-05' })), '2026-12-05'), 'Tasks: 5 due today (t0, t1 and t2 and 2 more)');
+});
+
+test('the same event from both calendars shows once', () => {
+  const a = [{ title: 'Vet', start: '2026-12-05T19:00:00Z' }], b = [{ title: 'Vet', start: '2026-12-05T19:00:00Z' }, { title: 'Dentist', start: '2026-12-05T21:00:00Z' }];
+  assert.equal(mergeEvents(a, b).length, 2);
+});
+
+test('the briefing includes Hive tasks and Hive calendar events', async () => {
+  const ctx = ctxWith({ chores: { status: 500, body: null }, events: { status: 409, body: null } });
+  const n = await briefingFor(ctx, {
+    hive: 'https://h', today: '2026-12-04',
+    tasks: async () => [{ title: 'Order hay', due: '2026-12-04' }],
+    hiveEvents: async () => [{ title: 'Vet visit', start: '2026-12-04T19:00:00Z', end: '2026-12-04T20:00:00Z' }],
+  });
+  assert.equal(n.message, 'Today: 13:00 Vet visit\nTasks: 1 due today (Order hay)\nDinner: Tacos');
 });
