@@ -6,6 +6,13 @@
  */
 export const WHATS_NEW = [
   {
+    version: '2026.12.05',
+    date: 'December 2026',
+    items: [
+      'Home screen: new widgets for Calendar (today’s events, next event), Tasks (your list with quick add, due today), Notes (pinned notes, quick note) and the Workshop (what Claude is thinking, and today’s spend). Add them from Edit Home, and stack them with others.',
+    ],
+  },
+  {
     version: '2026.12.04.11',
     date: 'December 2026',
     items: [

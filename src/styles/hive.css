@@ -652,3 +652,23 @@ div.add-row:hover { background: none; }
 .folder-actions { display: flex; gap: var(--s2); justify-content: space-between; margin-top: var(--s4); }
 .folder-add { max-height: 40vh; overflow-y: auto; margin-top: var(--s3); }
 .pill.danger { color: var(--danger, #b3261e); }
+
+/* ---------- widgets for Calendar, Tasks, Notes and the Workshop ---------- */
+.w-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: 7px; background: var(--tint); }
+.size-s .w-link .w-dot { display: none; }
+.w-next { display: flex; flex-direction: column; justify-content: center; gap: 2px; width: 100%; height: 100%; text-align: left; border-radius: var(--r-xs); }
+.w-next .w-when { padding: 0; min-width: 0; font-size: var(--t-sm); color: var(--tint); }
+:root.dark .w-next .w-when { color: color-mix(in srgb, var(--tint) 45%, #fff); }
+.w-notes .w-text b { font-weight: 700; }
+.w-notes .w-text small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.w-think { margin: 0; font-size: var(--t-md); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; flex: none; max-height: 7.2em; overflow: hidden; }
+.size-s .w-think { font-size: 15px; max-height: none; }
+.w-stream .w-when { min-width: 54px; font-weight: 600; }
+.w-bar { display: block; height: 8px; border-radius: 4px; background: var(--sunken); overflow: hidden; margin: 6px 0 2px; }
+.w-bar i { display: block; height: 100%; border-radius: 4px; background: var(--tint); transition: width var(--d-quick) var(--ease-out); }
+.w-bar i.is-over { background: var(--late); }
+.w-quick { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.w-quick textarea { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; resize: none; font: inherit; font-size: var(--t-md); padding: 8px 10px; border-radius: var(--r-sm); border: 0; background: var(--sunken); color: var(--ink); }
+.w-quick textarea::placeholder { color: var(--muted); }
+.w-quick button { flex: none; height: 36px; text-align: center; border-radius: var(--r-sm); background: var(--tint); color: #fff; font-weight: 700; font-size: var(--t-sm); transition: opacity var(--d-quick); }
+.w-quick button:disabled { opacity: .35; }
