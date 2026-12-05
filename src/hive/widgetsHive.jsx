@@ -82,7 +82,7 @@ export const makeCalendar = ({ Scroll, Empty }) => ({
 /* ---------- tasks ---------- */
 
 export const makeTasks = ({ Scroll, Empty, Check }) => ({
-  List({ onOpen, size }) {
+  List({ size }) {
     const f = useTasksFeed();
     const { toast } = useToast();
     const [text, setText] = useState('');
